@@ -301,6 +301,15 @@ func Db_connect(path any) any {
 			return Ok[any, any](existing)
 		}
 		driver, dsn := detectDriver(p)
+		if driver == "pgx" {
+			// Verified TLS on the network path (#415): upgrade a string that
+			// names no sslmode, refuse one that asks for less than the policy.
+			enforced, tlsErr := pgEnforceTls(dsn)
+			if tlsErr != nil {
+				return Err[any, any](ErrInvalidInput("db.connect: " + tlsErr.Error()))
+			}
+			dsn = enforced
+		}
 		readOnly := dbReadOnly()
 		if readOnly && driver == "sqlite" {
 			roDsn, roMsg := dbSqliteReadOnlyDSN(dsn)
@@ -331,7 +340,13 @@ func Db_connect(path any) any {
 		if err != nil {
 			return Err[any, any](ErrIo("db connect: " + redactSecretsInDSN(err.Error())))
 		}
-		if err := conn.Ping(); err != nil {
+		if err := conn.Ping(); pgTlsNotOffered(err) {
+			// The server does not offer the TLS this connection requires: a
+			// configuration error that no retry fixes, so it is not the
+			// transient boot race below.
+			_ = conn.Close()
+			return Err[any, any](ErrInvalidInput("db.connect: " + pgTlsNotOfferedError(dsn, err).Error()))
+		} else if err != nil {
 			// Do NOT freeze the memoised `db` handle to Err on a transient
 			// failure. `database/sql` is a self-healing lazy pool that (re)dials
 			// on demand; the eager Ping failing here used to return Err, which

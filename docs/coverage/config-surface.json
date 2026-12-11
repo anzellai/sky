@@ -54,7 +54,7 @@
   ],
   "pre_binary": {
     "bin": [
-      "rust/crates/project/src/build.rs:3354 (sky_toml_project_key)"
+      "rust/crates/project/src/build.rs:3398 (sky_toml_project_key)"
     ],
     "database.driver": [
       "structural: rust/crates/sky/src/main.rs fn db_driver_label — a THIRD hand-rolled scalar parser, whose doc comment claims to mirror `read_sky_toml_config` and does not (design §1.3: on `driver = \"postgres\"  # prod` it returns `postgres\"  # prod`). Read before the build, for the `sky db reset`/`drop` confirmation prompt."
@@ -112,7 +112,7 @@
       "rust/crates/sky/src/main.rs:14763 (sky_toml_project_key)"
     ],
     "root": [
-      "rust/crates/project/src/build.rs:3360 (sky_toml_project_key)"
+      "rust/crates/project/src/build.rs:3404 (sky_toml_project_key)"
     ],
     "spa.tagRoutes": [
       "rust/crates/sky/src/main.rs:7010 (sky_toml_section_key)"
@@ -239,6 +239,7 @@
     "DB_MAX_OPEN_CONNS",
     "DB_OP",
     "DB_PATH",
+    "DB_TLS",
     "DB_TX_RETRY",
     "ENV",
     "HOST",
@@ -276,6 +277,7 @@
     "OBSERVABILITY_DISABLED",
     "PUBLIC_URL",
     "RECURSION_LIMIT",
+    "REDIS_TLS",
     "SESSION_STATE_MAX_BYTES",
     "SPA_SESSION_LIFETIME",
     "STATIC_DIR",
@@ -309,12 +311,12 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 209,
+    "documented_names": 211,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 22,
     "runtime_read_literal_sky_names": 49,
-    "runtime_read_suffixes": 84,
+    "runtime_read_suffixes": 86,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,
     "unclassified_keys": 0,

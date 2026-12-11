@@ -346,11 +346,23 @@ func chooseJobsStore() jobs.Store {
 			return jobsStoreDegrade("postgres",
 				"no connection string (set sky.toml [jobs] storePath, SKY_JOBS_STORE_PATH, or DATABASE_URL)")
 		}
-		s, err := jobs.NewPostgresStore(url)
-		if err != nil {
-			return jobsStoreDegrade("postgres", fmt.Sprintf("connect failed: %v", err))
+		// Verified TLS on the network path (#415). A refusal is fatal in every
+		// mode: the requirement was asked for, and a memory fallback would
+		// hide it.
+		enforced, refused := pgEnforceTls(url)
+		if refused == nil {
+			s, err := jobs.NewPostgresStore(enforced)
+			if err == nil {
+				return s
+			}
+			if !pgTlsNotOffered(err) {
+				return jobsStoreDegrade("postgres", fmt.Sprintf("connect failed: %v", err))
+			}
+			refused = pgTlsNotOfferedError(enforced, err)
 		}
-		return s
+		jobsStoreFatalf("[sky.jobs] FATAL: jobs store %q refused: %v", "postgres", refused)
+		// jobsStoreFatalf never returns in a program; a test override may.
+		return jobs.NewMemoryStore()
 	default:
 		// A kind we do not recognise: a typo ("postgress" / "psql"), or a
 		// backend named somewhere in the docs that has no branch here.
