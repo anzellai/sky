@@ -110,6 +110,7 @@ func totpHashOf(tag int) (func() hash.Hash, bool) {
 // Totp_code : Int -> Int -> Int -> Secret -> Int -> Result Error String
 // (algorithm tag, digits, step seconds, raw key, Unix seconds). Pure.
 func Totp_code(algArg, digitsArg, stepArg, keyArg, timeArg any) any {
+	spaForgeKernel("Totp_code")
 	h, ok := totpHashOf(AsInt(algArg))
 	if !ok {
 		return Err[any, any](ErrInvalidInput("Totp.code: unknown algorithm"))
@@ -474,6 +475,7 @@ func Totp_remove(dbArg, keyArg, uidArg any) any {
 // Totp_isEnrolled : Db -> Secret -> String -> Task Error Bool
 // True when the user has a confirmed authenticator.
 func Totp_isEnrolled(dbArg, keyArg, uidArg any) any {
+	spaForgeKernel("Totp_isEnrolled")
 	return func() any {
 		d, _, uid, e := totpArgs("isEnrolled", dbArg, keyArg, uidArg)
 		if e != nil {

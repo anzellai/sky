@@ -1000,6 +1000,7 @@ func Audit_newLog(queueArg any) any {
 
 // Audit_addStore : Log -> Db -> Maybe Secret -> Task Error Log
 func Audit_addStore(logArg, dbArg, keyArg any) any {
+	spaForgeKernel("Audit_addStore")
 	return func() any {
 		l, e := asAuditLog(logArg)
 		if e != nil {
@@ -1026,6 +1027,7 @@ func Audit_addStore(logArg, dbArg, keyArg any) any {
 
 // Audit_addFile : Log -> String -> Maybe Secret -> Task Error Log
 func Audit_addFile(logArg, pathArg, keyArg any) any {
+	spaForgeKernel("Audit_addFile")
 	return func() any {
 		l, e := asAuditLog(logArg)
 		if e != nil {
@@ -1047,6 +1049,7 @@ func Audit_addFile(logArg, pathArg, keyArg any) any {
 // Audit_setPressure : Log -> String -> Bool -> Int -> Task Error Log
 // (wait, failAfterMs). The pattern "*" sets the default.
 func Audit_setPressure(logArg, patternArg, waitArg, msArg any) any {
+	spaForgeKernel("Audit_setPressure")
 	return func() any {
 		l, e := asAuditLog(logArg)
 		if e != nil {
@@ -1100,6 +1103,7 @@ func Audit_record(logArg, actorArg, actionArg, targetArg, outcomeArg, sourceArg,
 
 // Audit_install : Log -> Task Error ()
 func Audit_install(logArg any) any {
+	spaForgeKernel("Audit_install")
 	return func() any {
 		l, e := asAuditLog(logArg)
 		if e != nil {
@@ -1115,6 +1119,7 @@ func Audit_install(logArg any) any {
 
 // Audit_verifyStore : Db -> Maybe Secret -> Task Error Verification
 func Audit_verifyStore(dbArg, keyArg any) any {
+	spaForgeKernel("Audit_verifyStore")
 	return func() any {
 		d, ok := dbArg.(*SkyDb)
 		if !ok || d == nil {
@@ -1134,6 +1139,7 @@ func Audit_verifyStore(dbArg, keyArg any) any {
 
 // Audit_verifyFile : String -> Maybe Secret -> Task Error Verification
 func Audit_verifyFile(pathArg, keyArg any) any {
+	spaForgeKernel("Audit_verifyFile")
 	return func() any {
 		key, e := auditKey(keyArg)
 		if e != nil {

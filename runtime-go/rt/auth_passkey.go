@@ -477,6 +477,7 @@ func Passkey_finishSignIn(dbArg, rpID, rpName, origins, idArg, respArg any) any 
 // Passkey_list : Db -> String -> Task Error (List ( String, String, Int ))
 // (credential id, name, created at in Unix seconds), oldest first.
 func Passkey_list(dbArg, uidArg any) any {
+	spaForgeKernel("Passkey_list")
 	return func() any {
 		d, e := passkeyDb("list", dbArg)
 		if e != nil {
