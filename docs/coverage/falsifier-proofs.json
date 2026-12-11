@@ -296,7 +296,7 @@
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1796555976
+      "proven_at_unix": 1796959945
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -483,26 +483,26 @@
       "proven_at_unix": 1796879560
     },
     "coverage-ledger": {
-      "inputs_files": 6141,
-      "inputs_hash": "e3ad6592bdf3c92815836ff7a1470e0dc4cb03d8",
+      "inputs_files": 6177,
+      "inputs_hash": "5278423609d94cf72a7ea57a4899ec4a847849b9",
       "mutation": "coverage-ledger.drop-a-sole-owner-import",
       "mutations": [
         "coverage-ledger.drop-a-sole-owner-import"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796879863
+      "proven_at_unix": 1796959945
     },
     "emit-diff": {
-      "inputs_files": 2537,
-      "inputs_hash": "f0369e83514a62cf2f7baed12c5d7292d8ef2920",
+      "inputs_files": 2542,
+      "inputs_hash": "56a5c222fd789687e8f07bb60da4342ffef73064",
       "mutation": "emit-diff.one-more-comment-in-main-go",
       "mutations": [
         "emit-diff.one-more-comment-in-main-go"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1796769677
+      "proven_at_unix": 1796959910
     },
     "erasure-path-uses-an-index": {
       "inputs_files": 1853,
