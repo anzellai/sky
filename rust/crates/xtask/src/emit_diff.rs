@@ -389,6 +389,21 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
             }
             continue;
         }
+        if let Some(fix) = missing_desktop_headers(&build_dir) {
+            if skip {
+                rep.lines.push(format!(
+                    "UNMEASURED {}: no desktop headers, SKY_LIVE_TESTS=skip ({fix})",
+                    p.label
+                ));
+            } else {
+                rep.failures.push(format!(
+                    "{}: builds a cgo GUI toolkit and this host lacks its development \
+                     headers; {fix}. A project that cannot be built is not a pass.",
+                    p.label
+                ));
+            }
+            continue;
+        }
         let started = Instant::now();
         match compare(
             &p,
@@ -545,6 +560,68 @@ fn missing_surface(dir: &Path, root: &Path) -> Option<String> {
         Some(format!("`(cd {} && sky install)`", rel.display()))
     } else {
         None
+    }
+}
+
+/// The pkg-config modules a Fyne project needs on Linux: go-gl/glfw v3.4
+/// builds its X11 and its Wayland back ends and links OpenGL. The same list,
+/// with the apt package of each, is in `DESKTOP_DEPS_SCRIPT`; a test keeps
+/// the two equal.
+pub const DESKTOP_PKG_CONFIG: &[&str] = &[
+    "gl",
+    "x11",
+    "xrandr",
+    "xxf86vm",
+    "xi",
+    "xcursor",
+    "xinerama",
+    "wayland-client",
+    "wayland-cursor",
+    "wayland-egl",
+    "xkbcommon",
+];
+
+/// Installs (and checks) the headers in `DESKTOP_PKG_CONFIG`.
+pub const DESKTOP_DEPS_SCRIPT: &str = "scripts/ci/install-desktop-build-deps.sh";
+
+/// Whether a project's sky.toml declares a Go dependency that builds a cgo
+/// GUI toolkit against the host's desktop headers (Fyne).
+pub fn needs_desktop_headers(sky_toml: &str) -> bool {
+    sky_toml.contains("\"fyne.io/fyne")
+}
+
+/// What to install, when `dir` builds a cgo GUI toolkit on Linux and a
+/// module of `DESKTOP_PKG_CONFIG` (or pkg-config itself) is missing. Before
+/// this check the build failed deep in cgo (`wayland-client-core.h: No such
+/// file or directory`) and the gate reported only that the tree could not
+/// build the project. macOS builds Fyne against its own frameworks.
+fn missing_desktop_headers(dir: &Path) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let text = std::fs::read_to_string(dir.join("sky.toml")).ok()?;
+    if !needs_desktop_headers(&text) {
+        return None;
+    }
+    let missing: Vec<&str> = DESKTOP_PKG_CONFIG
+        .iter()
+        .copied()
+        .filter(|m| {
+            !Command::new("pkg-config")
+                .args(["--exists", m])
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+        .collect();
+    if missing.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "pkg-config finds no {} (or pkg-config is not installed): run \
+             `bash {DESKTOP_DEPS_SCRIPT}` (apt: pkg-config libgl1-mesa-dev xorg-dev \
+             libwayland-dev libxkbcommon-dev)",
+            missing.join(", ")
+        ))
     }
 }
 
@@ -3412,6 +3489,46 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    // The emit-diff job installs the desktop headers with
+    // scripts/ci/install-desktop-build-deps.sh, and the gate's pre-check
+    // names the same modules: a module added to one list and not the other
+    // would install a header the gate never checks, or check one the job
+    // never installs.
+    #[test]
+    fn desktop_header_lists_agree() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let script = std::fs::read_to_string(root.join(super::DESKTOP_DEPS_SCRIPT))
+            .expect("read the desktop deps script");
+        let line = script
+            .lines()
+            .skip_while(|l| !l.starts_with("MODULES=("))
+            .take_while(|l| !l.starts_with(')'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut in_script: Vec<String> = line
+            .split_whitespace()
+            .filter_map(|w| w.split_once(':').map(|(m, _)| m.to_string()))
+            .collect();
+        in_script.sort();
+        let mut in_gate: Vec<String> = super::DESKTOP_PKG_CONFIG
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        in_gate.sort();
+        assert_eq!(in_script, in_gate);
+    }
+
+    #[test]
+    fn the_fyne_example_needs_desktop_headers() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let toml = std::fs::read_to_string(root.join("examples/11-fyne-stopwatch/sky.toml"))
+            .expect("read the fyne example's sky.toml");
+        assert!(super::needs_desktop_headers(&toml));
+        let hello = std::fs::read_to_string(root.join("examples/01-hello-world/sky.toml"))
+            .expect("read the hello example's sky.toml");
+        assert!(!super::needs_desktop_headers(&hello));
+    }
+
     use super::*;
 
     #[test]

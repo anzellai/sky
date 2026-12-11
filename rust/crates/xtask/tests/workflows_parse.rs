@@ -5421,3 +5421,48 @@ fn the_release_refuses_a_breaking_patch_before_any_build() {
         "`build` must need `{checker}`, so a patch with a Breaking heading builds nothing"
     );
 }
+
+/// gate-emit-diff measures every example, examples/11-fyne-stopwatch included,
+/// and that example builds Fyne with cgo against the Linux desktop headers
+/// (GLFW 3.4's X11 and Wayland back ends, OpenGL). Release run 48781804221
+/// failed the gate on `wayland-client-core.h: No such file or directory`
+/// because the job installed none of them. The job must run
+/// scripts/ci/install-desktop-build-deps.sh, and before the first step that
+/// runs `emit-diff` (its `--install` already inspects the Fyne packages).
+#[test]
+fn the_emit_diff_job_installs_the_desktop_headers_first() {
+    let path = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.github/workflows/release.yml"
+    ));
+    let text = std::fs::read_to_string(&path).expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let steps = doc
+        .pointer("/jobs/gate-emit-diff/steps")
+        .and_then(|s| s.as_array())
+        .expect("release.yml has a gate-emit-diff job with steps");
+    let runs: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("run").and_then(|r| r.as_str()))
+        .collect();
+    let install = runs
+        .iter()
+        .position(|r| r.contains("scripts/ci/install-desktop-build-deps.sh"))
+        .expect(
+            "gate-emit-diff does not run scripts/ci/install-desktop-build-deps.sh: \
+             examples/11-fyne-stopwatch cannot build on the runner without it",
+        );
+    let first_gate = runs
+        .iter()
+        .position(|r| r.contains("emit-diff"))
+        .expect("gate-emit-diff runs no `emit-diff` step");
+    assert!(
+        install < first_gate,
+        "gate-emit-diff installs the desktop headers after its first emit-diff step"
+    );
+    let script = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../scripts/ci/install-desktop-build-deps.sh"
+    ));
+    assert!(script.is_file(), "{} is missing", script.display());
+}
