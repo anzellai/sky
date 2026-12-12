@@ -57,7 +57,7 @@ serde_json.workspace = true
 # crate forbids `unsafe`, so we use nix's safe `kill` rather than raw `libc`.
 # `fs` for `dup2`: `--format json` points fd 1 at stderr so nothing but the
 # NDJSON stream reaches stdout (src/json_out.rs).
-nix = { version = "0.29", features = ["signal", "resource", "fs"] }
+nix = { version = "0.32", features = ["signal", "resource", "fs"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # The live cluster tests take down a spawned `sky run` / `sky watch` by process
@@ -66,4 +66,4 @@ nix = { version = "0.29", features = ["signal", "resource", "fs"] }
 # error was discarded — leaving an unbounded `wait()` on a process that had
 # never been signalled. Same signal, sent directly. (An integration test cannot
 # reach the crate's own [dependencies]: `sky` has no lib target.)
-nix = { version = "0.29", features = ["signal"] }
+nix = { version = "0.32", features = ["signal"] }
