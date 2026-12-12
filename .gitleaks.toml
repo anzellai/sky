@@ -182,3 +182,9 @@ description = "the v0.33.0 squash merge: the same test fixtures and false positi
 condition = "AND"
 paths = ['''^runtime-go/rt/(conn_caps_test|fuzz_text_test|fuzz_wire_test|jwt_strict_test|prod_refusals_test|db_auth)\.go$''', '''^runtime-go/rt/hub/hub_envset_test\.go$''', '''^rust/crates/sky/tests/spa_signed_flow\.rs$''']
 commits = ["d9f4fce1a0d60433fa2fa9e1a1f632c1983d62b5"]
+
+[[allowlists]]
+description = "a test credential in a test, not a real secret (the TLS report tests check a password never reaches a log)"
+condition = "AND"
+paths = ['''^runtime-go/rt/data_tls_test\.go$''']
+commits = ["e70a4be9e2160d42ad1c4c7db0369147368dd968"]
