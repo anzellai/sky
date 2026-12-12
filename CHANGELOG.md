@@ -11,6 +11,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.4 — Go 1.27.5 and x/net v0.64.0 security update (2026-12-12)
+
+### Security
+
+- **Sky refuses a Go toolchain with the December net/http advisories.** Go
+  before 1.26.12, and 1.27 before 1.27.5, has six standard-library
+  advisories that a Sky server calls: GO-2026-7037 (media type parsing),
+  GO-2026-7038 (JSON decode errors), GO-2026-7039 (multipart
+  `Content-Disposition`), GO-2026-7049 (an HTTPS proxy HTTP/2 connection
+  pooled under the target host), GO-2026-7051 (IDNA processing) and
+  GO-2026-7052 (`httputil.ReverseProxy` with many trailers). Most of them let
+  a client make a server use too much CPU or memory. `sky build`, `check`,
+  `run`, `test`, `watch` and `sky doctor` now refuse a 1.26 below 1.26.12
+  and a 1.27 below 1.27.5, and the message names the advisories, the
+  installed Go and the minimum. The `audit` step of `sky verify` refused
+  these Go releases already. Install a newer Go (https://go.dev/dl). CI
+  builds with Go 1.27.5, the Docker image `anzel/sky` is built from
+  `golang:1.27.5-trixie`, and the Nix package takes Go 1.26.12 from
+  nixpkgs-unstable.
+- **The Go runtime requires `golang.org/x/net` v0.64.0.** v0.63.0 has
+  GO-2026-7051 and GO-2026-7052 too, and a Sky app calls the IDNA code
+  through `Profile.ToASCII`. Because of it, the `audit` step of `sky verify`
+  (and `sky audit`) failed in every Sky project, also with a secure Go. The
+  runtime's `go.mod` is copied into every app, so the next build of an app
+  requires v0.64.0, and the audit passes again. `golang.org/x/crypto` moves
+  to v0.60.0, which x/net v0.64.0 requires. `examples/11-fyne-stopwatch`
+  moves to x/net v0.64.0 too. Run `sky upgrade`, install Go 1.27.5 or
+  1.26.12, then build. No change to your code is necessary.
+
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 
 ### Fixed
