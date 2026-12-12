@@ -8,7 +8,19 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`sky upgrade --notes` previews without upgrading). To make a release surface a
 > **⚠ breaking-change / migration banner** on upgrade, give the relevant
 > subsection a heading containing the word **"Breaking"** or **"Migration"**
-> (e.g. `- **The connection URL decides TLS to PostgreSQL and Redis, and the runtime
+> (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
+> and copy-pasteable — this is the text a user sees the moment they upgrade.
+>
+> **A patch carries no breaking change.** The release workflow refuses a patch
+> tag (`vX.Y.Z`, `Z > 0`) whose section has a heading with the word "Breaking"
+> (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
+> fix that must change behaviour in a patch goes under `### Migration`.
+
+## v0.34.0 (unreleased)
+
+### Security
+
+- **The connection URL decides TLS to PostgreSQL and Redis, and the runtime
   shows the result (#415).** One codebase runs on every host: a laptop, a
   docker-compose network, a service mesh that adds mTLS between sidecars, or
   a managed database over the internet. The runtime never refuses a
@@ -24,19 +36,6 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   host and the fix in the URL. This covers `Db.connect`, the session stores,
   the Redis broker, `Std.Jobs`, analytics and telemetry. See
   `docs/migration/v0.34.md`.
-
-### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
-> and copy-pasteable — this is the text a user sees the moment they upgrade.
->
-> **A patch carries no breaking change.** The release workflow refuses a patch
-> tag (`vX.Y.Z`, `Z > 0`) whose section has a heading with the word "Breaking"
-> (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
-> fix that must change behaviour in a patch goes under `### Migration`.
-
-## v0.34.0 (unreleased)
-
-### Security
-
 - **`sky verify` refuses a Go below the secure floor too.** v0.33.4 set the
   floor (Go 1.27.5 / 1.26.12) for `sky build`, `check`, `run`, `test`,
   `watch` and `sky doctor`; `sky verify` ran its steps on the older Go. It now
