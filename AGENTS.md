@@ -823,11 +823,11 @@ constraint-index drops. A snapshot-only unique index can reuse an equivalent
 ordinary UNIQUE constraint at application time. Explicit named indexes keep
 their normal behaviour.
 
-**Go toolchain floor (v0.34.0).** `sky build` / `check` / `run` / `test` /
-`watch` and `sky doctor` refuse a Go with a known stdlib flaw in what a Sky app
+**Go toolchain floor (v0.33.4).** `sky build` / `check` / `run` / `test` /
+`watch` / `verify` (v0.34.0) and `sky doctor` refuse a Go with a known stdlib flaw in what a Sky app
 uses: Go older than 1.26, 1.26 below 1.26.12, 1.27 below 1.27.5
-(GO-2026-7037 and five more, any client can exhaust an HTTP server; before
-them GO-2026-6859, a remote crash of the HTTP/1 server). A newer minor passes. No
+(GO-2026-7037 to GO-2026-7052, denial of service in `net/http`; v0.33.2 set
+1.26.11 and 1.27.4 for GO-2026-6859). A newer minor passes. No
 variable or flag weakens it. The table is `rust/crates/project/src/go_floor.rs`;
 its newest entry is the `toolchain` line of `runtime-go/go.mod`, which CI builds
 with.

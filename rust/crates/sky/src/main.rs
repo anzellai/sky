@@ -467,8 +467,8 @@ fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
 ///
 /// They also refuse a Go toolchain below the secure floor
 /// (`project::go_floor`): a Go with a known stdlib flaw in what a Sky app
-/// uses (v0.34.0: GO-2026-7037 and five more stdlib advisories, any client can
-/// exhaust an HTTP server; v0.33.2: GO-2026-6859, a remote crash). No
+/// uses (v0.33.2: GO-2026-6859, a remote crash of the HTTP/1 server; v0.33.4:
+/// GO-2026-7037 to GO-2026-7052, denial of service in net/http). No
 /// environment variable or flag weakens it.
 fn refuse_unsafe_go(command: &str, args: &[String]) -> Option<ExitCode> {
     if wants_help(args) {
@@ -22787,7 +22787,7 @@ echo key > "$ks"
         assert_eq!(parse_go_version("garbage"), None);
     }
 
-    /// `sky doctor` reports a Go below the secure floor (GO-2026-7037) as an
+    /// `sky doctor` reports a Go below the secure floor (GO-2026-7051 and more) as an
     /// error, with the same refusal `sky build` prints.
     #[test]
     fn doctor_reports_a_go_below_the_secure_floor() {
@@ -22801,7 +22801,7 @@ echo key > "$ks"
             let f = go_toolchain_findings(refused);
             assert_eq!(f.len(), 1, "{refused}");
             assert!(matches!(f[0].severity, Severity::Error), "{refused}");
-            assert!(f[0].message.contains("GO-2026-7037"), "{}", f[0].message);
+            assert!(f[0].message.contains("GO-2026-7051"), "{}", f[0].message);
             assert!(
                 f[0].message.contains("https://go.dev/dl"),
                 "{}",

@@ -20,23 +20,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Security
 
-- **Sky needs Go 1.27.5 or 1.26.12.** The Go standard library before those
-  releases has six advisories that a Sky server reaches: GO-2026-7037
-  (CVE-2026-97048, allocations in media type parsing), GO-2026-7039
-  (CVE-2026-97049, `mime/multipart` headers pinned in memory), GO-2026-7038
-  (CVE-2026-97050, `encoding/json` error values, 1.27 only), GO-2026-7049
-  (CVE-2026-97053, an HTTPS proxy connection pooled under the wrong
-  authority), GO-2026-7051 (CVE-2026-97044, IDNA CPU use) and GO-2026-7052
-  (CVE-2026-97047, `ReverseProxy` HTTP/2 trailers). `sky build`, `check`,
-  `run`, `test`, `watch`, `verify` and `sky doctor` now refuse a 1.26 below 1.26.12
-  and a 1.27 below 1.27.5; the secure floor table
-  (`rust/crates/project/src/go_floor.rs`), the `toolchain go1.27.5` line of
-  `runtime-go/go.mod`, the older-minor release leg (1.26.12) and the
-  `Dockerfile` base (`golang:1.27.5-trixie`, pinned by digest) move together.
-- **`golang.org/x/net` v0.64.0** (from v0.63.0) in the Go runtime, for
-  GO-2026-7051 and GO-2026-7052; `golang.org/x/crypto` follows to v0.60.0.
-  `sky audit` (and the `sky verify` audit step) reported these on every
-  generated app.
+- **`sky verify` refuses a Go below the secure floor too.** v0.33.4 set the
+  floor (Go 1.27.5 / 1.26.12) for `sky build`, `check`, `run`, `test`,
+  `watch` and `sky doctor`; `sky verify` ran its steps on the older Go. It now
+  refuses first, with the same message.
 - **`sky upgrade`, `install.sh` and the `Dockerfile` check the release
   signature (#408).** Each one checks the Sigstore signature bundle
   (`checksums.txt.sigstore.json`) of `checksums.txt` before it installs
@@ -282,6 +269,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   Go functions and fails when a live doc states another count or a class table
   misses a row.
 
+
+## v0.33.4 — Go 1.27.5 and x/net v0.64.0 security update (2026-12-12)
+
+### Security
+
+- **Sky refuses a Go toolchain with the December net/http advisories.** Go
+  before 1.26.12, and 1.27 before 1.27.5, has six standard-library
+  advisories that a Sky server calls: GO-2026-7037 (media type parsing),
+  GO-2026-7038 (JSON decode errors), GO-2026-7039 (multipart
+  `Content-Disposition`), GO-2026-7049 (an HTTPS proxy HTTP/2 connection
+  pooled under the target host), GO-2026-7051 (IDNA processing) and
+  GO-2026-7052 (`httputil.ReverseProxy` with many trailers). Most of them let
+  a client make a server use too much CPU or memory. `sky build`, `check`,
+  `run`, `test`, `watch` and `sky doctor` now refuse a 1.26 below 1.26.12
+  and a 1.27 below 1.27.5, and the message names the advisories, the
+  installed Go and the minimum. The `audit` step of `sky verify` refused
+  these Go releases already. Install a newer Go (https://go.dev/dl). CI
+  builds with Go 1.27.5, the Docker image `anzel/sky` is built from
+  `golang:1.27.5-trixie`, and the Nix package takes Go 1.26.12 from
+  nixpkgs-unstable.
+- **The Go runtime requires `golang.org/x/net` v0.64.0.** v0.63.0 has
+  GO-2026-7051 and GO-2026-7052 too, and a Sky app calls the IDNA code
+  through `Profile.ToASCII`. Because of it, the `audit` step of `sky verify`
+  (and `sky audit`) failed in every Sky project, also with a secure Go. The
+  runtime's `go.mod` is copied into every app, so the next build of an app
+  requires v0.64.0, and the audit passes again. `golang.org/x/crypto` moves
+  to v0.60.0, which x/net v0.64.0 requires. `examples/11-fyne-stopwatch`
+  moves to x/net v0.64.0 too. Run `sky upgrade`, install Go 1.27.5 or
+  1.26.12, then build. No change to your code is necessary.
 
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 

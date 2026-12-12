@@ -17,12 +17,15 @@
 
 use std::ffi::OsStr;
 
-/// The advisory that set the current secure floor.
-pub const ADVISORY: &str = "GO-2026-7037 (CVE-2026-97048)";
+/// The advisories that set the current secure floor (v0.33.4; v0.33.2 set
+/// it for GO-2026-6859).
+pub const ADVISORY: &str =
+    "GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052";
 
-/// What the advisory is, in a few words, for the refusal.
+/// What the advisories are, in a few words, for the refusal.
 pub const ADVISORY_SUMMARY: &str =
-    "any client can make an HTTP server allocate without bound (media type parsing in net/http and mime/multipart)";
+    "a client can make an HTTP server use too much CPU or memory (net/http, mime/multipart, \
+     encoding/json), and an HTTPS proxy connection can be used for the wrong host (net/http)";
 
 /// Each supported Go minor and its first secure patch: `(major, minor,
 /// patch)`, oldest minor first. A Go older than the first minor is refused.
@@ -173,14 +176,14 @@ pub fn refusal(installed: (u32, u32, u32), minimum: (u32, u32, u32)) -> String {
     let why = if (installed.0, installed.1) < (first.0, first.1) {
         format!(
             "Go {} is no longer supported (Sky needs Go {}.{} or newer) and has the known \
-             security flaw {ADVISORY}: {ADVISORY_SUMMARY}",
+             security flaws {ADVISORY}: {ADVISORY_SUMMARY}",
             dotted(installed),
             first.0,
             first.1
         )
     } else {
         format!(
-            "Go {} has the known security flaw {ADVISORY}: {ADVISORY_SUMMARY}",
+            "Go {} has the known security flaws {ADVISORY}: {ADVISORY_SUMMARY}",
             dotted(installed)
         )
     };
@@ -253,16 +256,16 @@ mod tests {
     #[test]
     fn the_minimum_is_the_floor_of_the_installed_minor() {
         assert_eq!(
-            verdict("go1.27.3"),
+            verdict("go1.27.4"),
             Verdict::Refused {
-                installed: (1, 27, 3),
+                installed: (1, 27, 4),
                 minimum: (1, 27, 5)
             }
         );
         assert_eq!(
-            verdict("go1.26.10"),
+            verdict("go1.26.11"),
             Verdict::Refused {
-                installed: (1, 26, 10),
+                installed: (1, 26, 11),
                 minimum: (1, 26, 12)
             }
         );
@@ -299,11 +302,12 @@ mod tests {
 
     #[test]
     fn the_refusal_names_the_advisory_the_versions_and_the_fix() {
-        let msg = check_version("go1.26.10").unwrap_err();
+        let msg = check_version("go1.26.11").unwrap_err();
         for part in [
             "GO-2026-7037",
-            "CVE-2026-97048",
-            "1.26.10",
+            "GO-2026-7051",
+            "GO-2026-7052",
+            "1.26.11",
             "1.26.12",
             "1.27.5",
             "https://go.dev/dl",
