@@ -173,8 +173,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   control (CSP, HSTS, framing, cookies, CSRF, console authentication, the
   metrics token, admission limits, request limits, the session store,
   PostgreSQL and Redis TLS, egress, telemetry, error detail, trusted proxies
-  and health probes) and exits 1 on a finding. A `--policy` file can require a
-  stricter state. `sky doc --evidence posture` writes the same report as
+  and health probes) and exits 1 on a finding. An `info` finding is a declared
+  choice (an explicit `sslmode=disable`, `redis://` or `skip_verify=true`, for
+  example behind a service mesh): it is printed and does not fail the gate. A
+  remote PostgreSQL URL in code with no `sslmode` is a medium finding. A
+  `--policy` file can require a stricter state. `sky doc --evidence posture` writes the same report as
   Markdown or JSON and exits 0. See `docs/tooling/audit.md`.
 
 ### Fixed

@@ -205,15 +205,17 @@ Each control has a state and a source (`default`, `code`, `sky.toml`,
 | `admission` | admission limits (`App.withAdmission`, `SKY_ADMISSION_*_LIMIT`) |
 | `request_limits` | body, upload, event-rate and timeout limits |
 | `session_store` | the session store kind, and whether several replicas can share it |
-| `database_tls` | TLS to PostgreSQL (`sslmode` of a URL in code, the embedded cluster) |
-| `redis_tls` | TLS to Redis (`rediss://`) |
+| `database_tls` | TLS to PostgreSQL (`sslmode` of a URL in code, the embedded cluster). A remote URL with no `sslmode` is medium: it may be plaintext or TLS with no certificate check. An explicit `sslmode=disable`, `allow`, `prefer` or `require` is info, "declared: sslmode=…". `verify-ca` and `verify-full` give no finding |
+| `redis_tls` | TLS to Redis. `rediss://` gives no finding. A remote `redis://` or `skip_verify=true` is info, a declared choice |
 | `egress` | the outbound HTTP guard (`App.withPublicEgress`, `SKY_HTTP_EGRESS`) |
 | `telemetry` | what telemetry keeps of URLs and client addresses |
 | `error_detail` | whether server errors reach clients in full |
 | `trusted_proxies` | which proxies may set `X-Forwarded-For` |
 | `health` | the `/_sky/healthz` and `/_sky/readyz` probes |
 
-A finding has a severity (`high`, `medium`, `low`) and a fix. For example,
+A finding has a severity (`high`, `medium`, `low`, `info`) and a fix. An
+`info` finding is a declared choice, for example `sslmode=disable` behind a
+service mesh: it is printed, and it does not fail the gate. For example,
 `Config.withCsrf False` is high, `App.withRpcErrorDetail` is medium, and a
 deploy environment without `ENV` is high. A new `sky init` project, with or
 without `--production`, has no finding.

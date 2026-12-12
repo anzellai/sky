@@ -45,7 +45,8 @@ pub struct Builder {
 pub struct UrlFacts {
     pub local: bool,
     /// PostgreSQL: the `sslmode` value (empty when absent). Redis: `tls` for
-    /// `rediss://`, empty for `redis://`.
+    /// `rediss://`, `skip_verify` for `rediss://` with `skip_verify=true`,
+    /// empty for `redis://`.
     pub tls: String,
 }
 
@@ -138,9 +139,16 @@ fn url_facts(lit: &str) -> Option<(bool, UrlFacts)> {
     let lower = lit.to_ascii_lowercase();
     for (scheme, tls) in [("rediss://", "tls"), ("redis://", "")] {
         if let Some(r) = lower.strip_prefix(scheme) {
+            let skip = r
+                .split_once('?')
+                .is_some_and(|(_, q)| q.split('&').any(|kv| kv == "skip_verify=true"));
             let facts = UrlFacts {
                 local: is_local_host(host_of(r)),
-                tls: tls.into(),
+                tls: if skip && !tls.is_empty() {
+                    "skip_verify".into()
+                } else {
+                    tls.into()
+                },
             };
             return Some((false, facts));
         }
@@ -272,6 +280,10 @@ pub enum Severity {
     High,
     Medium,
     Low,
+    /// A declared choice the app makes on purpose (an explicit
+    /// `sslmode=disable` behind a service mesh, `redis://`). It is reported
+    /// and does not fail `sky audit --posture`.
+    Info,
 }
 
 impl Severity {
@@ -280,7 +292,13 @@ impl Severity {
             Severity::High => "high",
             Severity::Medium => "medium",
             Severity::Low => "low",
+            Severity::Info => "info",
         }
+    }
+
+    /// Whether the finding fails `sky audit --posture`.
+    pub fn blocks(self) -> bool {
+        self != Severity::Info
     }
 }
 
@@ -794,33 +812,30 @@ pub fn analyse(inp: &Inputs, require: &[(String, String)]) -> Report {
             } else {
                 match f.tls.as_str() {
                     "verify-full" | "verify-ca" => "TLS with a verified certificate".to_string(),
-                    "require" => {
+                    mode @ ("disable" | "allow" | "prefer" | "require") => {
                         all_verified = false;
                         find(
                             "database_tls",
-                            Severity::Low,
-                            "a PostgreSQL URL in code uses sslmode=require: TLS without a certificate check",
-                            "use sslmode=verify-full",
+                            Severity::Info,
+                            &format!(
+                                "declared: sslmode={mode} (verify it is intended, e.g. a service mesh)"
+                            ),
+                            "use sslmode=verify-full to require verified TLS",
                         );
-                        "TLS, certificate not checked (sslmode=require)".to_string()
-                    }
-                    "disable" => {
-                        all_verified = false;
-                        find(
-                            "database_tls",
-                            Severity::High,
-                            "a PostgreSQL URL in code to a remote server turns TLS off (sslmode=disable)",
-                            "use sslmode=verify-full",
-                        );
-                        "no TLS (sslmode=disable)".to_string()
+                        format!("declared: sslmode={mode}")
                     }
                     other => {
                         all_verified = false;
+                        let message = if other.is_empty() {
+                            "a PostgreSQL URL in code to a remote server names no sslmode: the connection may be plaintext or TLS without a certificate check".to_string()
+                        } else {
+                            format!("a PostgreSQL URL in code to a remote server uses sslmode={other}, which does not verify the certificate")
+                        };
                         find(
                             "database_tls",
                             Severity::Medium,
-                            "a PostgreSQL URL in code to a remote server does not require TLS",
-                            "add sslmode=verify-full to the URL",
+                            &message,
+                            "add sslmode=verify-full to the URL (with sslrootcert= for a private CA), or declare the mode, e.g. sslmode=disable behind a service mesh",
                         );
                         if other.is_empty() {
                             "TLS not required (no sslmode)".to_string()
@@ -841,7 +856,7 @@ pub fn analyse(inp: &Inputs, require: &[(String, String)]) -> Report {
         )
     } else if env_db {
         (
-            "a URL from the environment (value not read): it must carry sslmode=verify-full for a remote server".into(),
+            "a URL from the environment (value not read): the URL decides, sslmode=verify-full requires verified TLS".into(),
             Source::Env,
         )
     } else {
@@ -875,14 +890,22 @@ pub fn analyse(inp: &Inputs, require: &[(String, String)]) -> Report {
                 "TLS (rediss://)"
             } else if f.local {
                 "a local server"
+            } else if f.tls == "skip_verify" {
+                find(
+                    "redis_tls",
+                    Severity::Info,
+                    "declared: skip_verify=true, TLS without a certificate check (verify it is intended, e.g. a service mesh)",
+                    "use rediss:// with certificate checks to require verified TLS",
+                );
+                "declared: TLS without a certificate check (skip_verify=true)"
             } else {
                 find(
                     "redis_tls",
-                    Severity::Medium,
-                    "a Redis URL in code to a remote server has no TLS (redis://)",
-                    "use rediss://",
+                    Severity::Info,
+                    "declared: plaintext redis:// (verify it is intended, e.g. a service mesh)",
+                    "use rediss:// to require verified TLS",
                 );
-                "no TLS (redis://)"
+                "declared: plaintext (redis://)"
             };
             if !states.contains(&s) {
                 states.push(s);
@@ -1147,11 +1170,20 @@ pub fn cmd_audit(
     }
     print!("{}", render_text(&r));
     println!();
-    if r.findings.is_empty() {
-        println!("✓ posture: {} control(s), no finding", r.controls.len());
+    let blocking = r.findings.iter().filter(|f| f.severity.blocks()).count();
+    let info = r.findings.len() - blocking;
+    if blocking == 0 {
+        if info == 0 {
+            println!("✓ posture: {} control(s), no finding", r.controls.len());
+        } else {
+            println!(
+                "✓ posture: {} control(s), {info} informational finding(s) (declared choices)",
+                r.controls.len()
+            );
+        }
         ExitCode::SUCCESS
     } else {
-        println!("✗ posture: {} finding(s)", r.findings.len());
+        println!("✗ posture: {blocking} finding(s)");
         ExitCode::FAILURE
     }
 }
@@ -1454,16 +1486,34 @@ mod tests {
         );
         assert!(state(&r, "database_tls").0.contains("verified"));
         assert!(!has_finding(&r, "database_tls"));
+        // No sslmode: undeclared, and it may be unverified.
         let r = report(&["postgres://u:pw@db.example.com/app"], None);
-        assert!(has_finding(&r, "database_tls"));
-        let r = report(
-            &["postgres://u:pw@db.example.com/app?sslmode=disable"],
-            None,
-        );
         assert!(r
             .findings
             .iter()
-            .any(|f| f.control == "database_tls" && f.severity == Severity::High));
+            .any(|f| f.control == "database_tls" && f.severity == Severity::Medium));
+        // An explicit weaker mode is a declared choice: informational, and it
+        // does not fail the gate.
+        for mode in ["disable", "allow", "prefer", "require"] {
+            let url = format!("postgres://u:pw@db.example.com/app?sslmode={mode}");
+            let r = report(&[url.as_str()], None);
+            let f: Vec<_> = r
+                .findings
+                .iter()
+                .filter(|f| f.control == "database_tls")
+                .collect();
+            assert_eq!(f.len(), 1, "{mode}");
+            assert_eq!(f[0].severity, Severity::Info, "{mode}");
+            assert!(!f[0].severity.blocks());
+            assert!(f[0]
+                .message
+                .starts_with(&format!("declared: sslmode={mode} (verify it is intended")));
+        }
+        let r = report(
+            &["postgres://u:pw@db.example.com/app?sslmode=verify-ca"],
+            None,
+        );
+        assert!(!has_finding(&r, "database_tls"));
         let r = report(&["postgres://u:pw@localhost/app?sslmode=disable"], None);
         assert!(
             !has_finding(&r, "database_tls"),
@@ -1479,7 +1529,15 @@ mod tests {
     fn redis_tls_flips() {
         assert_eq!(state(&report(&[], None), "redis_tls").1, Source::Default);
         let r = report(&["redis://cache.example.com:6379"], None);
-        assert!(has_finding(&r, "redis_tls"));
+        assert!(r.findings.iter().any(|f| f.control == "redis_tls"
+            && f.severity == Severity::Info
+            && f.message.starts_with("declared: plaintext")));
+        let r = report(&["rediss://cache.example.com:6379?skip_verify=true"], None);
+        assert!(r.findings.iter().any(|f| f.control == "redis_tls"
+            && f.severity == Severity::Info
+            && f.message.starts_with("declared: skip_verify=true")));
+        let r = report(&["redis://localhost:6379"], None);
+        assert!(!has_finding(&r, "redis_tls"));
         let r = report(&["rediss://cache.example.com:6379"], None);
         assert!(!has_finding(&r, "redis_tls"));
         assert!(state(&r, "redis_tls").0.contains("TLS"));
