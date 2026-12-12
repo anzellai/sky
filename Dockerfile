@@ -24,12 +24,12 @@
 # need at most glibc 2.35 (release.yml SKY_GLIBC_FLOOR, checked per build),
 # which Trixie also runs.
 #
-# The base is pinned by digest (the multi-arch index of golang:1.27.4-trixie,
-# 2026-12-08; Go 1.27.4 is the newest entry of Sky's secure Go floor,
+# The base is pinned by digest (the multi-arch index of golang:1.27.5-trixie,
+# 2026-12-12; Go 1.27.5 is the newest entry of Sky's secure Go floor,
 # rust/crates/project/src/go_floor.rs), so a rebuild cannot silently take a different image. Dependabot
 # (docker, /) proposes each new digest. gate-image in release.yml builds this
 # file and scans the result with Trivy before a release is published.
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
 
 # Debian's default locale is POSIX/C (ASCII). Set a UTF-8 locale so the Go
 # toolchain and any locale-sensitive IO handle .sky source files containing
