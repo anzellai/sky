@@ -25,7 +25,7 @@ members = [
 # fails the build when the two disagree, and release.yml refuses a tag that
 # differs from either.
 [workspace.package]
-version = "0.33.3"
+version = "0.33.4"
 # No workspace crate goes to crates.io. Every crate takes this
 # (`publish.workspace = true`), which lets cargo-deny's
 # `allow-wildcard-paths` accept the version-less path dependencies between

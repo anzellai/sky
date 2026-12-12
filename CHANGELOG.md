@@ -11,6 +11,21 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 
+## v0.33.4 — Go runtime x/net security update (2026-12-12)
+
+### Security
+
+- **The Go runtime requires `golang.org/x/net` v0.64.0.** v0.63.0 has two
+  advisories: GO-2026-7051 (excessive CPU use in IDNA processing in
+  `net/http`, which a Sky app calls through `Profile.ToASCII`) and
+  GO-2026-7052 (excessive CPU use in `httputil.ReverseProxy` when it
+  forwards many trailers). Because of them, the `audit` step of `sky
+  verify` (and `sky audit`) failed in every Sky project. The runtime's
+  `go.mod` is copied into every app, so the next build of an app requires
+  v0.64.0, and the audit passes again. `golang.org/x/crypto` moves to v0.60.0, which x/net v0.64.0
+  requires. `examples/11-fyne-stopwatch` moves to x/net v0.64.0 too. Run
+  `sky upgrade`, then build. No change to your code is necessary.
+
 ## v0.33.3 — Session store keeps translated text (2026-12-10)
 
 ### Fixed
