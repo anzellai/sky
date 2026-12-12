@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## v0.34.0 (unreleased)
+## v0.34.0 — Stable line: release gates, typed generics, signed releases and audit (2026-12-12)
 
 ### Security
 

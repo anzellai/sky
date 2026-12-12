@@ -182,7 +182,7 @@ There are 75 projects in [`examples/`](examples/). Start with these:
 
 ## Status
 
-> **Status: v0.33.x, pre-1.0.** A minor version can include breaking changes.
+> **Status: v0.34.x, pre-1.0.** A minor version can include breaking changes.
 > Each one is listed in the [CHANGELOG](CHANGELOG.md) with a migration guide
 > under [`docs/migration/`](docs/migration/), and `sky upgrade` shows it. A
 > patch release never carries a breaking change. See
