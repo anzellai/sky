@@ -39,6 +39,7 @@
 -- (`role="img"` with `aria-label`, and a `<title>`), so a screen reader
 -- announces what the picture shows. On a canvas the text alternative
 -- (`aria-describedby`) is the label and the scene's texts.
+-- @stability stable
 module Std.Ui.Canvas exposing
     ( Shape
     , Attr

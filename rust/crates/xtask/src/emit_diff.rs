@@ -3,8 +3,14 @@
 //!
 //! ```text
 //! cargo run --release -p xtask -- emit-diff [--base <sky>] [--only <label,...>]
+//!                                          [--propose <file>]
 //!                                          [--install | --prepare-base]
 //! ```
+//!
+//! `--propose <file>` compares every project (no stop after
+//! [`STOP_AFTER_FAILING`]) and writes a ready entry for each changed line no
+//! entry accepts ([`propose_lines`]); the run still fails, and a reviewer
+//! writes each reason before copying an entry into [`LEDGER`].
 //!
 //! The v0.32.5 memory work changes how the type layer stores types (shared
 //! scheme trees, one type table in the lowerer). None of it may change one
@@ -30,7 +36,8 @@
 //! hashed wasm file name (`main.<hash>.wasm`) is read as `main.<hash>.wasm`
 //! wherever it appears. The build identity is pinned (`SKY_BUILD_COMMIT`,
 //! `SKY_BUILD_EPOCH`) and the precompression is off, the same for both
-//! compilers. Both builds must also end with the same exit status, and the
+//! compilers. Both builds must also end with the same exit status, the tree's
+//! build must succeed (two failed builds are not a match), and the
 //! tree's build must have emitted Go.
 //!
 //! **The base.** The gate prints which base it uses and why, first. There is
@@ -99,7 +106,10 @@
 //! the twin `F__skyrec(…, __skyDepth int)` and each `(__skyDepth + 1)` call
 //! back as the base's `F` ([`undo_rec_guard`]). The `stack-guard` rule also
 //! removes each leaf twin `F__skyleaf` declaration ([`strip_leaf_twins`]) and
-//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). On
+//! reads each call of one back as the call of `F` ([`undo_stack_guard`]). The
+//! `kernel-return-reason` rule (#230) reads the `/* kernel return */` comment
+//! of a kernel's result narrowing back as the base's `/* FFI return */`
+//! ([`undo_kernel_return_reason`]). On
 //! one changed line the rules
 //! compose. A rule entry no
 //! compared file used fails as unused.
@@ -176,6 +186,12 @@ pub struct Options {
     pub base: Option<PathBuf>,
     /// Only the projects whose label contains one of these.
     pub only: Vec<String>,
+    /// `--propose <file>`: write a ready `[[accept]]` (or `[[accept_file]]`)
+    /// entry for every changed line no entry accepts, to `<file>`, and compare
+    /// every project instead of stopping after [`STOP_AFTER_FAILING`]. The run
+    /// still FAILS: a proposal is for a reviewer to read, give its reason and
+    /// copy into [`LEDGER`], never an acceptance.
+    pub propose: Option<PathBuf>,
 }
 
 pub fn run(args: &[String], root: &Path) -> i32 {
@@ -192,6 +208,10 @@ pub fn run(args: &[String], root: &Path) -> i32 {
             "--only" => match it.next() {
                 Some(v) => opts.only = v.split(',').map(str::to_string).collect(),
                 None => return usage("--only needs a list"),
+            },
+            "--propose" => match it.next() {
+                Some(v) => opts.propose = Some(PathBuf::from(v)),
+                None => return usage("--propose needs a file"),
             },
             "--install" => install = true,
             "--prepare-base" => prepare = true,
@@ -245,7 +265,8 @@ pub fn run(args: &[String], root: &Path) -> i32 {
 fn usage(msg: &str) -> i32 {
     eprintln!("emit-diff: {msg}");
     eprintln!(
-        "usage: xtask emit-diff [--base <sky>] [--only <label,...>] [--install | --prepare-base]"
+        "usage: xtask emit-diff [--base <sky>] [--only <label,...>] [--propose <file>] \
+         [--install | --prepare-base]"
     );
     2
 }
@@ -337,8 +358,9 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
         ));
     }
     let mut failing = 0usize;
+    let mut proposals: Option<String> = opts.propose.as_ref().map(|_| String::new());
     for p in projects {
-        if failing >= STOP_AFTER_FAILING {
+        if failing >= STOP_AFTER_FAILING && proposals.is_none() {
             rep.lines.push(format!(
                 "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
             ));
@@ -367,8 +389,31 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
             }
             continue;
         }
+        if let Some(fix) = missing_desktop_headers(&build_dir) {
+            if skip {
+                rep.lines.push(format!(
+                    "UNMEASURED {}: no desktop headers, SKY_LIVE_TESTS=skip ({fix})",
+                    p.label
+                ));
+            } else {
+                rep.failures.push(format!(
+                    "{}: builds a cgo GUI toolkit and this host lacks its development \
+                     headers; {fix}. A project that cannot be built is not a pass.",
+                    p.label
+                ));
+            }
+            continue;
+        }
         let started = Instant::now();
-        match compare(&p, &base, &head, &scratch, &ledger, &mut used) {
+        match compare(
+            &p,
+            &base,
+            &head,
+            &scratch,
+            &ledger,
+            &mut used,
+            &mut proposals,
+        ) {
             Ok((files, accepted, pinned)) => {
                 rep.assertions += 1;
                 // Only a project that passed judges its entries: in a project
@@ -415,6 +460,18 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
                 e.line,
                 e.rule.as_deref().unwrap_or("")
             ));
+        }
+    }
+    if let (Some(path), Some(text)) = (&opts.propose, &proposals) {
+        match std::fs::write(path, text) {
+            Ok(()) => rep.lines.push(format!(
+                "emit-diff: proposed entries written to {} (read each before copying it \
+                 into {LEDGER})",
+                path.display()
+            )),
+            Err(e) => rep
+                .failures
+                .push(format!("--propose {}: {e}", path.display())),
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
@@ -506,6 +563,68 @@ fn missing_surface(dir: &Path, root: &Path) -> Option<String> {
     }
 }
 
+/// The pkg-config modules a Fyne project needs on Linux: go-gl/glfw v3.4
+/// builds its X11 and its Wayland back ends and links OpenGL. The same list,
+/// with the apt package of each, is in `DESKTOP_DEPS_SCRIPT`; a test keeps
+/// the two equal.
+pub const DESKTOP_PKG_CONFIG: &[&str] = &[
+    "gl",
+    "x11",
+    "xrandr",
+    "xxf86vm",
+    "xi",
+    "xcursor",
+    "xinerama",
+    "wayland-client",
+    "wayland-cursor",
+    "wayland-egl",
+    "xkbcommon",
+];
+
+/// Installs (and checks) the headers in `DESKTOP_PKG_CONFIG`.
+pub const DESKTOP_DEPS_SCRIPT: &str = "scripts/ci/install-desktop-build-deps.sh";
+
+/// Whether a project's sky.toml declares a Go dependency that builds a cgo
+/// GUI toolkit against the host's desktop headers (Fyne).
+pub fn needs_desktop_headers(sky_toml: &str) -> bool {
+    sky_toml.contains("\"fyne.io/fyne")
+}
+
+/// What to install, when `dir` builds a cgo GUI toolkit on Linux and a
+/// module of `DESKTOP_PKG_CONFIG` (or pkg-config itself) is missing. Before
+/// this check the build failed deep in cgo (`wayland-client-core.h: No such
+/// file or directory`) and the gate reported only that the tree could not
+/// build the project. macOS builds Fyne against its own frameworks.
+fn missing_desktop_headers(dir: &Path) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let text = std::fs::read_to_string(dir.join("sky.toml")).ok()?;
+    if !needs_desktop_headers(&text) {
+        return None;
+    }
+    let missing: Vec<&str> = DESKTOP_PKG_CONFIG
+        .iter()
+        .copied()
+        .filter(|m| {
+            !Command::new("pkg-config")
+                .args(["--exists", m])
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+        .collect();
+    if missing.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "pkg-config finds no {} (or pkg-config is not installed): run \
+             `bash {DESKTOP_DEPS_SCRIPT}` (apt: pkg-config libgl1-mesa-dev xorg-dev \
+             libwayland-dev libxkbcommon-dev)",
+            missing.join(", ")
+        ))
+    }
+}
+
 /// `--install`: `sky install` (the tree's compiler) in every example project
 /// that needs it.
 fn install_surfaces(root: &Path) -> i32 {
@@ -554,6 +673,7 @@ fn compare(
     scratch: &Path,
     ledger: &[Accept],
     used: &mut [bool],
+    proposals: &mut Option<String>,
 ) -> Result<(usize, usize, usize), String> {
     let work = scratch.join("work").join(p.label.replace('/', "__"));
     let run = |sky: &Path,
@@ -577,6 +697,18 @@ fn compare(
             "the base build exited {base_code:?}, the tree's build {head_code:?}\n\
              --- base log tail ---\n{}\n--- tree log tail ---\n{}",
             tail(&base_log),
+            tail(&head_log)
+        ));
+    }
+    // Both builds failing the same way is not a match: a runtime that no
+    // longer builds for one target (#230: a `!js` kernel called from a file
+    // every target builds) fails the base too, because the base embeds this
+    // tree's runtime, and the files the failed step would write are then
+    // missing on both sides. The tree's build must succeed.
+    if head_code != Some(0) {
+        return Err(format!(
+            "the tree's build exited {head_code:?} (the base's too): a project neither \
+             compiler builds is not a match\n{}",
             tail(&head_log)
         ));
     }
@@ -608,6 +740,22 @@ fn compare(
                 let (b, t) = (String::from_utf8_lossy(v), String::from_utf8_lossy(h));
                 match accepted(&p.label, k, &b, &t, ledger, used) {
                     Ok(n) => accepted_lines += n,
+                    Err(e) if proposals.is_some() => {
+                        let out = proposals.as_mut().expect("checked");
+                        if file_pinnable(k) {
+                            out.push_str(&accept_file_block(&p.label, k, Some(v), h));
+                            out.push('\n');
+                        } else {
+                            match propose_lines(&p.label, k, &b, &t, ledger) {
+                                Ok(text) => out.push_str(&text),
+                                Err(why) => out.push_str(&format!(
+                                    "# {} {k}: no line proposal ({why})\n\n",
+                                    p.label
+                                )),
+                            }
+                        }
+                        diffs.push(format!("{k} differs{e}"));
+                    }
                     Err(e) => diffs.push(format!(
                         "{k} differs{e}{}",
                         pin_hint(&p.label, k, Some(v), h, ledger, review.as_deref())
@@ -652,6 +800,57 @@ fn compare(
         );
     }
     Err(msg)
+}
+
+/// The `[[accept]]` entries (`--propose`) that would accept every changed
+/// line of `file` no entry accepts: one per distinct line pair, named by the
+/// SHA-256 of both lines, with the first characters of each in a comment and
+/// a `reason` for the reviewer to write. `Err` when the two texts do not line
+/// up once the rule additions are stripped (no line entry can accept that).
+pub fn propose_lines(
+    project: &str,
+    file: &str,
+    base: &str,
+    head: &str,
+    ledger: &[Accept],
+) -> Result<String, String> {
+    let (stripped, _) = strip_rule_additions(base, head, ledger);
+    let (b, h): (Vec<&str>, Vec<&str>) = (base.lines().collect(), stripped.lines().collect());
+    if b.len() != h.len() {
+        return Err(format!("{} base lines, {} tree lines", b.len(), h.len()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for (x, y) in b.iter().zip(&h) {
+        if x == y || !seen.insert((*x, *y)) {
+            continue;
+        }
+        let mut scratch = vec![false; ledger.len()];
+        if accepted(
+            project,
+            file,
+            &format!("{x}\n"),
+            &format!("{y}\n"),
+            ledger,
+            &mut scratch,
+        )
+        .is_ok()
+        {
+            continue;
+        }
+        let cut = |s: &str| s.trim_start().chars().take(100).collect::<String>();
+        let label = project.rsplit('/').next().unwrap_or(project);
+        out.push_str(&format!(
+            "# {label}: old {}...\n#     new {}...\n[[accept]]\nbase_tag = \"{BASE_TAG}\"\n\
+             project = \"{project}\"\nfile = \"{file}\"\nold_sha256 = \"{}\"\n\
+             new_sha256 = \"{}\"\nreason = \"<the change, and the tests that own it>\"\n\n",
+            cut(x),
+            cut(y),
+            sha256_text(x),
+            sha256_text(y)
+        ));
+    }
+    Ok(out)
 }
 
 /// What a failing pinnable file adds to the report: the ready-to-paste
@@ -1468,6 +1667,7 @@ pub const RULES: &[&str] = &[
     "spa-security-boot",
     "spa-forge-arm",
     "gob-boot-containers",
+    "kernel-return-reason",
 ];
 
 /// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
@@ -1761,6 +1961,21 @@ pub fn undo_gob_boot_containers(line: &str) -> Option<String> {
     Some(format!("{HEAD}{}{TAIL}", kept.join(", ")))
 }
 
+/// The comment the lowering puts on the narrowing of a runtime kernel's `any`
+/// result since #230 (`CoerceReason::KernelReturn`, doc 14 origin R5).
+const KERNEL_RETURN: &str = "/* kernel return */ ";
+
+/// The comment the base put on the same narrowing (`CoerceReason::FfiReturn`).
+const FFI_RETURN: &str = "/* FFI return */ ";
+
+/// `line` with each `/* kernel return */` comment read back as the base's
+/// `/* FFI return */` (#230: the kernel return has its own reason, the
+/// narrowing itself is unchanged); `None` when it has none.
+pub fn undo_kernel_return_reason(line: &str) -> Option<String> {
+    line.contains(KERNEL_RETURN)
+        .then(|| line.replace(KERNEL_RETURN, FFI_RETURN))
+}
+
 /// The statement the v0.33.0 C4 stack byte guard puts at the entry of a
 /// function or closure (`lower/src/lower/rec_depth.rs`, `guard_stack`).
 const STACK_GUARD_STMT: &str = "rt.StackGuard()";
@@ -1796,9 +2011,11 @@ pub fn strip_leaf_twins(lines: &mut Vec<&str>) -> bool {
     let before = lines.len();
     let mut i = 0;
     while i < lines.len() {
+        // The name ends at `(`, or at `[` for a Go generic twin (#229:
+        // `func F__skyleaf[T1 any](…)`).
         let is_twin = lines[i]
             .strip_prefix("func ")
-            .and_then(|r| r.split_once('('))
+            .and_then(|r| r.split_once(['(', '[']))
             .is_some_and(|(n, _)| n.ends_with(LEAF_SUFFIX) && !n.contains(' '));
         if !is_twin {
             i += 1;
@@ -1842,6 +2059,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "spa-security-boot" => undo_security_boot(new).is_some_and(|u| u == old),
         "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
         "gob-boot-containers" => undo_gob_boot_containers(new).is_some_and(|u| u == old),
+        "kernel-return-reason" => undo_kernel_return_reason(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -1868,6 +2086,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "spa-security-boot" => undo_security_boot(line),
         "spa-forge-arm" => undo_spa_forge_arm(line),
         "gob-boot-containers" => undo_gob_boot_containers(line),
+        "kernel-return-reason" => undo_kernel_return_reason(line),
         _ => None,
     }
 }
@@ -2139,7 +2358,7 @@ pub fn strip_forge_arm_decl(base: &str, lines: &mut Vec<&str>) -> bool {
 ///
 /// * Sky: `(spaForgeArm_ "N" "F" (N args))` is `(N args)` and
 ///   `(spaForgeArm_ "N" "F" N)` is `N`.
-/// * Go: `/* FFI return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
+/// * Go: `/* kernel return */ rt.Coerce[T](rt.Spa_forgeArm(any("N"), any("F"),
 ///   any(X)))` is `X`, where `X` calls the constructor `…_N(`.
 pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
     if !line.contains("spaForgeArm_ \"") && !line.contains("rt.Spa_forgeArm(") {
@@ -2160,15 +2379,24 @@ pub fn undo_spa_forge_arm(line: &str) -> Option<String> {
         let msg = msg.to_string();
         out.replace_range(at..=close, &msg);
     }
-    const GO: &str = "/* FFI return */ rt.Coerce[";
+    // The narrowing is a kernel return: `/* kernel return */` since #230,
+    // `/* FFI return */` before it.
+    const GO_ALL: [&str; 2] = [
+        "/* kernel return */ rt.Coerce[",
+        "/* FFI return */ rt.Coerce[",
+    ];
     let mut from = 0;
-    while let Some(off) = out[from..].find(GO) {
+    while let Some((off, go)) = GO_ALL
+        .iter()
+        .filter_map(|g| out[from..].find(g).map(|o| (o, *g)))
+        .min_by_key(|(o, _)| *o)
+    {
         let at = from + off;
-        let Some(ty_end) = out[at + GO.len()..].find("](rt.Spa_forgeArm(") else {
-            from = at + GO.len();
+        let Some(ty_end) = out[at + go.len()..].find("](rt.Spa_forgeArm(") else {
+            from = at + go.len();
             continue;
         };
-        let call_open = at + GO.len() + ty_end + "](rt.Spa_forgeArm(".len();
+        let call_open = at + go.len() + ty_end + "](rt.Spa_forgeArm(".len();
         let (args, close) = split_call_args(&out, call_open)?;
         if args.len() != 3 || out.as_bytes().get(close + 1) != Some(&b')') {
             return None;
@@ -3261,6 +3489,46 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    // The emit-diff job installs the desktop headers with
+    // scripts/ci/install-desktop-build-deps.sh, and the gate's pre-check
+    // names the same modules: a module added to one list and not the other
+    // would install a header the gate never checks, or check one the job
+    // never installs.
+    #[test]
+    fn desktop_header_lists_agree() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let script = std::fs::read_to_string(root.join(super::DESKTOP_DEPS_SCRIPT))
+            .expect("read the desktop deps script");
+        let line = script
+            .lines()
+            .skip_while(|l| !l.starts_with("MODULES=("))
+            .take_while(|l| !l.starts_with(')'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut in_script: Vec<String> = line
+            .split_whitespace()
+            .filter_map(|w| w.split_once(':').map(|(m, _)| m.to_string()))
+            .collect();
+        in_script.sort();
+        let mut in_gate: Vec<String> = super::DESKTOP_PKG_CONFIG
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        in_gate.sort();
+        assert_eq!(in_script, in_gate);
+    }
+
+    #[test]
+    fn the_fyne_example_needs_desktop_headers() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let toml = std::fs::read_to_string(root.join("examples/11-fyne-stopwatch/sky.toml"))
+            .expect("read the fyne example's sky.toml");
+        assert!(super::needs_desktop_headers(&toml));
+        let hello = std::fs::read_to_string(root.join("examples/01-hello-world/sky.toml"))
+            .expect("read the hello example's sky.toml");
+        assert!(!super::needs_desktop_headers(&hello));
+    }
+
     use super::*;
 
     #[test]
@@ -3416,6 +3684,12 @@ mod tests {
         );
         let go_wrong = "\t_t1 := Main_update(/* FFI return */ rt.Coerce[State_Msg](rt.Spa_forgeArm(any(\"Add22\"), any(\"Db\"), any(State_Msg_Save3()))), mAuth_3)";
         assert_eq!(undo_spa_forge_arm(go_wrong), None);
+        // Since #230 the same narrowing says `/* kernel return */`.
+        let go_kernel = go.replace("/* FFI return */", "/* kernel return */");
+        assert_eq!(
+            undo_spa_forge_arm(&go_kernel).as_deref(),
+            Some("\t_t1 := Main_update(State_Msg_Add22(v_1.S), mAuth_3)")
+        );
         assert_eq!(undo_spa_forge_arm("update (Add5 p.s) mAuth"), None);
         // The declaration goes where the base has none, with its two empty lines.
         let base = "a\n\n\nb\n";
@@ -3423,6 +3697,35 @@ mod tests {
         let mut lines: Vec<&str> = tree.lines().collect();
         assert!(strip_forge_arm_decl(base, &mut lines));
         assert_eq!(lines.join("\n") + "\n", base);
+    }
+
+    #[test]
+    fn propose_writes_one_entry_per_unaccepted_line_pair() {
+        let ledger = parse_ledger(
+            "[[accept]]\nbase_tag = \"v0.32.4\"\nproject = \"*\"\nfile = \"*\"\n\
+             rule = \"kernel-return-reason\"\nreason = \"r\"\n",
+        )
+        .unwrap();
+        let base = "a\nx := /* FFI return */ rt.AsInt(k)\nf(1)\nf(1)\n";
+        let head = "a\nx := /* kernel return */ rt.AsInt(k)\ng(1)\ng(1)\n";
+        let out = propose_lines("examples/p", "sky-out/main.go", base, head, &ledger).unwrap();
+        // The comment-only line is the rule's; the repeated pair is one entry.
+        assert_eq!(out.matches("[[accept]]").count(), 1, "{out}");
+        assert!(out.contains(&sha256_text("f(1)")) && out.contains(&sha256_text("g(1)")));
+        assert!(propose_lines("p", "f", "a\n", "a\nb\n", &ledger).is_err());
+    }
+
+    #[test]
+    fn the_kernel_return_rule_changes_only_the_comment() {
+        let base = "\tx := /* FFI return */ rt.AsString(rt.String_append(any(a), any(b))) + /* FFI return */ rt.AsString(y)";
+        let tree = "\tx := /* kernel return */ rt.AsString(rt.String_append(any(a), any(b))) + /* FFI return */ rt.AsString(y)";
+        assert_eq!(undo_kernel_return_reason(tree).as_deref(), Some(base));
+        assert!(rule_accepts("kernel-return-reason", base, tree));
+        // A line with no kernel return comment is not the rule's.
+        assert_eq!(undo_kernel_return_reason(base), None);
+        // Any other change on the line still fails.
+        let other = tree.replace("rt.String_append", "rt.String_appendT");
+        assert!(!rule_accepts("kernel-return-reason", base, &other));
     }
 
     #[test]
@@ -3517,6 +3820,34 @@ mod tests {
         let tree = "func F(f func() int) int {\n\treturn f()\n}\n\nfunc main() {\n\t_ = F__skyleaf(func() int { return 2 })\n}\n\nfunc F__skyleaf(f func() int) int {\n\treturn f()\n}\n";
         let mut used = vec![false];
         assert!(accepted("p", "f", base, tree, &l, &mut used).is_err());
+    }
+
+    #[test]
+    fn the_leaf_twin_of_a_go_generic_is_removed_too() {
+        // #229: a generic def's leaf twin has type parameters before its
+        // parameter list; it is removed like any other twin.
+        let mut lines = vec![
+            "func F[T1 any](f func() T1) T1 {",
+            "\treturn f()",
+            "}",
+            "",
+            "func F__skyleaf[T1 any](f func() T1) T1 {",
+            "\treturn f()",
+            "}",
+            "",
+            "func G[T1 any](x T1) T1 { return x }",
+        ];
+        assert!(strip_leaf_twins(&mut lines));
+        assert_eq!(
+            lines,
+            vec![
+                "func F[T1 any](f func() T1) T1 {",
+                "\treturn f()",
+                "}",
+                "",
+                "func G[T1 any](x T1) T1 { return x }",
+            ]
+        );
     }
 
     #[test]

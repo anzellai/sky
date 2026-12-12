@@ -8,6 +8,7 @@
 -- shorthand-join contract to avoid stomping prior keyframes —
 -- multiple `translate*` calls in a single keyframe compose, not
 -- override.
+-- @stability stable
 module Std.Ui.Transform exposing
     ( translateX
     , translateY

@@ -37,6 +37,7 @@
 --     users : Db -> Task Error (List User)
 --     users db =
 --         Db.queryDecode db "SELECT id, email, age FROM users" [] userDecoder
+-- @stability stable
 module Std.Db.Decode exposing
     ( Decoder
     , string

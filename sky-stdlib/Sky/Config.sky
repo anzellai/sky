@@ -51,6 +51,7 @@
 -- `withTelemetryQueryKeys` and `withTelemetryTrustRemoteSampling`. There the
 -- code value is the one that counts, and the operator's environment may only
 -- narrow it or turn security back on (the last has no environment variable).
+-- @stability stable
 module Sky.Config exposing
     ( Config
     , default

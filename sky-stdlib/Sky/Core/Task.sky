@@ -10,6 +10,7 @@
 -- `Ffi.kernel`.  Includes both the foundational combinators
 -- (`succeed` / `fail` / `andThen` / `map` / `run`) and the
 -- v0.10.x bridges between `Task` and `Result`.
+-- @stability stable
 module Sky.Core.Task exposing
     ( succeed
     , fail

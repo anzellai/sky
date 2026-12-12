@@ -6,6 +6,7 @@
 -- `getenvOr` is the exception — when a default is supplied at the
 -- call site, the operation can't fail, so the return is bare
 -- `String`.
+-- @stability stable
 module Sky.Core.System exposing
     ( args
     , getArg

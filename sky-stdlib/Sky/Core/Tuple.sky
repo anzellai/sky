@@ -9,6 +9,7 @@
 --
 -- `fst` and `snd` in `Sky.Core.Basics` (auto-imported through the prelude)
 -- stay available and are the same functions as `first` and `second`.
+-- @stability stable
 module Sky.Core.Tuple exposing (pair, first, second, mapFirst, mapSecond, mapBoth)
 
 

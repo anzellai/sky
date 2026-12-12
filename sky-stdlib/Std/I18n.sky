@@ -48,6 +48,7 @@
 -- Formatting of numbers, money, dates, lists and relative time is in
 -- `Std.I18n.Format`. Everything here is pure and runs the same on the server
 -- and in a Sky.Spa client.
+-- @stability stable
 module Std.I18n exposing
     ( Locale
     , Direction(..)

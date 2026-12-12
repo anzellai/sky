@@ -51,6 +51,7 @@
 import pw from "playwright";
 import { spawn } from "node:child_process";
 import { guardChild } from "./lib/child-guard.mjs";
+import { CONSOLE_TOTP_SECRET, submitConsoleCode } from "./lib/console-totp.mjs";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,6 +114,8 @@ function startApp() {
     ENV: "production",
     SKY_CONSOLE_AUTH: APP_AUTH ? "app" : "token",
     SKY_CONSOLE_TOKEN: TOKEN,
+    // In production the token sign-in asks for a TOTP code too (#412).
+    SKY_CONSOLE_TOTP_SECRET: CONSOLE_TOTP_SECRET,
     SKY_ADMIN_TOKEN: "console-live-e2e-admin-token-0123456789",
     SKY_LIVE_PORT: String(PORT),
     PORT: String(PORT),
@@ -319,6 +322,7 @@ try {
     if ((await form.count()) === 0) fail("no login form at /_sky/console/ under SKY_CONSOLE_AUTH=token");
     await form.fill(TOKEN);
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("button[type=submit]").click()]);
+    if (!(await submitConsoleCode(page))) fail("production token sign-in did not ask for the TOTP code");
     if (!/Sky Console/.test(await bodyText(page))) fail("signed-in page is not the console");
   }
   phase = "steady";

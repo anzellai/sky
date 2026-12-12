@@ -319,6 +319,13 @@ App … -> App …`. The check gets two things:
   app with its own session cookie reads it there and ignores `model`:
   `adminsOnly req _ = case Dict.get "session" req.cookies of …`.
 
+**Roles (v0.34.0).** An identity is read-only unless its claims say
+`role` = `operator`: `Console.defaultIdentity s.userId |> Console.withClaim
+"role" "operator"`. A read-only identity reads every tab; the operator
+actions (the header's Actions page) need the operator role, and every
+console action writes a `Std.Audit` event. See
+[observability.md](../observability.md#sky-console-access-roles-and-audit).
+
 The gate fails closed:
 
 - `Just identity` with a non-empty `subject` lets the request in and sets a

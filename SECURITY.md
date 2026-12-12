@@ -38,7 +38,7 @@ security fixes.
 
 | Version | Supported |
 |---|---|
-| Latest 0.x line (currently **v0.33.x**) | ✅ |
+| Latest 0.x line (currently **v0.34.x**) | ✅ |
 | v0.32 and earlier (v0.32.0 to v0.32.5) | ❌ (upgrade to v0.33.0 or later: it is a security release) |
 | Any older 0.x release | ❌ (upgrade to the latest) |
 

@@ -19,7 +19,7 @@ sky init hello && cd hello
 sky run src/Main.sky
 ```
 
-macOS and Linux. Windows through WSL. `sky upgrade` keeps it current and shows the migration notes for each release.
+macOS and Linux. Windows through WSL. `sky upgrade` keeps it current and shows the migration notes for each release. The installer and `sky upgrade` check that the release was signed by Sky's release workflow before they install it ([how](docs/security/README.md#upgrades-and-installs-check-the-signature)).
 
 **Showing Sky to your team?** [`examples/77-demo-expenses`](examples/77-demo-expenses) has a 15-minute talk, slides and a live demo script.
 
@@ -156,12 +156,12 @@ The same `view : Model -> Element Msg` paints to the DOM, to terminal cells and 
 - **UI updates.** SPA updates reuse unchanged immutable data. Typed navigation commands scroll after rendering, including server answers. `Sub.viewport`, `Sub.onBreakpoint` and `Sub.onQuery` give a view the viewport width, its breakpoint and the URL query. [Post-render scrolling](docs/skyapp/overview.md)
 - **Data.** `Std.Db` on SQLite or PostgreSQL with the same code, one `Std.Codec` for JSON, XML and tables, and file-based migrations. `sky build --embed` puts PostgreSQL inside your binary, and an app plus its database fits in 1 GB. [Std.Db](docs/skydb/overview.md) · [Sizing](docs/perf/sizing.md)
 - **Files and documents.** `Std.Office.Xlsx` and `Std.Office.Docx` read and write Excel and Word files. `Std.Xml` and `Std.Zip` read hostile input safely. `Std.Image` and `Std.Image.Canvas` resize, re-encode and draw images on the server. [Stdlib](docs/stdlib.md)
-- **Auth, money and crypto.** `Std.Auth` (Argon2id, strict JWT, sign-in limits, roles), `Std.Money` on exact decimals, and XChaCha20, Ed25519, X25519, the post-quantum hybrid X-Wing KEM and Noise sessions for encryption and signatures.
+- **Auth, audit, money and crypto.** `Std.Auth` (Argon2id, strict JWT, sign-in limits, roles, TOTP and passkey second factors), `Std.Audit` (a hash-chained audit trail that never drops an event), `Std.Money` on exact decimals, and XChaCha20, Ed25519, X25519, the post-quantum hybrid X-Wing KEM and Noise sessions for encryption and signatures.
 - **Languages.** `Std.I18n` and `Std.I18n.Format`: locales, CLDR plural rules, MessageFormat 2.0 messages in JSON catalogues that `sky check` validates, and CLDR number, money, date, list and relative-time formatting. The binary carries the data of the locales you list only. `App.withDocument` sets the page `lang` and `dir` on `<html>`. `Std.Time` has the full IANA zone database, with explicit handling of clock changes. [Internationalisation](docs/i18n.md)
 - **Durable workflows.** `Std.Durable` runs multi-step processes that survive a restart. [Design](docs/design/durable-execution.md)
 - **AI.** `Std.Ai`: swappable providers (OpenAI, any compatible endpoint, or a managed local model), durable agents, a policy firewall, cost tracing in `Std.Money`, datasets, evals, a model registry, LoRA training, GPU serving and on-device models. [Guides](docs/ai/)
-- **Tooling.** `sky fmt`, `sky audit` (known vulnerabilities in your app's Go, also a `sky verify` step), `sky test` (with function and `case`-arm coverage: `sky test --coverage`, `sky coverage report`), `sky fuzz`, `sky watch`, an LSP, `sky doc` for the live API, and an OpenAPI spec from your source with `sky doc --api openapi`. [CLI](docs/tooling/cli.md)
-- **Operations.** Structured logs, Prometheus metrics, health checks, OpenTelemetry and a built-in console at `/_sky/console`. `Std.Admission` bounds the requests a server runs at once and answers a burst with 503 and `Retry-After`. [Observability](docs/observability.md)
+- **Tooling.** `sky fmt`, `sky audit` (known vulnerabilities in your app's Go, also a `sky verify` step; `--vex` writes VEX statements, `--licences` checks licences against a policy, `--posture` checks the production security settings, and `sky doc --evidence posture` writes that report as a file; [audit guide](docs/tooling/audit.md)), `sky test` (with function and `case`-arm coverage: `sky test --coverage`, `sky coverage report`), `sky fuzz`, `sky watch`, an LSP, `sky doc` for the live API, an OpenAPI spec from your source with `sky doc --api openapi`, and an SBOM of your build with `sky doc --evidence sbom` (CycloneDX or SPDX). [CLI](docs/tooling/cli.md)
+- **Operations.** Structured logs, Prometheus metrics, health checks, OpenTelemetry and a built-in console at `/_sky/console` (OpenID Connect, or a token with an optional TOTP second factor, read-only and operator roles, an audit event for every action). The connection URL decides TLS to PostgreSQL and Redis, and in production a remote connection that is not verified TLS shows in the start-up report ([migration note](docs/migration/v0.34.md)). `Std.Admission` bounds the requests a server runs at once and answers a burst with 503 and `Retry-After`. [Observability](docs/observability.md)
 
 ## Real examples
 
@@ -182,11 +182,13 @@ There are 75 projects in [`examples/`](examples/). Start with these:
 
 ## Status
 
-> **Status: v0.33.x, pre-1.0.** A minor version can include breaking changes.
+> **Status: v0.34.x, pre-1.0.** A minor version can include breaking changes.
 > Each one is listed in the [CHANGELOG](CHANGELOG.md) with a migration guide
-> under [`docs/migration/`](docs/migration/), and `sky upgrade` shows it. See
-> [VERSIONING.md](VERSIONING.md) and the
-> [known limitations](docs/KNOWN_LIMITATIONS.md).
+> under [`docs/migration/`](docs/migration/), and `sky upgrade` shows it. A
+> patch release never carries a breaking change. See
+> [VERSIONING.md](VERSIONING.md), the
+> [stability and semver policy](docs/policy/stability.md) (stable and
+> experimental modules) and the [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 The compiler is a single Rust binary that embeds the Go runtime, the stdlib and the Sky Console. The earlier compilers are in [docs/history/legacy-compilers.md](docs/history/legacy-compilers.md).
 

@@ -233,7 +233,7 @@ impl Ctx<'_> {
         let (rows, row_result) = self.local_fn_row_poly(&d.params, d.body);
         let mut types = vec![number_ty(); count];
         for (i, p) in d.params.iter().enumerate() {
-            let (_, ty, _) = self.bind_param(*p, None);
+            let (_, ty, _) = self.bind_param(*p, None, None);
             types.push(if rows.get(i).copied().unwrap_or(false) {
                 GoTy::Any
             } else {

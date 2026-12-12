@@ -71,6 +71,7 @@
 -- every call; there is no session a client can spoof, because the backend is
 -- stateless. Typed secrets (`Auth.signToken` takes `String`) + the production
 -- gate carry over unchanged.
+-- @stability stable
 module Std.Spa exposing
     ( AppConfig
     , Route

@@ -43,6 +43,7 @@
 --   -- Convert: $100 USD → EUR with an explicit rate table
 --   fx = Money.rates [ ( USD, EUR, usdToEur ) ]
 --   Money.convert fx EUR (Money.fromMajor USD 100)   -- → Ok €92.00
+-- @stability stable
 module Std.Money exposing
     ( Money(..)
     , Currency(..)

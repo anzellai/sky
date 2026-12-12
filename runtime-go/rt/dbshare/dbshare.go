@@ -132,6 +132,13 @@ type Handle struct {
 	acquisitions atomic.Int64
 }
 
+// PrepareDSN, when set, sees (and may rewrite or refuse) a connection string
+// before its pool opens. The runtime sets it to report the TLS state of a
+// PostgreSQL connection (rt/data_tls.go, #415), so every pool the runtime
+// opens through this registry (the session store, analytics, telemetry) is
+// reported as the app's own Db.connect is. It does not rewrite or refuse.
+var PrepareDSN func(driver, dsn string) (string, error)
+
 // ErrClosed is returned by a Handle used after Close.
 var ErrClosed = errors.New("dbshare: handle is closed")
 
@@ -158,6 +165,15 @@ var ErrClosed = errors.New("dbshare: handle is closed")
 // direction that matters — the server's budget is checked when the cluster is
 // sized (see the pool-demand arithmetic in rt/db_pool.go), not here.
 func Acquire(consumer, driver, dsn string, cfg Config, cap int) (*Handle, error) {
+	stackhi.Guard()
+
+	if PrepareDSN != nil {
+		prepared, err := PrepareDSN(driver, dsn)
+		if err != nil {
+			return nil, err
+		}
+		dsn = prepared
+	}
 	key := driver + "\x00" + dsn
 
 	mu.Lock()

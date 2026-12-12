@@ -17,6 +17,7 @@
 -- The elements of a set are comparable (see `List.sort`): building or
 -- querying a set of functions, secrets or handles is a type error.
 -- `toList` returns the elements in ascending order.
+-- @stability stable
 module Sky.Core.Set exposing
     ( empty
     , size

@@ -24,6 +24,7 @@
 --
 -- Signatures, key exchange and HKDF live in `Std.Crypto.Sign` (Ed25519),
 -- `Std.Crypto.Kx` (X25519) and `Std.Crypto.Kdf` (HKDF-SHA256).
+-- @stability stable
 module Sky.Core.Crypto exposing
     ( sha256
     , sha512

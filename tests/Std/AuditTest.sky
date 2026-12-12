@@ -1,0 +1,169 @@
+module Std.AuditTest exposing (tests)
+
+-- Std.Audit (#410): typed events, hash-chained sinks, verification.
+--
+-- The Go tests (runtime-go/rt/audit_test.go) carry the load test and the
+-- store-sink tampering cases. These tests prove the Sky surface: an event
+-- built here reaches both sinks, the chain verifies, and a changed line in
+-- the JSON Lines file breaks it at that event.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.File as File
+import Sky.Core.Maybe as Maybe
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.Audit as Audit exposing (Outcome(..), Pressure(..), Verification(..))
+import Std.Db as Db
+import Sky.Test as Test exposing (Test)
+
+
+filePath : String
+filePath =
+    "/tmp/sky-audit-test/audit.jsonl"
+
+
+dbPath : String
+dbPath =
+    "/tmp/sky-audit-test/audit.db"
+
+
+fresh : Task Error ()
+fresh =
+    File.mkdirAll "/tmp/sky-audit-test"
+        |> Task.andThen
+               (\_ ->
+                   File.remove filePath |> Task.onError (\_ -> Task.succeed ()))
+        |> Task.andThen
+               (\_ -> File.remove dbPath |> Task.onError (\_ -> Task.succeed ()))
+
+
+sample : Int -> Audit.Event
+sample n =
+    Audit.event "alice" "doc.update" ("doc:" ++ String.fromInt n) Success
+        |> Audit.withSource "203.0.113.9"
+        |> Audit.withDetail "field" "title"
+
+
+-- Record three events through a log with two sinks, then verify both.
+recordThree : Task Error ( Verification, Verification )
+recordThree =
+    let
+        _ <- fresh
+        db <- Db.open "sqlite" dbPath
+        log <-
+            Audit.config (Audit.jsonLines filePath)
+                |> Audit.withSink (Audit.store db)
+                |> Audit.withPressure "doc.*" (FailAfter 500)
+                |> Audit.open
+        _ <- Audit.record log (sample 1)
+        _ <- Audit.record log (sample 2)
+        _ <- Audit.record log (sample 3)
+        fromFile <- Audit.verify (Audit.jsonLines filePath)
+        fromStore <- Audit.verify (Audit.store db)
+    in
+        Task.succeed ( fromFile, fromStore )
+
+
+-- Change the actor of the second line, then verify the file again.
+tampered : Task Error Verification
+tampered =
+    let
+        _ <- recordThree
+        text <- File.readFile filePath
+        lines = String.lines text
+        changed =
+            case lines of
+
+                first :: second :: rest ->
+                    String.join
+                        "\n"
+                        (first :: String.replace "\"alice\"" "\"mallory\"" second
+                            :: rest)
+
+                _ ->
+                    text
+        _ <- File.writeFile filePath changed
+    in
+        Audit.verify (Audit.jsonLines filePath)
+
+
+isIntact : Int -> Verification -> Bool
+isIntact n v =
+    case v of
+
+        Intact count head ->
+            count == n && String.length head == 64
+
+        Broken _ _ ->
+            False
+
+
+brokenAt : Verification -> Int
+brokenAt v =
+    case v of
+
+        Intact _ _ ->
+            0
+
+        Broken seq _ ->
+            seq
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Std.Audit"
+          [ Test.test
+                "three events reach both sinks and both chains verify"
+                (\_ ->
+                    recordThree
+                        |> Task.map
+                               (\( f, s ) -> ( isIntact 3 f, isIntact 3 s ))
+                        |> Task.run
+                        |> Test.equal (Ok ( True, True )))
+          , Test.test
+                "a changed event breaks the chain at that event"
+                (\_ ->
+                    tampered |> Task.map brokenAt |> Task.run
+                        |> Test.equal (Ok 2))
+          , Test.test
+                "an event with no actor is refused"
+                (\_ ->
+                    case Audit.config (Audit.jsonLines filePath) |> Audit.open
+                             |> Task.andThen
+                                    (\log ->
+                                        Audit.record
+                                            log
+                                            (Audit.event
+                                                ""
+                                                "doc.update"
+                                                "doc:1"
+                                                Success))
+                             |> Task.run of
+
+                        Err e ->
+                            Test.equal
+                                (Just "InvalidEvent")
+                                (Error.failureOf e |> Maybe.map Error.failureCode)
+
+                        Ok _ ->
+                            Test.fail "an empty actor must be refused")
+          , Test.test
+                "a pattern with a star inside is refused at open"
+                (\_ ->
+                    Audit.config (Audit.jsonLines filePath)
+                        |> Audit.withPressure "doc*x" Wait
+                        |> Audit.open
+                        |> Task.map (\_ -> "opened")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
+                "isBackpressure is False for another error"
+                (\_ ->
+                    Test.equal
+                        False
+                        (Audit.isBackpressure (Error.unavailable "down")))
+          ]
+    ]

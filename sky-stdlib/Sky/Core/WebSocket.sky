@@ -72,6 +72,7 @@
 -- socket cannot send request headers (`withHeaders` returns `Err`) and may
 -- close only with `Normal` or `Custom 3000`-`4999`; the browser answers
 -- pings itself.  See docs/skyspa/overview.md, "WebSocket from the client".
+-- @stability stable
 module Sky.Core.WebSocket exposing
     ( WebSocket
     , WebSocketMessage(..)

@@ -4,6 +4,7 @@
 #    or: curl -fsSL ... | sh -s -- --dir ~/.local/bin
 #    or: curl -fsSL ... | sh -s -- --version 0.8.1
 #    or: curl -fsSL ... | sh -s -- --dir ~/.local/bin --version 0.8.1
+#    or: curl -fsSL ... | sh -s -- --insecure-skip-signature   (see below)
 #
 # Environment variables (alternative to flags):
 #   SKY_VERSION       - specific version to install (default: latest)
@@ -14,19 +15,41 @@
 # before anything is installed. A release asset the manifest does not list, or
 # whose SHA-256 does not match, is refused.
 #
+# checksums.txt itself is checked first: it must carry the Sigstore signature
+# that only the release workflow (anzellai/sky/.github/workflows/release.yml),
+# run for the tag being installed, can make (#408). A changed release (a new
+# archive and a checksums.txt that matches it) is refused. The check uses the
+# first of these the host has:
+#
+#   cosign   cosign verify-blob on checksums.txt.sigstore.json
+#   gh       gh attestation verify on checksums.txt (needs `gh auth login`)
+#   openssl  the same checks as `sky upgrade`, in this script, against the
+#            Sigstore trust root pinned below: the certificate chains to the
+#            Fulcio root, names the workflow at the tag and GitHub Actions as
+#            the issuer, the signature is over checksums.txt, and Rekor's
+#            signed entry timestamp verifies (macOS and Linux ship openssl)
+#
+# SKY_INSTALL_VERIFIER=cosign|gh|openssl picks one; every choice checks the
+# signature. --insecure-skip-signature installs with the checksum check only
+# (a release from before signing, a mirror without the bundles) and says so
+# loudly. It is a flag only: an environment variable cannot turn the check off.
+#
 # The install directory is CREATED if it does not exist — a fresh macOS, a slim
 # container image and many CI runners have no /usr/local/bin — using sudo only
 # when the parent is not writable. With no writable target and no sudo, the
 # installer falls back to ~/.local/bin rather than failing.
 set -e
 
-# Parse arguments
+# Parse arguments. The override is never read from the environment.
+SKY_SKIP_SIGNATURE=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dir=*)     SKY_INSTALL_DIR="${1#--dir=}" ;;
         --dir)       shift; SKY_INSTALL_DIR="$1" ;;
         --version=*) SKY_VERSION="${1#--version=}" ;;
         --version)   shift; SKY_VERSION="$1" ;;
+        --insecure-skip-signature) SKY_SKIP_SIGNATURE=1 ;;
+        *) printf 'error: unknown argument %s\n' "$1" >&2; exit 2 ;;
     esac
     shift
 done
@@ -37,6 +60,43 @@ REPO="anzellai/sky"
 RELEASE_BASE="${SKY_INSTALL_BASE_URL:-https://github.com/$REPO/releases/download}"
 # SKY_INSTALL_DIR wins, then INSTALL_DIR, then the default.
 INSTALL_DIR="${SKY_INSTALL_DIR:-${INSTALL_DIR:-/usr/local/bin}}"
+
+# The Sigstore public-good trust root the signature check uses (openssl path),
+# from targets/trusted_root.json of github.com/sigstore/root-signing: the
+# Fulcio CA valid from 2022-04-13 and the Rekor v1 log key. `sky upgrade` pins
+# the same three (rust/crates/sky/src/sigstore/; a test keeps them equal).
+SKY_FULCIO_ROOT_PEM='-----BEGIN CERTIFICATE-----
+MIIB9zCCAXygAwIBAgIUALZNAPFdxHPwjeDloDwyYChAO/4wCgYIKoZIzj0EAwMw
+KjEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MREwDwYDVQQDEwhzaWdzdG9yZTAeFw0y
+MTEwMDcxMzU2NTlaFw0zMTEwMDUxMzU2NThaMCoxFTATBgNVBAoTDHNpZ3N0b3Jl
+LmRldjERMA8GA1UEAxMIc2lnc3RvcmUwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAAT7
+XeFT4rb3PQGwS4IajtLk3/OlnpgangaBclYpsYBr5i+4ynB07ceb3LP0OIOZdxex
+X69c5iVuyJRQ+Hz05yi+UF3uBWAlHpiS5sh0+H2GHE7SXrk1EC5m1Tr19L9gg92j
+YzBhMA4GA1UdDwEB/wQEAwIBBjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBRY
+wB5fkUWlZql6zJChkyLQKsXF+jAfBgNVHSMEGDAWgBRYwB5fkUWlZql6zJChkyLQ
+KsXF+jAKBggqhkjOPQQDAwNpADBmAjEAj1nHeXZp+13NWBNa+EDsDP8G1WWg1tCM
+WP/WHPqpaVo0jhsweNFZgSs0eE7wYI4qAjEA2WB9ot98sIkoF3vZYdd3/VtWB5b9
+TNMea7Ix/stJ5TfcLLeABLE4BNJOsQ4vnBHJ
+-----END CERTIFICATE-----'
+SKY_FULCIO_INTERMEDIATE_PEM='-----BEGIN CERTIFICATE-----
+MIICGjCCAaGgAwIBAgIUALnViVfnU0brJasmRkHrn/UnfaQwCgYIKoZIzj0EAwMw
+KjEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MREwDwYDVQQDEwhzaWdzdG9yZTAeFw0y
+MjA0MTMyMDA2MTVaFw0zMTEwMDUxMzU2NThaMDcxFTATBgNVBAoTDHNpZ3N0b3Jl
+LmRldjEeMBwGA1UEAxMVc2lnc3RvcmUtaW50ZXJtZWRpYXRlMHYwEAYHKoZIzj0C
+AQYFK4EEACIDYgAE8RVS/ysH+NOvuDZyPIZtilgUF9NlarYpAd9HP1vBBH1U5CV7
+7LSS7s0ZiH4nE7Hv7ptS6LvvR/STk798LVgMzLlJ4HeIfF3tHSaexLcYpSASr1kS
+0N/RgBJz/9jWCiXno3sweTAOBgNVHQ8BAf8EBAMCAQYwEwYDVR0lBAwwCgYIKwYB
+BQUHAwMwEgYDVR0TAQH/BAgwBgEB/wIBADAdBgNVHQ4EFgQU39Ppz1YkEZb5qNjp
+KFWixi4YZD8wHwYDVR0jBBgwFoAUWMAeX5FFpWapesyQoZMi0CrFxfowCgYIKoZI
+zj0EAwMDZwAwZAIwPCsQK4DYiZYDPIaDi5HFKnfxXx6ASSVmERfsynYBiX2X6SJR
+nZU84/9DZdnFvvxmAjBOt6QpBlc4J/0DxvkTCqpclvziL6BCCPnjdlIB3Pu3BxsP
+mygUY7Ii2zbdCdliiow=
+-----END CERTIFICATE-----'
+SKY_REKOR_PEM='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr
+kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==
+-----END PUBLIC KEY-----'
+SIGSTORE_ISSUER="https://token.actions.githubusercontent.com"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -104,6 +164,154 @@ verify_asset() {
     fi
 }
 
+# The identity that must have signed checksums.txt of v$VERSION.
+signer_identity() {
+    printf 'https://github.com/%s/.github/workflows/release.yml@refs/tags/v%s' "$REPO" "$VERSION"
+}
+
+# Print the value of the JSON string field "$1" in the compact JSON "$2".
+json_str() {
+    printf '%s' "$2" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"
+}
+
+b64dec() {
+    printf '%s' "$1" | openssl base64 -d -A
+}
+
+# Check the cosign bundle "$2" of the file "$1" with openssl, against the
+# pinned trust root. Mirrors rust/crates/sky/src/release_sig.rs. Fails with
+# the reason; prints nothing on success.
+verify_bundle_openssl() {
+    _f="$1"; _w="$TMPDIR/sig"
+    mkdir -p "$_w"
+    printf '%s\n' "$SKY_FULCIO_ROOT_PEM" > "$_w/root.pem"
+    printf '%s\n' "$SKY_FULCIO_INTERMEDIATE_PEM" > "$_w/inter.pem"
+    printf '%s\n' "$SKY_REKOR_PEM" > "$_w/rekor.pem"
+    # Whitespace never occurs in the fields read here (base64, digits).
+    _j=$(tr -d '\n\r\t ' < "$2")
+    case "$_j" in
+        *'"dsseEnvelope"'*) echo "the bundle holds an attestation, not a signature"; return 1 ;;
+        *'"mediaType":"application/vnd.dev.sigstore.bundle'*) ;;
+        *) echo "not a Sigstore bundle"; return 1 ;;
+    esac
+    _cert=$(json_str rawBytes "$_j")
+    _sig=$(json_str signature "$_j")
+    _digest=$(json_str digest "$_j")
+    _body=$(json_str canonicalizedBody "$_j")
+    _time=$(json_str integratedTime "$_j")
+    _keyid=$(json_str keyId "$_j")
+    _set=$(json_str signedEntryTimestamp "$_j")
+    # The entry's logIndex, not the inclusion proof's (which follows it).
+    _pre=${_j%%\"inclusionProof\"*}
+    _index=$(printf '%s' "$_pre" | sed -n 's/.*"logIndex":"\{0,1\}\([0-9][0-9]*\)"\{0,1\}.*/\1/p')
+    for _v in "$_cert" "$_sig" "$_digest" "$_body" "$_time" "$_keyid" "$_set" "$_index"; do
+        [ -n "$_v" ] || { echo "the bundle lacks a field this check needs"; return 1; }
+    done
+    case "$_time$_index" in *[!0-9]*) echo "malformed log entry"; return 1 ;; esac
+    b64dec "$_cert" > "$_w/leaf.der" && b64dec "$_sig" > "$_w/sig.der" \
+        && b64dec "$_set" > "$_w/set.der" && b64dec "$_body" > "$_w/body.json" \
+        || { echo "the bundle is not valid base64"; return 1; }
+    openssl x509 -inform der -in "$_w/leaf.der" -out "$_w/leaf.pem" 2>/dev/null \
+        || { echo "the signing certificate does not parse"; return 1; }
+    openssl x509 -in "$_w/leaf.pem" -noout -pubkey > "$_w/leafkey.pem"
+
+    # 1. The signature is over this file, and the bundle digest is its SHA-256.
+    openssl dgst -sha256 -verify "$_w/leafkey.pem" -signature "$_w/sig.der" "$_f" >/dev/null 2>&1 \
+        || { echo "the signature does not match the file"; return 1; }
+    _want=$(sha256_of "$_f")
+    [ "$(b64dec "$_digest" | od -An -tx1 | tr -d ' \n')" = "$_want" ] \
+        || { echo "the bundle is for another file"; return 1; }
+
+    # 2. The Rekor entry records this file, this signature and this certificate.
+    _bj=$(tr -d '\n\r\t ' < "$_w/body.json")
+    case "$_bj" in *'"kind":"hashedrekord"'*) ;; *) echo "the log entry is not a hashedrekord"; return 1 ;; esac
+    [ "$(json_str value "$_bj")" = "$_want" ] || { echo "the log entry records another file"; return 1; }
+    [ "$(printf '%s' "$_bj" | sed -n 's/.*"signature":{"content":"\([^"]*\)".*/\1/p')" = "$_sig" ] \
+        || { echo "the log entry records another signature"; return 1; }
+    b64dec "$(printf '%s' "$_bj" | sed -n 's/.*"publicKey":{"content":"\([^"]*\)".*/\1/p')" > "$_w/logged.pem"
+    openssl x509 -in "$_w/logged.pem" -outform der -out "$_w/logged.der" 2>/dev/null \
+        && cmp -s "$_w/logged.der" "$_w/leaf.der" \
+        || { echo "the log entry records another certificate"; return 1; }
+
+    # 3. The entry is from the pinned Rekor log and its signed entry timestamp verifies.
+    _logid=$(openssl pkey -pubin -in "$_w/rekor.pem" -outform der | openssl dgst -sha256 -binary | od -An -tx1 | tr -d ' \n')
+    [ "$(b64dec "$_keyid" | od -An -tx1 | tr -d ' \n')" = "$_logid" ] \
+        || { echo "the log entry is from a log that is not pinned"; return 1; }
+    printf '{"body":"%s","integratedTime":%s,"logID":"%s","logIndex":%s}' "$_body" "$_time" "$_logid" "$_index" > "$_w/set.json"
+    openssl dgst -sha256 -verify "$_w/rekor.pem" -signature "$_w/set.der" "$_w/set.json" >/dev/null 2>&1 \
+        || { echo "the log entry's signed timestamp does not verify with the pinned Rekor key"; return 1; }
+
+    # 4. The certificate chains to the pinned Fulcio root at the logged time
+    #    (-trusted: the system trust store is not consulted).
+    openssl verify -attime "$_time" -trusted "$_w/root.pem" -untrusted "$_w/inter.pem" "$_w/leaf.pem" 2>&1 \
+        | grep -q ': OK$' \
+        || { echo "the signing certificate does not chain to the pinned Fulcio root at the logged time"; return 1; }
+
+    # 5. The certificate names the release workflow at this tag, issued for a
+    #    GitHub Actions token, for code signing.
+    openssl x509 -in "$_w/leaf.pem" -noout -text > "$_w/leaf.txt"
+    _id=$(signer_identity)
+    awk -v want="URI:$_id" '{ sub(/^ */, ""); n = split($0, a, /, */); for (i = 1; i <= n; i++) if (a[i] == want) f = 1 } END { exit !f }' "$_w/leaf.txt" \
+        || { echo "the signature is not from $_id"; return 1; }
+    _iss=$(awk '/1\.3\.6\.1\.4\.1\.57264\.1\.1:/ { getline; sub(/^ */, ""); print; exit }' "$_w/leaf.txt")
+    [ "$_iss" = "$SIGSTORE_ISSUER" ] || { echo "the signature's OIDC issuer is not GitHub Actions"; return 1; }
+    grep -q 'Code Signing' "$_w/leaf.txt" || { echo "the signing certificate is not for code signing"; return 1; }
+    return 0
+}
+
+# Pick the signature checker: SKY_INSTALL_VERIFIER, else the first present.
+pick_verifier() {
+    case "${SKY_INSTALL_VERIFIER:-auto}" in
+        cosign|gh|openssl)
+            command -v "$SKY_INSTALL_VERIFIER" >/dev/null 2>&1 \
+                || error "SKY_INSTALL_VERIFIER=$SKY_INSTALL_VERIFIER, but $SKY_INSTALL_VERIFIER is not installed"
+            VERIFIER="$SKY_INSTALL_VERIFIER" ;;
+        auto)
+            if command -v cosign >/dev/null 2>&1; then VERIFIER=cosign
+            elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then VERIFIER=gh
+            elif command -v openssl >/dev/null 2>&1; then VERIFIER=openssl
+            else
+                error "Nothing here can check the release signature: install openssl (or cosign, or gh), or re-run with --insecure-skip-signature to install with the checksum check only"
+            fi ;;
+        *) error "SKY_INSTALL_VERIFIER must be cosign, gh or openssl" ;;
+    esac
+}
+
+# Refuse unless $TMPDIR/checksums.txt carries the release workflow's signature.
+verify_signature() {
+    SIG_SEE="see https://github.com/anzellai/sky/blob/main/docs/security/README.md#upgrades-and-installs-check-the-signature"
+    if [ "$SKY_SKIP_SIGNATURE" = "1" ]; then
+        printf "${RED}${BOLD}!!!! WARNING: --insecure-skip-signature !!!!${NC}\n" >&2
+        printf "The signature of v%s is NOT checked. checksums.txt is still checked, but it\n" "$VERSION" >&2
+        printf "comes from the same place as the archive: a changed release can change both.\n" >&2
+        printf "${RED}${BOLD}!!!!${NC}\n" >&2
+        return 0
+    fi
+    pick_verifier
+    _id=$(signer_identity)
+    info "Checking the signature of checksums.txt ($VERIFIER)..."
+    if [ "$VERIFIER" = "gh" ]; then
+        gh attestation verify "$TMPDIR/checksums.txt" --repo "$REPO" \
+            --cert-identity "$_id" --cert-oidc-issuer "$SIGSTORE_ISSUER" \
+            --deny-self-hosted-runners >/dev/null 2>&1 \
+            || error "checksums.txt of v${VERSION} has no valid attestation from $_id; refusing to install (${SIG_SEE})"
+        return 0
+    fi
+    if ! curl -fsSL "${RELEASE_BASE}/v${VERSION}/checksums.txt.sigstore.json" -o "$TMPDIR/checksums.txt.sigstore.json" 2>/dev/null; then
+        error "v${VERSION} has no checksums.txt.sigstore.json, so its signature cannot be checked; refusing to install it. A release published before releases were signed has none: install a later version, or re-run with --insecure-skip-signature to install it with the checksum check only (${SIG_SEE})"
+    fi
+    if [ "$VERIFIER" = "cosign" ]; then
+        cosign verify-blob --bundle "$TMPDIR/checksums.txt.sigstore.json" \
+            --certificate-identity "$_id" --certificate-oidc-issuer "$SIGSTORE_ISSUER" \
+            "$TMPDIR/checksums.txt" >/dev/null 2>&1 \
+            || error "the signature of checksums.txt for v${VERSION} does not verify (cosign); refusing to install it. The release may have been changed after it was published (${SIG_SEE})"
+        return 0
+    fi
+    if ! WHY=$(verify_bundle_openssl "$TMPDIR/checksums.txt" "$TMPDIR/checksums.txt.sigstore.json"); then
+        error "the signature of checksums.txt for v${VERSION} does not verify: ${WHY}; refusing to install it. The release may have been changed after it was published (${SIG_SEE})"
+    fi
+}
+
 install_sky() {
     ARTIFACT="sky-${PLATFORM}-${ARCH}"
     EXT=""
@@ -131,6 +339,8 @@ install_sky() {
     if ! curl -fsSL "${RELEASE_BASE}/v${VERSION}/checksums.txt" -o "$TMPDIR/checksums.txt" 2>/dev/null; then
         error "Could not download checksums.txt for v${VERSION}; refusing to install an unverified binary (see https://github.com/anzellai/sky/blob/main/docs/migration/v0.27.md#upgrades-and-installs-verify-checksums)"
     fi
+    # Its signature, before a line of it is believed.
+    verify_signature
 
     if curl -fsSL "$ARCHIVE_URL" -o "$TMPDIR/$ARCHIVE" 2>/dev/null; then
         verify_asset "$ARCHIVE"

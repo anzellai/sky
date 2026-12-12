@@ -28,6 +28,7 @@
 --         )
 --         |> Task.run
 -- ```
+-- @stability stable
 module Std.Tui exposing
     ( AppConfig
     , app

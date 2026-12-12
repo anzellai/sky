@@ -375,8 +375,8 @@ var forgeSpanFamilies = map[string]string{
 // forgeKernelFamilies are counted at the kernel: every exported kernel of
 // the family calls spaForgeKernel first.
 var forgeKernelFamilies = []string{
-	"Analytics", "Cache", "Egress", "Email", "Jobs", "Process", "PubSub",
-	"Subprocess", "Sync", "Watch",
+	"Analytics", "Audit", "Cache", "Egress", "Email", "Jobs", "Passkey", "Process",
+	"PubSub", "Subprocess", "Sync", "Totp", "Watch",
 }
 
 // forgeArmFamilies are counted only by the arm marker (Spa_forgeArm), each

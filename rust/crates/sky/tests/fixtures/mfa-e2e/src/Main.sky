@@ -1,0 +1,291 @@
+module Main exposing (main)
+
+{-| Second-factor e2e fixture (#411), driven by scripts/mfa-e2e-verify.mjs
+(see scripts/mfa-e2e.sh) under a strict Content-Security-Policy, as a
+Sky.Live app (--target web) and as a Sky.Spa app (--target web:app).
+
+  - `setup` registers the user ada@example.test (Std.Auth).
+  - TOTP: `enrol` shows the base32 secret (a test page shows it so the
+    driver can compute codes), `confirm` turns the factor on, `signin-totp`
+    signs in with the password and a code.
+  - Passkey: `register-passkey` makes a passkey through the island
+    "sky-passkey" (the browser runs a virtual authenticator), and
+    `signin-passkey` signs in with it, with no user name.
+
+-}
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Json.Encode as Encode
+import Sky.Core.List as List
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Auth as Auth
+import Std.Auth.Passkey as Passkey
+import Std.Auth.Totp as Totp
+import Std.Cmd as Cmd exposing (Cmd)
+import Std.Db as Db
+import Std.Html as Html
+import Std.Html.Attributes as HA
+import Std.Sub as Sub exposing (Sub)
+import Std.Ui as Ui exposing (Element)
+
+type alias Model =
+    { status : String
+    , totpText : String
+    , code : String
+    , pkMode : String
+    }
+
+type Msg
+    = Setup
+    | SetupDone (Result Error Int)
+    | Enrol
+    | Enrolled (Result Error String)
+    | CodeInput String
+    | Confirm
+    | Confirmed (Result Error Int)
+    | SignInTotp
+    | SignedIn (Result Error String)
+    | RegisterPasskey
+    | SignInPasskey
+    | GotChallenge (Result Error Passkey.Challenge)
+    | PasskeyAnswer Passkey.Answer
+
+
+email : String
+email =
+    "ada@example.test"
+
+
+password : Secret
+password =
+    Secret.fromString "correct horse battery staple"
+
+
+withDb : (Db -> Task Error a) -> Task Error a
+withDb run =
+    Db.open "sqlite" "mfa-e2e.db" |> Task.andThen run
+
+
+factor : Db -> Totp.Totp
+factor db =
+    Totp.totp
+        db
+        (Secret.fromString "an app key of thirty-two bytes!!")
+        "Sky MFA e2e"
+
+
+rp : Passkey.RelyingParty
+rp =
+    Passkey.relyingParty
+        "localhost"
+        "Sky MFA e2e"
+        [ "http://localhost:9580", "http://localhost:9582" ]
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { status = "ready", totpText = "", code = "", pkMode = "" }, Cmd.none )
+
+
+errorText : Error -> String
+errorText e =
+    case e of
+
+        Error.Error kind _ ->
+            "error " ++ Error.kindLabel kind
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        Setup ->
+            ( model
+            , Cmd.perform
+                  (withDb (\db -> Auth.register db email password))
+                  SetupDone
+            )
+
+        SetupDone (Ok id) ->
+            ( { model | status = "user " ++ String.fromInt id }, Cmd.none )
+
+        SetupDone (Err e) ->
+            ( { model | status = errorText e }, Cmd.none )
+
+        Enrol ->
+            ( model
+            , Cmd.perform
+                  (withDb
+                      (\db ->
+                          Totp.enrol (factor db) "1" email
+                              |> Task.map (\en -> Secret.reveal en.secret)))
+                  Enrolled
+            )
+
+        Enrolled (Ok s) ->
+            ( { model | totpText = s, status = "enrolment started" }, Cmd.none )
+
+        Enrolled (Err e) ->
+            ( { model | status = errorText e }, Cmd.none )
+
+        CodeInput c ->
+            ( { model | code = c }, Cmd.none )
+
+        Confirm ->
+            ( model
+            , Cmd.perform
+                  (withDb
+                      (\db ->
+                          Totp.confirm (factor db) "1" model.code
+                              |> Task.map List.length))
+                  Confirmed
+            )
+
+        Confirmed (Ok n) ->
+            ( { model
+                  | status =
+                      "totp on, " ++ String.fromInt n ++ " recovery codes"
+              }
+            , Cmd.none
+            )
+
+        Confirmed (Err e) ->
+            ( { model | status = errorText e }, Cmd.none )
+
+        SignInTotp ->
+            ( model
+            , Cmd.perform
+                  (withDb
+                      (\db ->
+                          Auth.login db email password
+                              |> Task.andThen
+                                     (\id ->
+                                         Totp.verify
+                                             (factor db)
+                                             (String.fromInt id)
+                                             model.code
+                                             |> Task.map
+                                                    (\_ ->
+                                                        "signed in with totp as "
+                                                            ++ String.fromInt id))))
+                  SignedIn
+            )
+
+        SignedIn (Ok s) ->
+            ( { model | status = s }, Cmd.none )
+
+        SignedIn (Err e) ->
+            ( { model | status = errorText e }, Cmd.none )
+
+        RegisterPasskey ->
+            ( { model | pkMode = "register" }
+            , Cmd.perform
+                  (withDb (\db -> Passkey.beginRegistration db rp "1" email))
+                  GotChallenge
+            )
+
+        SignInPasskey ->
+            ( { model | pkMode = "signin" }
+            , Cmd.perform
+                  (withDb (\db -> Passkey.beginSignIn db rp Nothing))
+                  GotChallenge
+            )
+
+        GotChallenge (Ok ch) ->
+            if model.pkMode == "register" then
+                ( model, Passkey.create "pk" ch )
+
+            else
+                ( model, Passkey.get "pk" ch )
+
+        GotChallenge (Err e) ->
+            ( { model | status = errorText e }, Cmd.none )
+
+        PasskeyAnswer a ->
+            if not a.ok then
+                ( { model | status = "browser " ++ a.error }, Cmd.none )
+
+            else if model.pkMode == "register" then
+                ( model
+                , Cmd.perform
+                      (withDb
+                          (\db ->
+                              Passkey.finishRegistration
+                                  db
+                                  rp
+                                  a.challenge
+                                  "Test key"
+                                  a.response
+                                  |> Task.map (\_ -> "passkey registered")))
+                      SignedIn
+                )
+
+            else
+                ( model
+                , Cmd.perform
+                      (withDb
+                          (\db ->
+                              Passkey.finishSignIn db rp a.challenge a.response
+                                  |> Task.map
+                                         (\uid ->
+                                             "signed in with passkey as " ++ uid)))
+                      SignedIn
+                )
+
+
+button : String -> Msg -> Element Msg
+button id msg =
+    Ui.button
+        [ Ui.htmlAttribute "id" id ]
+        { onPress = Just msg, label = Ui.text id }
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column
+        [ Ui.spacing 8 ]
+        [ Ui.el [ Ui.htmlAttribute "id" "status" ] (Ui.text model.status)
+        , Ui.el [ Ui.htmlAttribute "id" "secret" ] (Ui.text model.totpText)
+        , Ui.input
+              [ Ui.htmlAttribute "id" "code"
+              , Ui.htmlAttribute "value" model.code
+              , Ui.onInput CodeInput
+              ]
+        , button "setup" Setup
+        , button "enrol" Enrol
+        , button "confirm" Confirm
+        , button "signin-totp" SignInTotp
+        , button "register-passkey" RegisterPasskey
+        , button "signin-passkey" SignInPasskey
+        , Ui.island
+              { name = Passkey.islandName, id = "pk", props = Encode.object [] }
+              [ Ui.onIslandEvent "passkey" Passkey.answerDecoder PasskeyAnswer ]
+        ]
+
+
+head : Model -> List (Html.Html Msg)
+head _ =
+    [ Html.node
+          "script"
+          [ HA.src Passkey.scriptUrl, HA.attribute "defer" "" ]
+          []
+    ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound ()
+        |> App.withHead head
+
+
+main =
+    App.run app

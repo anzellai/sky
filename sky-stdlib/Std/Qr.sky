@@ -18,6 +18,7 @@
 -- (half-block characters for a terminal). All three draw dark modules on a
 -- light background with a quiet zone, which scanners need. The encoder is
 -- a pure Go kernel with no cgo, so it also runs in the Sky.Spa wasm client.
+-- @stability stable
 module Std.Qr exposing
     ( QrCode
     , ErrorCorrection(..)

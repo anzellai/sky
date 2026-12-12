@@ -2,6 +2,7 @@
 --
 -- Operate on `String` paths without touching the filesystem.  Use
 -- `Sky.Core.File` for the effectful side (read / write / exists).
+-- @stability stable
 module Sky.Core.Path exposing (base, dir, ext, isAbsolute, join, safeJoin)
 
 import Sky.Ffi as Ffi

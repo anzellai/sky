@@ -22,6 +22,7 @@
 -- Bytes are `String`s whose bytes are not required to be UTF-8
 -- (`Sky.Core.Bytes`); a signature is 64 raw bytes — use `Bytes.toBase64` to
 -- send it as text.
+-- @stability stable
 module Std.Crypto.Sign exposing
     ( SecretKey
     , PublicKey

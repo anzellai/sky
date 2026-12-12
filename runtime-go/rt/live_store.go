@@ -1469,7 +1469,7 @@ func newPostgresStore(connStr string, ttl, idleEvict time.Duration) (*postgresSt
 		// Release THIS consumer's reference, not the pool: another consumer
 		// may already be serving requests through it.
 		handle.Close()
-		return nil, err
+		return nil, pgTlsFailure(connStr, err)
 	}
 	if _, err := db.Exec(qPostgresCreateAliases); err != nil {
 		handle.Close()
@@ -1716,15 +1716,11 @@ func redisKey(sid string) string { return "sky:sess:" + sid }
 // error rather than silently falling back to memory on first write.
 func newRedisStore(addr string, ttl, idleEvict time.Duration) (*redisStore, error) {
 	StackGuard()
-	var opt *redis.Options
-	if strings.Contains(addr, "://") {
-		parsed, err := redis.ParseURL(addr)
-		if err != nil {
-			return nil, fmt.Errorf("redis: parse URL: %w", err)
-		}
-		opt = parsed
-	} else {
-		opt = &redis.Options{Addr: addr}
+	// One parser with the broker: rediss:// + sslrootcert, and the TLS
+	// policy (data_tls.go, #415).
+	opt, err := redisOptions(addr)
+	if err != nil {
+		return nil, err
 	}
 	client := redis.NewClient(opt)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1733,7 +1729,7 @@ func newRedisStore(addr string, ttl, idleEvict time.Duration) (*redisStore, erro
 	if err := client.Ping(pingCtx).Err(); err != nil {
 		cancel()
 		_ = client.Close()
-		return nil, fmt.Errorf("redis: ping: %w", err)
+		return nil, redisPingError(opt, err)
 	}
 	s := &redisStore{
 		client:    client,
@@ -2251,6 +2247,12 @@ func connectStoreWithRetry(kind string, mk func() (SessionStore, error)) (Sessio
 				log.Printf("[sky.live] %s store connected on attempt %d/%d", kind, attempt, storeConnectAttempts)
 			}
 			return store, nil
+		}
+		if isDataTlsError(err) {
+			// A failed verified connection (the certificate is not trusted,
+			// the server does not offer TLS) is configuration, not an
+			// outage: no retry changes it.
+			return nil, err
 		}
 		last = err
 		if attempt < storeConnectAttempts {

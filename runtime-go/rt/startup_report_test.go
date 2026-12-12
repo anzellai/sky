@@ -288,3 +288,55 @@ func TestTheExposedNoteIsFoldedIntoTheBindLine(t *testing.T) {
 		t.Fatalf("the exposed note is not on the bind line:\n%s", joinReport(lines))
 	}
 }
+
+// A production console in token mode with no second factor is named under
+// the listening line, with the two fixes (#412). The factor is optional, so
+// it is a line, not a refusal. The line is absent with a TOTP secret, in
+// another mode, outside production and when no console is mounted.
+func TestTheStartupReportNamesATokenConsoleWithNoSecondFactor(t *testing.T) {
+	lines := consoleSecondFactorLines(true, true, consoleAuthModeToken, false)
+	if len(lines) != 1 {
+		t.Fatalf("want one line, got %q", lines)
+	}
+	l := lines[0]
+	for _, w := range []string{"no second factor", "SKY_CONSOLE_TOTP_SECRET", "oidc"} {
+		if !strings.Contains(l, w) {
+			t.Fatalf("line %q does not name %q", l, w)
+		}
+	}
+	if strings.Contains(strings.ToLower(l), "listening") || len([]rune(l)) > 110 {
+		t.Fatalf("bad line %q", l)
+	}
+	for _, c := range []struct {
+		name                string
+		production, console bool
+		mode                consoleAuthMode
+		totp                bool
+	}{
+		{"with a TOTP secret", true, true, consoleAuthModeToken, true},
+		{"OIDC mode", true, true, consoleAuthModeOidc, false},
+		{"app mode", true, true, consoleAuthModeApp, false},
+		{"outside production", false, true, consoleAuthModeToken, false},
+		{"no console mounted", true, false, consoleAuthModeToken, false},
+	} {
+		if got := consoleSecondFactorLines(c.production, c.console, c.mode, c.totp); len(got) != 0 {
+			t.Fatalf("%s: want no line, got %q", c.name, got)
+		}
+	}
+}
+
+// The dev checklist names the TOTP secret as optional, with OIDC beside it.
+func TestTheDevChecklistCallsTheSecondFactorOptional(t *testing.T) {
+	lines := startupReportLines("http://localhost:8000/_sky/console", envBind(""), false,
+		gcTuning{reason: "GOMEMLIMIT 996MB, GOGC 400 — derived from 1.9GB detected"}, false)
+	report := joinReport(lines)
+	if !strings.Contains(report, "SKY_CONSOLE_TOTP_SECRET") || !strings.Contains(report, "optional") ||
+		!strings.Contains(report, "oidc") {
+		t.Fatalf("the dev checklist must name the optional second factor and OIDC:\n%s", report)
+	}
+	for _, l := range lines {
+		if len([]rune(l)) > 110 {
+			t.Fatalf("line is %d chars: %q", len([]rune(l)), l)
+		}
+	}
+}

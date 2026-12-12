@@ -31,6 +31,7 @@
 -- it). Create one per port at the top level, so every request shares it:
 -- `breaker = Task.run (Breaker.new "payments" Breaker.defaults)` runs once.
 -- It runs on the server: a Sky.Spa client calls it through the backend.
+-- @stability stable
 module Std.Breaker exposing
     ( Breaker
     , State(..)

@@ -448,7 +448,8 @@ pub(crate) fn release_checker_report_types(checked: &mut ty::CheckOutput) {
 }
 
 /// The `[E2021]` warnings (`credential_lint.rs`) of `ids`, the project's own
-/// modules, as (plain message, located warning) pairs. Never for a generated
+/// modules, and a note per import of an experimental stdlib module (#292), as
+/// (plain message, located warning) pairs. Never for a generated
 /// Sky.Spa leg: its sources are the split's, not the user's, and the build
 /// that split the app reports them from the app (`LoadedProgram`).
 fn credential_warnings(
@@ -478,7 +479,50 @@ fn credential_warnings(
             out.push((d.message, located));
         }
     }
+    // An import of an experimental stdlib module (#292,
+    // docs/policy/stability.md): one note per import, at the import line.
+    let mut tiers: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    for (m, root) in ids.iter().zip(&roots) {
+        let Some(file) = <syntax::ast::SourceFile as syntax::ast::AstNode>::cast(root.clone())
+        else {
+            continue;
+        };
+        for imp in file.imports() {
+            let Some(name) = imp.name().map(|n| n.text()) else {
+                continue;
+            };
+            let experimental = *tiers.entry(name.clone()).or_insert_with(|| {
+                hir::SkyDb::module_by_name(db, &name)
+                    .filter(|id| !ids.contains(id))
+                    .is_some_and(|id| {
+                        let text = skydb::parse(db, db.source_file(id)).syntax().to_string();
+                        crate::doc::module_tier(&text) == Some(crate::doc::Tier::Experimental)
+                    })
+            });
+            if !experimental {
+                continue;
+            }
+            let r = syntax::ast::AstNode::syntax(&imp).text_range();
+            let d = lower::LowerDiag::new(
+                experimental_import_note(&name),
+                Some(base::Span {
+                    file: base::FileId(m.index()),
+                    range: (r.start().into(), r.end().into()),
+                }),
+            );
+            let located = locate_lowering(&d, diagnostics::Severity::Warning, sources);
+            out.push((d.message, located));
+        }
+    }
     out
+}
+
+/// The one-line build note for an import of an experimental stdlib module.
+pub(crate) fn experimental_import_note(module: &str) -> String {
+    format!(
+        "`{module}` is experimental: it can change in any release, and the semver \
+         policy does not cover it (docs/policy/stability.md)"
+    )
 }
 
 fn assemble_and_emit_loaded(

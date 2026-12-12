@@ -252,9 +252,32 @@ fn the_vulnerable_fixture_app_fails_the_audit() {
             "--no-build",
             "--ignore",
             "GO-2025-3553=2099-12-31:the fixture pins it on purpose",
+            "--vex",
+            "fixture.vex.json",
         ],
     );
     let t = text(&o);
+    // #400, the real-world falsifier: the app CALLS the vulnerable parser, so
+    // its VEX statement is `affected`, never `not_affected`, and the ignore's
+    // reason is in the statement without changing that.
+    let vex: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(d.join("fixture.vex.json")).unwrap())
+            .unwrap();
+    let st = vex["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["vulnerability"]["name"] == "GO-2025-3553")
+        .unwrap_or_else(|| panic!("no statement for GO-2025-3553: {vex}"));
+    assert_eq!(st["status"], "affected", "{st}");
+    assert!(st.get("justification").is_none(), "{st}");
+    assert!(
+        st["action_statement"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("the fixture pins it on purpose"),
+        "{st}"
+    );
     assert!(
         t.contains("ignored until 2099-12-31: the fixture pins it on purpose: "),
         "{t}"

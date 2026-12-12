@@ -317,6 +317,8 @@ var jobsStoreFatalf = fatalfAndExit
 // `memory` (and an unset kind) stay a memory store in production on purpose —
 // that is the deliberate opt-in to a volatile queue, not a degradation.
 func chooseJobsStore() jobs.Store {
+	StackGuard()
+
 	kind := skyGetenv("JOBS_STORE")
 	if kind == "" {
 		kind = "memory"
@@ -346,9 +348,12 @@ func chooseJobsStore() jobs.Store {
 			return jobsStoreDegrade("postgres",
 				"no connection string (set sky.toml [jobs] storePath, SKY_JOBS_STORE_PATH, or DATABASE_URL)")
 		}
+		// TLS on the network path (#415): the URL decides, and a production
+		// connection that is not verified TLS is reported (data_tls.go).
+		pgReportTls(url)
 		s, err := jobs.NewPostgresStore(url)
 		if err != nil {
-			return jobsStoreDegrade("postgres", fmt.Sprintf("connect failed: %v", err))
+			return jobsStoreDegrade("postgres", fmt.Sprintf("connect failed: %v", pgTlsFailure(url, err)))
 		}
 		return s
 	default:

@@ -29,8 +29,9 @@ silently.** A well-typed `10.0 / 0.0` has no answer Sky can represent (there is
 no `Inf`/`NaN` shape), so it raises a *classified* `DivisionByZero` — recovered
 per-request to a 500 in a server, or exit(1) + a structured log in a CLI — and
 is caught by the whole-app panic net (`docs/architecture/sky-stdlib-correctness.md`
-§2.9; `classifyPanic` in `runtime-go/rt/panic_recover.go` names the twelve panic
-classes). It is never a silent wrong value (integer `//`/`%` by zero *are* total
+§2.9; `classifyPanic` in `runtime-go/rt/panic_recover.go` names the thirteen panic
+classes, `Unexpected` included; `docs/security/soundness.md` lists every place
+well-typed code can still fail, with its guard and its gate). It is never a silent wrong value (integer `//`/`%` by zero *are* total
 and return 0, matching Elm). `Json.Encode.encode` of a NaN or infinite `Float`
 fails the same way, as a classified `JsonEncodeFailure`, never an empty
 string, and `Decimal.toInt` / `toMinor` / `Money.toMinor` past the 64-bit Int
@@ -54,7 +55,7 @@ silent corruption* — the property a service actually needs.
 The compiler is the **Rust rewrite** (cargo workspace at `rust/`). The retired
 Haskell compiler, once its byte-for-byte differential oracle, was removed from
 the tree in v0.29.0 (`docs/history/legacy-compilers.md`; tag `v0.28.1` is the
-last that has it). Current line: **v0.33.x**.
+last that has it). Current line: **v0.34.x**.
 
 Decimal places and computed exponents are bounded to -100000 through 100000.
 Outside this range they fail as `NumericOverflow`. `Money.allocate` requires
@@ -184,6 +185,23 @@ keeps its `int` / `float` / `bool` key type; a callback is typed from the Go
 signature, result included; an integer out of range across the boundary is an
 `Err`; and a Sky value where Go wants an interface is `[E2013]`. See
 `docs/ffi/boundary-philosophy.md`.
+
+**Stability and semver.** `docs/policy/stability.md` says what a version
+number promises: a patch never needs a code change (the release refuses a patch
+whose CHANGELOG section says "Breaking"), and a minor only adds, from v1. Each
+stdlib module is **stable** or **experimental** (a `-- @stability` line above
+its `module` header; `sky doc` and the LSP hover on an import show it,
+`sky doc --list` groups the experimental ones, and a build that imports one
+prints a one-line note). An experimental module (`sky doc --list` names them, and the table in
+`docs/policy/stability.md` lists each with its reason) can change in any
+release. A new stdlib module states its tier, or `cargo test`
+fails.
+
+**Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
+The connection URL decides TLS to PostgreSQL and Redis, and nothing is
+refused: in production a remote PostgreSQL URL with no `sslmode` whose
+connection is not verified TLS gets a start-up warning (write
+`sslmode=verify-full`, or declare `sslmode=disable` behind a service mesh).
 
 **Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
 v0.33.0 is a security release with breaking changes. Among them: every
@@ -542,7 +560,8 @@ for UX/DX/security/scalability, not by accident.
 |---|---|
 | **View layer** | `Std.Ui` — the typed, no-CSS layout DSL — **not** `Std.Html`. The same `Element` view renders across **Sky.Live (web), Sky.Tui (terminal), and Sky.Webview (desktop)**, so one view function is cross-platform; `Std.Ui` also HTML-escapes everything. Reach for `Std.Html` *only* to wrap raw markup `Std.Ui` can't express. `Ui.text` outside a paragraph is its own wrapping box (`Ui.textNoWrap` keeps one line). **`Std.Ui.Canvas`** draws typed 2D scenes (SVG on Sky.Live, a batched `<canvas>` on the Sky.Spa client, Braille cells on a terminal; pointer events in scene units; `label` required). **`Std.Ui.Terminal`** binds a `Process.withPty` child to a built-in terminal widget (Sky.Live and desktop; a `web:app` build refuses it) — gate it behind sign-in. See `docs/skyui/overview.md`. |
 | **Database** | **Tier-driven.** Pet / prototype / simple / single-instance → **SQLite** (embeds, single file, zero ops). Production / multi-instance → **PostgreSQL**. (Future: **BlueDB** — the Sky-native reactive data layer, WIP — will become the default once it lands; prefer it when it ships.) Always model records through **`Std.Db.Store` + `Std.Codec`** (one codec drives JSON + dialect-safe DB); grouped aggregates (`groupBy` + `aggregate`), projections (`select`), the newest row per key (`latestPer`), escaped text match (`contains` / `startsWith` / `endsWith` / `eqCi`), JSON keys (`jsonText`), joins of two stores (`join` / `leftJoin` → `toPairs` / `toPairsMaybe`) and subquery conditions (`inQuery` / `notInQuery` with `column`, `exists` / `notExists` with `correlate`), the atomic "claim once" (`insertOrIgnore`), counter and partial upserts (`upsertWith` with `addExcluded` / `keepMin` / `keepMax` / `setExcluded`), expression updates (`updateSet` with `setCol` / `setWhen`), insert from a query (`copyInto`) and RETURNING (`insertReturning` / `updateFieldsReturning` / `deleteWhereReturning`) are Store builders with checked names; indexes are builders (`index`, `uniqueOn`, `uniqueWhere`), and `Store.migrate` and `sky db migrate --gen` follow one rule (a `Maybe` field is nullable, any other field `NOT NULL DEFAULT` its declared default else zero, an existing column is never altered); `defaultWith` / `defaultNow` / `touchOnUpdate` / `default*` / `generated` may name an external column (one the table has and the codec does not carry, such as `created_at`), which the Store writes and never creates, adds or drops; a builder problem fails every verb, is logged at ERROR level and fails `sky verify`, and `sky check` warns about a literal column name the codec does not have (v0.29.2); a JSON field on a `BYTEA` / `BLOB` column (`Schema.blob` through `createSchema`) is refused by `migrate`, and so is a `Codec.decimal` / `Codec.moneyIn` field on a `Codec.auto` JSON-text column (convert the column with the statement the error names, then switch the codec); a column named with an SQL keyword (`order`) is refused, since the Store writes names unquoted: map it with `Codec.field "sort_order" .order Codec.int`; drop to raw `Std.Db` only for transactions / SQL the builders do not model (a join of three tables, a CTE). A time column read as text (a `String` field, `Db.getField`, no `::text` in the SQL) is PostgreSQL's own text on a UTC server, on every host (v0.29.1): `timestamptz` as `2026-11-01 02:13:48.987333+00`, `timestamp` without the offset, `date` as `2026-11-01`; SQLite gives the same shapes, and the text writes back unchanged as a parameter. The *same app code* works on SQLite and Postgres — only the driver differs. |
-| **Auth** | The internal **`Std.Auth`** module by default (Argon2id passwords + HS256 JWT cookies — you own the users). New hashes are Argon2id (19 MiB, 2 passes; `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n)` only raises it); old bcrypt hashes verify and are re-hashed at the next sign-in. Sign in with **`Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit 5 900)`** (per-address, per-email limits in the app's DB; plain `login` has only the per-email ceiling); unknown email, wrong password and disabled account get one refusal. `verifyToken` takes HS256 only, needs `exp` (30 s skew); `verifyTokenWith { audience, issuer }` checks `aud` / `iss`. HS256 secrets are at least 32 bytes. Every password and token argument is a `Secret` (v0.33.0): `Auth.login db form.email (Secret.fromString form.password)` in the server arm (a `Ui.form` field stays a `String`), and `verifyToken` / `Jwt.decode` take the token as a `Secret`. OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
+| **Auth** | The internal **`Std.Auth`** module by default (Argon2id passwords + HS256 JWT cookies — you own the users). New hashes are Argon2id (19 MiB, 2 passes; `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n)` only raises it); old bcrypt hashes verify and are re-hashed at the next sign-in. Sign in with **`Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit 5 900)`** (per-address, per-email limits in the app's DB; plain `login` has only the per-email ceiling); unknown email, wrong password and disabled account get one refusal. `verifyToken` takes HS256 only, needs `exp` (30 s skew); `verifyTokenWith { audience, issuer }` checks `aud` / `iss`. HS256 secrets are at least 32 bytes. Every password and token argument is a `Secret` (v0.33.0): `Auth.login db form.email (Secret.fromString form.password)` in the server arm (a `Ui.form` field stays a `String`), and `verifyToken` / `Jwt.decode` take the token as a `Secret`. Second factor (v0.34.0): **`Std.Auth.Totp`** (`Totp.totp db key issuer`, then `enrol` / `confirm` / `verify`, single-use codes, ten hashed recovery codes) and **`Std.Auth.Passkey`** (experimental WebAuthn: `beginRegistration` / `finishRegistration`, `beginSignIn` / `finishSignIn`, the browser half is the island `Passkey.islandName` with the script `Passkey.scriptUrl`); 5 failed tries per user per 15 minutes, and every factor change writes a `Std.Audit` event. OAuth (Google/GitHub) or external (Auth0/Clerk) only when the user needs them. Never `fmt.Sprintf("%v", secret)` — secrets are typed. |
+| **Audit trail** | **`Std.Audit`** (v0.34.0) for who did what, to what, when, from where and with what outcome (PCI DSS 10.2, SOC 2 CC7.2). Never use logs or telemetry as the audit trail (they are sampled and redacted). `log = Task.run (Audit.config (Audit.store db) \|> Audit.withSink (Audit.jsonLines path) \|> Audit.open)` once at the top level, `Audit.install log` so Std.Auth and the Sky Console write there too, then `Audit.event actor "invoice.void" target Audit.Success \|> Audit.withSource (Server.clientIp req) \|> Audit.record log` BEFORE the action counts as done. Each sink is a hash chain (`Audit.withKey secret` makes it HMAC-SHA256); `Audit.verify sink` gives `Intact count head` or `Broken seq reason`. Events are never sampled or dropped: a full queue fails the record (`FailAfter ms`, default 2000, or `Wait`, per action with `Audit.withPressure "payment.*"`), so treat an `Err` from `record` as a reason not to go ahead. Std.Auth writes `auth.signIn` / `signOut` / `register` / `roleChange` / account and second-factor events itself. See `docs/security/audit-log.md`. |
 | **Serialization** | `Std.Codec` (`Codec.auto blank`) for record↔JSON+DB from one definition. Raw `Json.Encode/Decode` only for a shape a codec can't express (legacy/third-party wire formats). The same codec reads and writes XML: `Codec.toXml "root" codec value` / `Codec.fromXml "root" codec text` (server side). |
 | **XML / ZIP** | Read XML with **`Std.Xml`** (`parse` → a `Node`; safe by default: no DOCTYPE, no entities, bounded size / depth / nodes / attributes, UTF-8 / Latin-1 / Windows-1252) and decode it with **`Std.Xml.Decode`** (`Json.Decode` style, by local name, errors carry a path such as `/feed/entry[3]`); write it with **`Std.Xml.Encode`** (`element` / `text` / `cdata`, `encode` is total, `encodeStrict` refuses). Read and write archives with **`Std.Zip`** (`read` / `readEntry` / `list` / `write`, `Result` not `Task`; refuses zip-slip names, symlinks, encrypted entries and zip bombs under `Limits`; `write` is deterministic). All run on the server (a Sky.Spa split sends them to the backend). Failures are `InvalidInput` with the domain `"xml"` / `"zip"` and a code. |
 | **Excel / Word files** | **`Std.Office.Xlsx`** reads a workbook (`read` → sheets of `Cell`: `Text` / `Number` / `Boolean` / `Date` / `Formula` with its cached value / `Failure` / `Empty`; rows keep their index; hidden sheets, merges, frozen panes, column widths and list validations read back; dates from the number format, 1904 workbooks) and writes one (`write` of `SheetSpec`s built from `text` / `number` / `date` / `formula` cells styled with `bold` / `fill` / `numberFormat` / …; formulas carry no cached value and ask to be computed on open, which LibreOffice does (tested); deterministic bytes). **`Std.Office.Docx`** reads and writes a document as `Block`s (`Heading` / `Paragraph` / `ListItem` / `Table`, runs with bold, italic and links; `toText` for search). Both are `Result`s on the ZIP and XML readers above, bounded by `Limits` (sheets, rows, cells, columns; blocks, depth), never read macros or embedded objects, and refuse an unsafe link or a sheet name Excel would refuse. Server side. Failures are `InvalidInput` with the domain `"office"` and a code. Bytes come from `File.readFile` or an upload. |
@@ -574,14 +593,25 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
 
 **This is the same checklist the app prints on every dev start**, under its
 `listening` line. One list, in two places, deliberately — see
-`runtime-go/rt/startup_report.go`.
+`runtime-go/rt/startup_report.go`. `sky audit --posture --env-file <deploy env>`
+checks most of it in CI, from the builders in code and the names (never the
+values) of the deploy environment file.
 
 - `ENV` set to anything that is **not** `dev` / `development` / `local` (the
   runtime tests for the dev spellings, not for the literal `production`). Locks
   the dev console + banner + metrics. A bind off loopback locks the console and
   `/_sky/metrics` whatever `ENV` says (v0.33.0), and a production app refuses
   to start with a test seam set (`SKY_TEST_*`, `SKY_EMAIL_DRY_RUN`, …).
-- `SKY_CONSOLE_AUTH` = `token` \| `app` \| `off`. With `token`, also set
+- `SKY_CONSOLE_AUTH` = `token` \| `app` \| `oidc` \| `off`. `oidc` (v0.34.0, or
+  `App.withConsoleOidc { issuer, clientId }` in code) signs in through an
+  OpenID Connect provider (PKCE, checked ID token); `App.withConsoleOperators`
+  names the operators, everyone else is read-only. Every console action
+  writes a `Std.Audit` event, and a session idle for 15 minutes ends. With
+  `token`, a second factor is optional: set **`SKY_CONSOLE_TOTP_SECRET`** (a
+  base32 authenticator secret) and the token sign-in asks for its code.
+  Without it the token alone signs in, and in production the startup report
+  and `sky audit --posture` (a low finding) recommend `oidc` or the secret.
+  With `token`, also set
   **`SKY_CONSOLE_TOKEN`** — without it the console falls back to an
   auto-generated `.sky/console-token`, which a container regenerates every boot
   and no operator can read. With `app`, the app's own signed-in admins open the
@@ -604,6 +634,15 @@ The app-shape details (Sky.Live TEA loop, routing, session lifecycle, forms,
   `__Host-sky_sid` over HTTPS, and its value changes at sign-in), and
   cross-instance pub/sub (`store=redis` or
   `SKY_LIVE_BROKER_URL`). `memory` and `sqlite` are single-instance only.
+- TLS to the database and the store (v0.34.0): the connection URL decides,
+  and the runtime never refuses a connection because of TLS. To require
+  verified TLS write `sslmode=verify-full` (PostgreSQL) or `rediss://`
+  (Redis), with `sslrootcert=/path/ca.pem` for a private CA. Behind a service
+  mesh or on a private network, declare plaintext (`sslmode=disable`,
+  `redis://`). In production, for a host that is not loopback, a PostgreSQL
+  URL with no `sslmode` whose connection is not verified TLS gives one WARN
+  and a start-up warning. A declared weaker choice gives an INFO note. See
+  `docs/migration/v0.34.md`.
 - Bursts: by default a burst of `/_rpc/<Msg>` or `App.api` requests queues
   inside the process. Bound them with `App.withAdmission (Admission.policy |>
   Admission.withLimit Admission.Rpc 64)` (`Std.Admission`; a hook can also
@@ -742,6 +781,9 @@ sky check --format json src/Main.sky   # NDJSON diagnostics on stdout (also buil
 sky watch src/Main.sky           # file-watch rebuild + restart
 sky verify                       # project pre-release gate: fmt + check + build + stores + audit + tests
 sky audit [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]   # govulncheck + OSV (pinned, SHA-256 checked) over the app's generated Go; refuses a Go toolchain with a stdlib advisory
+sky audit --vex FILE [--format openvex|cyclonedx]   # also write the findings as VEX: affected (called) | not_affected (no call path) | under_investigation | fixed
+sky audit --licences [--policy FILE]   # licence of every linked Go module vs a policy (permissive + MPL-2.0 by default; no licence = refused); exit 1 on a refusal
+sky audit --posture [--env-file FILE] [--policy FILE]   # production security posture from the builders in code + the NAMES (never values) of a deploy env file; exit 1 on a finding
 sky fmt src/Main.sky             # opinionated formatter (idempotent)
 sky test tests/MyTest.sky        # Sky.Test runner (SKY_TEST_JSON=<path> → per-case JSON report)
 sky test tests/A.sky tests/B.sky --coverage[=dir]   # + function and case-arm coverage → .sky-coverage/
@@ -750,6 +792,8 @@ sky fuzz src/Main.sky [--target web:app]   # coverage-guided no-panic model fuzz
 sky doc <Module>                 # stdlib docs (--serve / --tui / --list / --export <dir>)
 sky doc --diagram <kind>         # audit-grade diagram: journey (behaviour+DFD) | components (C4) | wire (API & call-paths) | telemetry | audit (whole SOC2/ISO pack → --out <dir>); --format puml|md|svg
 sky doc --api openapi            # OpenAPI 3.1 spec of the app's HTTP API, generated from the typed source; --format yaml|json, --no-rpc for declared routes only (proto/grpc/asyncapi planned)
+sky doc --evidence sbom [--format cyclonedx|spdx] [--out FILE]   # SBOM of the last build (CycloneDX 1.6 / SPDX 2.3): every linked Go module, Go + Sky toolchains, SHA-256 of each output; same build, same bytes
+sky doc --evidence posture [--env-file FILE] [--format md|json]   # the `sky audit --posture` report as a file (exit 0)
 sky db init | migrate --gen | migrate | seed | status | push   # file-based migrations
 sky db check [--sql [--write] | --code]                      # live DB vs the code (read-only; exit 1 on drift)
 sky db start | stop [--all] | ps [--all]                       # local PostgreSQL cluster
@@ -779,7 +823,7 @@ ordinary UNIQUE constraint at application time. Explicit named indexes keep
 their normal behaviour.
 
 **Go toolchain floor (v0.33.4).** `sky build` / `check` / `run` / `test` /
-`watch` and `sky doctor` refuse a Go with a known stdlib flaw in what a Sky app
+`watch` / `verify` (v0.34.0) and `sky doctor` refuse a Go with a known stdlib flaw in what a Sky app
 uses: Go older than 1.26, 1.26 below 1.26.12, 1.27 below 1.27.5
 (GO-2026-7037 to GO-2026-7052, denial of service in `net/http`; v0.33.2 set
 1.26.11 and 1.27.4 for GO-2026-6859). A newer minor passes. No
@@ -1103,6 +1147,14 @@ These apply to any Sky code you write or any compiler change you make:
   the gate build cache (`scripts/lib/gate-build-cache.sh`) is bounded by
   `SKY_GATE_CACHE_MAX_MB` (default 8192). Reclaim manually (`go clean -cache`,
   worktree cleanup) when under 5 GB free.
+- **CLI shape: group by job, choose a kind with a flag argument.** A new CLI
+  capability joins the command that owns its job (`sky doc` makes files,
+  `sky audit` gates, `sky db` / `sky ai` act on their resource). A kind of output
+  is the argument of a flag (`sky doc --diagram <kind>`, `--api <kind>`,
+  `--evidence <kind>`, `sky build --target <kind>`), never a new top-level
+  command. A command that makes files never also gates. Read "How the commands
+  are grouped" in `docs/tooling/cli.md` before you add or rename a command or
+  flag.
 - **Template + doc sync (non-negotiable).** When stdlib / syntax / Sky.Live APIs /
   CLI verbs change, update **this file**, `templates/CLAUDE.md` (+ `templates/AGENTS.md`),
   and the matching `docs/*` in the **same commit** (see the [Deep dives](#deep-dives)
@@ -1199,7 +1251,7 @@ before assuming a limitation still holds.
 | Internationalisation — `Std.I18n`, `Std.I18n.Format`, catalogues, CLDR data | `docs/i18n.md`, `docs/errors/i18n-catalogues.md` (`sky doc Std.I18n`); example `examples/78-i18n-booking` |
 | Observability / console | `docs/observability.md` |
 | Getting started | `docs/getting-started.md`, `README.md` |
-| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md` (loud / loud at run time / silent) |
+| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`, `v0.34.md` (loud / loud at run time / silent) |
 | Sizing: memory, CPU, sessions | `docs/perf/sizing.md` |
 
 ## The test corpus — two layers, and where `examples/` now sits

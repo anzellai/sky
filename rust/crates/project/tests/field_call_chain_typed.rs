@@ -49,9 +49,10 @@ fn emit(tag: &str, main: &str) -> String {
 }
 
 fn func_body<'a>(src: &'a str, name: &str) -> &'a str {
-    let head = format!("func {name}(");
+    // A polymorphic def is a Go generic since #229 (`func F[T1 any](`).
     let start = src
-        .find(&head)
+        .find(&format!("func {name}("))
+        .or_else(|| src.find(&format!("func {name}[")))
         .unwrap_or_else(|| panic!("{name} is emitted:\n{src}"));
     let rest = &src[start..];
     let end = rest[1..]

@@ -617,6 +617,19 @@ Implementations:
 - `redisStore` — multi-instance via shared Redis.
 - `postgresStore` — shared SQL backend.
 
+**TLS to the store (v0.34.0).** The connection URL decides
+(`runtime-go/rt/data_tls.go`), and the runtime never refuses a store because
+of TLS. Redis `rediss://` checks the certificate and the host name
+(`?sslrootcert=/path/to/ca.pem` names a private CA). PostgreSQL follows
+`sslmode` (`verify-full` to require verified TLS). In production, for a host
+that is not loopback, a PostgreSQL URL with no `sslmode` whose connection is
+not verified TLS gives one WARN and a start-up warning. A declared weaker
+choice (`redis://`, `skip_verify=true`, `sslmode=disable` behind a service
+mesh) gives one INFO note. A verified connection that fails (a certificate
+that does not verify, a server with no TLS) is configuration, not an outage:
+the store does not retry it, and the message names the host and the fix in
+the URL.
+
 Sessions are serialised with **`encoding/gob`**, not JSON (`encodeSession` /
 `decodeSession` in `live_store.go`). The persisted `storableSession` carries the
 TEA Model plus the auth-identity, revocation binding, analytics identity and

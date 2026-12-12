@@ -5,6 +5,7 @@
 -- `Ffi.kernel` alias carrying its real HM signature, so the
 -- type-checker, LSP hover, and `sky doc` all read this ONE file — no
 -- separate kernel-doc registry to drift against.
+-- @stability stable
 module Std.Jobs exposing (Job, JobId, define, enqueue, enqueueIn, cancel)
 
 import Sky.Ffi as Ffi

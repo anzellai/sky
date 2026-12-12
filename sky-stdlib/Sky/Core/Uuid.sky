@@ -10,6 +10,7 @@
 -- in TEA apps).  The `Sky.Core.Pure.uuidV4 ()` companion provides
 -- a `() -> Task Error String` arrow form for AI-written code
 -- targeting a uniform arity-1 shape.
+-- @stability stable
 module Sky.Core.Uuid exposing (v4, v7, parse)
 
 import Sky.Ffi as Ffi

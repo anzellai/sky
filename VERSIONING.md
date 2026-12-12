@@ -9,7 +9,8 @@ authority the README status banner points at.
 > [`CHANGELOG.md`](CHANGELOG.md) under a **`⚠ Breaking`** heading with a
 > concrete migration, and surfaced on `sky upgrade`. Semantic-versioning
 > guarantees (breaking changes only in a new major) begin at **1.0.0** — not
-> before.
+> before. The v1 contract, what is public, and the stable and experimental
+> modules are in [`docs/policy/stability.md`](docs/policy/stability.md).
 
 ## Where the version lives
 
@@ -19,7 +20,7 @@ same commit as the newest `## vX.Y.Z` heading in [`CHANGELOG.md`](CHANGELOG.md).
 The release workflow checks that the tag, workspace version and heading agree.
 The README status banner, `AGENTS.md`'s and this file's "Current line" and the
 `SECURITY.md` supported line are checked against the workspace version by `rust/crates/xtask/tests/docs_state_the_current_version.rs`.
-Current line: **v0.33.x**.
+Current line: **v0.34.x**.
 
 ## Pre-1.0 (0.x) — the reality today
 
@@ -28,10 +29,12 @@ Sky has **not reached 1.0**. During the 0.x line:
 - **A minor bump (`0.X` → `0.(X+1)`) MAY contain breaking changes.** It is not
   a promise of purely-additive change. The 0.x series is where the language,
   stdlib, and tooling are still being shaped toward the v1 design.
-- **A patch bump (`0.X.Y` → `0.X.(Y+1)`) is intended to be additive and
-  bug-fix only** — no source-breaking API changes. (A security fix that must
-  change behaviour is the rare exception, and is always called out under
-  `⚠ Breaking` / `Security` in the changelog.)
+- **A patch bump (`0.X.Y` → `0.X.(Y+1)`) is additive and bug-fix only**, with
+  no source-breaking API changes. The release workflow enforces it: `xtask
+  patch-semver` refuses a patch tag whose `CHANGELOG.md` section has a heading
+  that says "Breaking", before anything builds. A soundness or security fix
+  that must change behaviour goes under a `Migration` heading that says why the
+  old behaviour was a bug.
 - **Every breaking change is documented and migratable.** It appears in
   [`CHANGELOG.md`](CHANGELOG.md) under a heading containing the word
   **"Breaking"** or **"Migration"**, with concrete, copy-pasteable migration

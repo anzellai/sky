@@ -22,6 +22,7 @@
 -- `chargeCard` / `issueReceipt` nest under "checkout" in the trace.
 --
 -- See docs/observability-design.md for the full model.
+-- @stability stable
 module Std.Trace exposing (span, event, attr)
 
 import Sky.Ffi as Ffi

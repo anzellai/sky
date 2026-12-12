@@ -24,6 +24,7 @@
 -- is byte-identical to `Sky.Core.List.reverseHelp`; future work
 -- can extract a shared internal module (e.g. `Sky.Core.Internal`)
 -- but that is out of scope for the CPS rewrite batch.
+-- @stability stable
 module Sky.Core.Maybe exposing
     ( withDefault
     , map

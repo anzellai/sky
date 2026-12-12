@@ -58,6 +58,57 @@ pub fn render_module(
     Ok(page)
 }
 
+/// The stability tier of a stdlib module (#292, `docs/policy/stability.md`).
+///
+/// A **stable** module is covered by the semver policy: a patch never changes
+/// it, and a minor only adds to it. An **experimental** module may change or
+/// go in any release. Each stdlib module states its tier in its own source, on
+/// a `-- @stability stable` or `-- @stability experimental` line above its
+/// `module` header, so the `.sky` file stays the one doc source. The test
+/// `every_stdlib_module_declares_a_stability_tier` fails on a module without
+/// one, and `the_policy_lists_every_experimental_module` keeps the policy page
+/// in step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    Stable,
+    Experimental,
+}
+
+/// The tag a module source writes its tier with.
+pub const STABILITY_TAG: &str = "-- @stability ";
+
+/// The tier `src` declares on a `-- @stability <tier>` line above its
+/// `module` header. `None` when there is no such line, or its word is not a
+/// tier (the gate reports both).
+pub fn module_tier(src: &str) -> Option<Tier> {
+    for line in src.lines() {
+        if line.starts_with("module ") {
+            break;
+        }
+        if let Some(word) = line.trim().strip_prefix(STABILITY_TAG) {
+            return match word.trim() {
+                "stable" => Some(Tier::Stable),
+                "experimental" => Some(Tier::Experimental),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// The sentence `sky doc` and the LSP hover give for a tier.
+pub fn tier_note(tier: Tier) -> &'static str {
+    match tier {
+        Tier::Stable => {
+            "Stability: stable (covered by the semver policy, docs/policy/stability.md)"
+        }
+        Tier::Experimental => {
+            "Stability: EXPERIMENTAL. It may change or go in any release; the semver \
+             policy does not cover it (docs/policy/stability.md)."
+        }
+    }
+}
+
 /// Kernel-only modules: `(full_name, pseudo)` from the kernel registry whose
 /// full name has no `.sky` source file — the ones the file scan misses.
 fn kernel_only_modules() -> Vec<(&'static str, &'static [&'static str])> {
@@ -447,9 +498,16 @@ pub fn list_modules(repo_root: &Path, project_dir: &Path) -> String {
     let src_root = project_dir.join(crate::build::configured_source_root(project_dir));
     let mut project: Vec<String> = Vec::new();
     let mut stdlib: Vec<String> = Vec::new();
+    let mut experimental: Vec<String> = Vec::new();
     for (name, path) in collect_module_files(repo_root, project_dir) {
         if path.starts_with(&src_root) {
             project.push(name);
+        } else if std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|src| module_tier(&src))
+            == Some(Tier::Experimental)
+        {
+            experimental.push(name);
         } else {
             stdlib.push(name);
         }
@@ -481,7 +539,7 @@ pub fn list_modules(repo_root: &Path, project_dir: &Path) -> String {
         d.dedup();
         d
     };
-    for v in [&mut project, &mut stdlib] {
+    for v in [&mut project, &mut stdlib, &mut experimental] {
         v.sort();
         v.dedup();
     }
@@ -493,6 +551,10 @@ pub fn list_modules(repo_root: &Path, project_dir: &Path) -> String {
     }
     out.push_str("── stdlib ──\n");
     out.push_str(&stdlib.join("\n"));
+    if !experimental.is_empty() {
+        out.push_str("\n\n── experimental (not covered by the semver policy) ──\n");
+        out.push_str(&experimental.join("\n"));
+    }
     if !deprecated.is_empty() {
         out.push_str("\n\n── deprecated — use Std.App ──\n");
         out.push_str(&deprecated.join("\n"));
@@ -748,6 +810,11 @@ fn render_source(src: &str) -> String {
     if let Some(summary) = docs.get("\0module") {
         out.push_str("  ");
         out.push_str(summary);
+        out.push('\n');
+    }
+    if let Some(tier) = module_tier(src) {
+        out.push_str("  ");
+        out.push_str(tier_note(tier));
         out.push('\n');
     }
     out.push('\n');
@@ -1271,6 +1338,14 @@ fn collect_sky(dir: &Path, out: &mut Vec<PathBuf>) {
 mod tests {
     use super::*;
 
+    fn repo_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .expect("repo root")
+            .to_path_buf()
+    }
+
     /// G-7: every value a stdlib module exposes has a summary in `sky doc`,
     /// which AGENTS.md names as the live API. A new exposed value with no doc
     /// comment turns this red.
@@ -1367,6 +1442,113 @@ mod tests {
             get("Ref").summary.is_empty(),
             "a section rule is not a summary"
         );
+    }
+
+    #[test]
+    fn every_stdlib_module_declares_a_stability_tier() {
+        // #292: each stdlib module states its tier in its own source. A new
+        // module without the line, or with a word that is not a tier, fails.
+        let root = repo_root();
+        let mut files = Vec::new();
+        collect_sky(&root.join("sky-stdlib"), &mut files);
+        assert!(files.len() > 100, "found only {} stdlib files", files.len());
+        let mut missing = Vec::new();
+        let mut experimental = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap();
+            match module_tier(&src) {
+                None => missing.push(f.display().to_string()),
+                Some(Tier::Experimental) => experimental.push(f.display().to_string()),
+                Some(Tier::Stable) => {}
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "these stdlib modules state no stability tier; add `-- @stability stable` \
+             (or `experimental`) directly above the `module` line \
+             (docs/policy/stability.md):\n  {}",
+            missing.join("\n  ")
+        );
+        assert!(
+            experimental
+                .iter()
+                .any(|f| f.ends_with("Std/Crypto/Cpace.sky")),
+            "Std.Crypto.Cpace awaits external review and must stay experimental"
+        );
+    }
+
+    #[test]
+    fn the_policy_lists_every_experimental_module() {
+        // docs/policy/stability.md lists the experimental modules in a table
+        // after "## Experimental modules". It must list exactly the modules
+        // whose source says experimental.
+        let root = repo_root();
+        let mut want: Vec<String> = Vec::new();
+        let mut files = Vec::new();
+        collect_sky(&root.join("sky-stdlib"), &mut files);
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap();
+            if module_tier(&src) == Some(Tier::Experimental) {
+                let tree = syntax::parse(&src, FileId(0)).tree();
+                let name = tree.module_header().and_then(|h| h.name()).unwrap().text();
+                want.push(name.to_string());
+            }
+        }
+        want.sort();
+        let doc = std::fs::read_to_string(root.join("docs/policy/stability.md"))
+            .expect("read docs/policy/stability.md");
+        let start = doc
+            .find("## Experimental modules")
+            .expect("docs/policy/stability.md has a `## Experimental modules` section");
+        let section = &doc[start + 3..];
+        let section = &section[..section.find("\n## ").unwrap_or(section.len())];
+        let mut got: Vec<String> = section
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("| `"))
+            .filter_map(|l| l.split('`').next())
+            .map(str::to_string)
+            .collect();
+        got.sort();
+        assert_eq!(
+            got, want,
+            "docs/policy/stability.md \"## Experimental modules\" must list exactly the \
+             modules whose source says `-- @stability experimental`"
+        );
+    }
+
+    #[test]
+    fn sky_doc_shows_the_tier() {
+        let page = render_source(
+            "-- | A module.\n-- @stability experimental\nmodule M exposing (x)\n\nx : Int\nx = 1\n",
+        );
+        assert!(page.contains("Stability: EXPERIMENTAL"), "{page}");
+        let page = render_source("-- @stability stable\nmodule M exposing (x)\n\nx = 1\n");
+        assert!(page.contains("Stability: stable"), "{page}");
+        // A project module states no tier and shows none.
+        let page = render_source("module M exposing (x)\n\nx = 1\n");
+        assert!(!page.contains("Stability"), "{page}");
+        // A word that is not a tier is no tier.
+        assert_eq!(
+            module_tier("-- @stability beta\nmodule M exposing (x)\n"),
+            None
+        );
+        // The tag after the header is not the module's tier.
+        assert_eq!(
+            module_tier("module M exposing (x)\n-- @stability stable\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn sky_doc_list_groups_the_experimental_modules() {
+        let root = repo_root();
+        let list = list_modules(&root, &root);
+        let exp = list
+            .find("── experimental")
+            .expect("`sky doc --list` has an experimental group");
+        assert!(list[exp..].contains("Std.Crypto.Cpace"), "{list}");
+        let stable_part = &list[..exp];
+        assert!(!stable_part.contains("Std.Crypto.Cpace\n"), "{list}");
     }
 
     #[test]

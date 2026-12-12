@@ -37,6 +37,7 @@
 -- `0` for no limit) win over the limits in code. The limits are fixed: an
 -- adaptive limit that follows latency is not provided. Every refusal is
 -- counted in the `sky_admission_refused_total` metric.
+-- @stability stable
 module Std.Admission exposing
     ( RouteClass(..)
     , Load

@@ -35,6 +35,7 @@ mod kernel_shape;
 mod leak_gate;
 mod lsp_gate;
 mod oracle;
+mod patch_semver;
 mod perf_gate;
 mod reject_gate;
 mod repro_gate;
@@ -102,6 +103,7 @@ const GATES: &[(&str, GateFn)] = &[
         shared_world_gate::run(args, &repo_root())
     }),
     ("perf-gate", |args| perf_gate::run(args, &repo_root())),
+    ("patch-semver", |args| patch_semver::run(args, &repo_root())),
     ("leak-gate", |args| leak_gate::run(args, &repo_root())),
     ("emit-diff", |args| emit_diff::run(args, &repo_root())),
     ("corpus-bench", |args| corpus_bench::run(args, &repo_root())),

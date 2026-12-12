@@ -339,7 +339,12 @@ project.
   install)`; `xtask emit-diff --install` installs every one.
   `SKY_LIVE_TESTS=skip` reports such a project as UNMEASURED, and the gate then
   misses its exact count, so a skip never passes.
-- A run stops after three projects differ.
+- A run stops after three projects differ. `--propose <file>` compares every
+  project instead and writes a ready entry (both line hashes, the first
+  characters of each line, a reason to fill in) for each changed line no entry
+  accepts, and a whole-file entry for a split output. The run still fails:
+  read each proposal and give it the reason and the tests that own the change
+  before copying it into the ledger.
 - Locally, run a subset: `xtask emit-diff --only
   examples/01-hello-world,examples/09-live-counter,bench-spa-24`
   (`scripts/gates-for-change.sh` plans it for a change to `ty`, `lower` or

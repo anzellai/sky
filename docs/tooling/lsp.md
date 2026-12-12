@@ -64,6 +64,8 @@ From `serverCapabilities` in the Rust LSP crate (`rust/crates/sky-lsp`):
 | `textDocument/semanticTokens/full` | yes | Syntactic highlighting; `<-` of a bind line is a keyword token |
 | `textDocument/completion` | yes | Triggered on `.` (qualified-name) |
 | `textDocument/inlayHint` | yes | ` : T` after an unannotated top-level value, a `let` binding with no annotation, and each name a bind line binds |
+| `textDocument/didSave` / `didClose` | yes | Re-reads changed files from disk; a closed document reads its file again and its diagnostics are cleared |
+| `workspace/didChangeWatchedFiles` | yes | Re-reads changed files; registered dynamically when the client allows it. A once-a-second disk check covers clients that do not |
 | `workspace/symbol` | **yes** | Project-wide symbol search. This row said "no — use `documentSymbol` per-file"; the server advertises `workspace_symbol_provider: Some(OneOf::Left(true))` (`rust/crates/sky-lsp/src/server.rs:86`), handles it at `:243`, and has a dedicated test (`sky-lsp/tests/workspace_symbol.rs`) |
 
 ## What hover shows
@@ -94,6 +96,25 @@ The LSP discovers symbols from:
 - Embedded Sky stdlib (`Sky.Core.*`, `Std.*`, `Sky.Live`, `Sky.Http.*`).
 - `sky-ffi/*.kernel.json` (the pinned FFI signatures; `.skycache/ffi/` is the fallback for an older project). Go to definition on a Go binding opens its line in `sky-ffi/<slug>.skyi`, or its entry in the `kernel.json` when the `.skyi` is absent.
 - `.skydeps/<pkg>/src/` for Sky source dependencies.
+
+- The source roots of local path dependencies (`sky add ./dir`, a
+  `{ path = "..." }` entry in `[dependencies]`).
+
+### When files change on disk
+
+The LSP keeps each indexed file's modification time and size. Once a second,
+and at once on `didSave`, `didClose` and `workspace/didChangeWatchedFiles`, it
+compares them with the disk. A changed file is read again, a new file under an
+indexed root is added, a deleted module loses its declarations, and a changed
+`sky-ffi/` reloads the Go surface. Then the diagnostics of every open document
+are published again. So a library edited in another editor, `sky update`, or a
+`git pull` reaches hover, completion and diagnostics with no editor restart.
+
+A file the editor holds open is the exception: its text comes from the editor,
+not the disk, until the editor closes it. An edit to an open module also
+publishes the diagnostics of the other open documents, because they may import
+it. A client that supports dynamic registration is asked to watch `**/*.sky`,
+`**/sky.toml` and `**/*.kernel.json` as well.
 
 The LSP **does NOT** index:
 

@@ -125,7 +125,9 @@
 //! Usage:
 //!   xtask coerce-floor            # re-emit + re-count; gate each class
 //!   xtask coerce-floor --bless    # regenerate the golden (REFUSES to raise `adapter`)
-//!   xtask coerce-floor -v         # print the per-family breakdown for each example
+//!   xtask coerce-floor -v         # print the per-family and per-reason breakdown
+//!   xtask coerce-floor --write-reasons   # also write the per-reason census to
+//!                                        # docs/coverage/coerce-floor-reasons.tsv
 //!   xtask coerce-floor --only=NAME[,NAME…]   # filter to named examples
 
 use project::emit_example_source;
@@ -199,6 +201,16 @@ pub fn tracked_tokens() -> &'static [&'static str] {
 /// `<example-name>\t<total-count>`, sorted by name. Kept minimal + deterministic.
 const GOLDEN_REL: &str = "rust/crates/xtask/coerce_floor.golden";
 
+/// The committed per-reason census (`--write-reasons`), repo-root relative.
+/// Generated, never hand-typed: doc 14 §8 names this breakdown as the
+/// measurement its origin ranking was missing.
+const REASONS_REL: &str = "docs/coverage/coerce-floor-reasons.tsv";
+
+/// The label of a tracked token that carries no `/* reason */` comment: a
+/// token the lowering emits outside a `Coerce` node (`rt.Field`, an
+/// `rt.AsTuple2T` of the TEA path, a runtime helper call).
+const NO_REASON: &str = "(no reason comment)";
+
 /// Whether the operator has explicitly asked for a partially-measured run.
 ///
 /// Deliberately the SAME environment variable, and the same three-way parse, as
@@ -232,6 +244,7 @@ pub fn run(args: &[String], root: &Path) -> i32 {
     let bless = args.iter().any(|a| a == "--bless");
     let rekey = args.iter().any(|a| a == "--rekey");
     let verbose = args.iter().any(|a| a == "-v" || a == "--verbose");
+    let write_reasons = args.iter().any(|a| a == "--write-reasons");
     let only: Option<Vec<String>> = args
         .iter()
         .find_map(|a| a.strip_prefix("--only="))
@@ -266,6 +279,25 @@ pub fn run(args: &[String], root: &Path) -> i32 {
                 no_emit.push((name.clone(), first_line(&note)));
             }
         }
+    }
+
+    if write_reasons {
+        if only.is_some() || !no_emit.is_empty() {
+            eprintln!(
+                "coerce-floor --write-reasons: refused. The census covers the whole \
+                 corpus or nothing: {} with --only, {} project(s) did not emit. \
+                 Nothing was written.",
+                if only.is_some() { "run" } else { "not run" },
+                no_emit.len()
+            );
+            return 1;
+        }
+        let path = root.join(REASONS_REL);
+        if let Err(e) = std::fs::write(&path, reasons_tsv(&counts)) {
+            eprintln!("coerce-floor --write-reasons: cannot write {REASONS_REL}: {e}");
+            return 1;
+        }
+        println!("coerce-floor --write-reasons: wrote {REASONS_REL}");
     }
 
     if rekey {
@@ -384,6 +416,16 @@ impl Classed {
 struct Counts {
     by_class: Classed,
     per_family: BTreeMap<&'static str, usize>,
+    /// The per-class counts by the `/* reason */` comment the lowering put in
+    /// front of the token (`CoerceReason::comment`), or [`NO_REASON`]. The
+    /// comment names the emitting site's reason, not the origin catalogue
+    /// (doc 14 §3.1): `FFI return` still mixes R1 / R3 / R4 / R9, and
+    /// `kernel return` is R5 alone.
+    per_reason: BTreeMap<String, Classed>,
+    /// The `kernel return` tokens by the runtime kernel they narrow
+    /// (`/* kernel return */ rt.AsString(rt.String_repeat(…))` counts under
+    /// `rt.String_repeat`): the R5 families the §5.3 lever works through.
+    per_kernel: BTreeMap<String, usize>,
 }
 
 impl Counts {
@@ -466,16 +508,98 @@ fn count_tokens(source: &str) -> Counts {
         if prev_ok && j > id_start {
             let ident = &source[id_start..j];
             if let Some(fam) = tracked.get(ident) {
-                counts
-                    .by_class
-                    .bump(classify(ident, type_arg_at(source, j)));
+                let class = classify(ident, type_arg_at(source, j));
+                counts.by_class.bump(class);
                 *counts.per_family.entry(*fam).or_insert(0) += 1;
+                let reason = reason_before(source, at).unwrap_or(NO_REASON);
+                counts
+                    .per_reason
+                    .entry(reason.to_string())
+                    .or_default()
+                    .bump(class);
+                if reason == "kernel return" {
+                    let k = narrowed_kernel(source, j).unwrap_or("(unknown)");
+                    *counts.per_kernel.entry(k.to_string()).or_insert(0) += 1;
+                }
             }
         }
         // advance past this ident so we never re-scan it.
         i = j.max(at + 3);
     }
     counts
+}
+
+/// The reason comment written immediately before the token at `at`
+/// (`/* kernel return */ rt.Coerce[…]` gives `kernel return`), or `None`.
+/// Codegen renders a `Coerce` node as `/* <reason> */ <token>` with one space
+/// between (`codegen/src/lib.rs`, `reason.comment()`).
+fn reason_before(source: &str, at: usize) -> Option<&str> {
+    let head = source[..at].strip_suffix(" */ ")?;
+    let open = head.rfind("/* ")?;
+    let reason = &head[open + 3..];
+    (!reason.is_empty() && !reason.contains('\n') && !reason.contains("*/")).then_some(reason)
+}
+
+/// The runtime kernel a narrowing token at `after` (just past its identifier)
+/// applies to: `[T](rt.Sym(` or `(rt.Sym(` gives `rt.Sym`.
+fn narrowed_kernel(source: &str, after: usize) -> Option<&str> {
+    let mut k = after;
+    if let Some(targ) = type_arg_at(source, k) {
+        k += targ.len() + 2;
+    }
+    let rest = source.get(k..)?.strip_prefix("(rt.")?;
+    let end = rest
+        .bytes()
+        .position(|b| !is_ident_byte(b))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| &source[k + 1..k + 4 + end])
+}
+
+/// The committed per-reason census: one row per project and reason, then one
+/// total row per reason. Deterministic (sorted maps), so a re-run on the same
+/// tree writes the same bytes.
+fn reasons_tsv(counts: &BTreeMap<String, Counts>) -> String {
+    let mut out = String::from(
+        "# Generated by `cargo run --release -p xtask -- coerce-floor --write-reasons`.\n\
+         # Do not edit. Each tracked runtime-narrowing token of the coerce-floor census,\n\
+         # counted by the `/* reason */` comment the lowering wrote before it\n\
+         # (docs/rust-rewrite/14-runtime-narrowing-taxonomy.md §3.1, §8).\n\
+         # `kernel return` is origin R5; `FFI return` still mixes R1, R3, R4 and R9.\n\
+         project\treason\tadapter\tdispatch\tnarrow\n",
+    );
+    let mut totals: BTreeMap<&str, Classed> = BTreeMap::new();
+    for (name, c) in counts {
+        for (reason, n) in &c.per_reason {
+            out.push_str(&format!(
+                "{name}\t{reason}\t{}\t{}\t{}\n",
+                n.adapter, n.dispatch, n.narrow
+            ));
+            let t = totals.entry(reason).or_default();
+            t.adapter += n.adapter;
+            t.dispatch += n.dispatch;
+            t.narrow += n.narrow;
+        }
+    }
+    for (reason, n) in &totals {
+        out.push_str(&format!(
+            "TOTAL\t{reason}\t{}\t{}\t{}\n",
+            n.adapter, n.dispatch, n.narrow
+        ));
+    }
+    // The `kernel return` tokens by kernel, all projects, most first.
+    let mut kernels: BTreeMap<&str, usize> = BTreeMap::new();
+    for c in counts.values() {
+        for (k, n) in &c.per_kernel {
+            *kernels.entry(k).or_insert(0) += n;
+        }
+    }
+    let mut kernels: Vec<(&str, usize)> = kernels.into_iter().collect();
+    kernels.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    out.push_str("# kernel return tokens by kernel, all projects\nkernel\tsymbol\ttokens\n");
+    for (k, n) in kernels {
+        out.push_str(&format!("KERNEL\t{k}\t{n}\n"));
+    }
+    out
 }
 
 fn is_ident_byte(b: u8) -> bool {
@@ -1040,6 +1164,42 @@ fn diff_and_gate(
                 .map(|(k, v)| format!("{k}={v}"))
                 .collect();
             println!("        {}", fams.join("  "));
+            let reasons: Vec<String> = c
+                .per_reason
+                .iter()
+                .map(|(k, v)| format!("{k}: narrow={} adapter={}", v.narrow, v.adapter))
+                .collect();
+            println!("        by reason: {}", reasons.join("  |  "));
+        }
+    }
+    if verbose {
+        let mut totals: BTreeMap<&str, Classed> = BTreeMap::new();
+        for c in counts.values() {
+            for (k, v) in &c.per_reason {
+                let t = totals.entry(k).or_default();
+                t.adapter += v.adapter;
+                t.dispatch += v.dispatch;
+                t.narrow += v.narrow;
+            }
+        }
+        let mut kernels: BTreeMap<&str, usize> = BTreeMap::new();
+        for c in counts.values() {
+            for (k, n) in &c.per_kernel {
+                *kernels.entry(k).or_insert(0) += n;
+            }
+        }
+        let mut kernels: Vec<(&str, usize)> = kernels.into_iter().collect();
+        kernels.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        println!("\nkernel return tokens by kernel (all measured rows, top 40):");
+        for (k, n) in kernels.iter().take(40) {
+            println!("  {k:<40} {n}");
+        }
+        println!("\nby reason comment (all measured rows):");
+        for (k, v) in &totals {
+            println!(
+                "  {k:<24} narrow={:<7} adapter={:<5} dispatch={}",
+                v.narrow, v.adapter, v.dispatch
+            );
         }
     }
 
@@ -1664,6 +1824,36 @@ mod tests {
     // value at its static Go type: their text carries no tracked token, so a
     // program that gains them keeps its coerce-floor count.
     #[test]
+    fn tokens_are_counted_by_their_reason_comment() {
+        let src = "x := /* kernel return */ rt.AsString(rt.String_trim(any(s)))\n\
+                   y := /* FFI return */ rt.Coerce[int](skyffi.F())\n\
+                   z := /* kernel return */ rt.Coerce[func(int) int](k)\n\
+                   w := rt.Field(v, \"a\") /* note */\n";
+        let c = count_tokens(src);
+        let r = |k: &str| c.per_reason.get(k).copied().unwrap_or_default();
+        assert_eq!(
+            (r("kernel return").narrow, r("kernel return").adapter),
+            (1, 1)
+        );
+        assert_eq!(r("FFI return").narrow, 1);
+        assert_eq!(r(NO_REASON).narrow, 1);
+        // Every counted token lands in exactly one reason bucket.
+        let sum: usize = c.per_reason.values().map(|v| v.total()).sum();
+        assert_eq!(sum, c.by_class.total());
+        let tsv = reasons_tsv(&BTreeMap::from([("p".to_string(), c)]));
+        assert!(tsv.contains("p\tkernel return\t1\t0\t1\n"), "{tsv}");
+        assert!(tsv.contains("TOTAL\tFFI return\t0\t0\t1\n"), "{tsv}");
+        // The kernel a kernel-return token narrows, with or without type args.
+        assert!(tsv.contains("KERNEL\trt.String_trim\t1\n"), "{tsv}");
+        assert_eq!(
+            narrowed_kernel("rt.Coerce[int](rt.K_x(a))", 9),
+            Some("rt.K_x")
+        );
+        assert_eq!(narrowed_kernel("rt.AsInt(rt.K_y(a))", 8), Some("rt.K_y"));
+        assert_eq!(narrowed_kernel("rt.AsInt(k)", 8), None);
+    }
+
+    #[test]
     fn generated_auto_codecs_carry_no_tracked_token() {
         let text = lower::auto_codec_sample_text();
         assert!(text.contains("rt.RegisterAutoCodec["));
@@ -1831,6 +2021,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
                     narrow: 7,
                 },
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         )]);
         assert_eq!(bless_golden(&dir, &counts, &[]), 0);
@@ -1936,6 +2128,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
                 Counts {
                     by_class: c,
                     per_family: BTreeMap::new(),
+                    per_reason: BTreeMap::new(),
+                    per_kernel: BTreeMap::new(),
                 },
             )
         };
@@ -2044,6 +2238,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
             Counts {
                 by_class: golden["a"],
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         )]);
 
@@ -2100,6 +2296,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
             Counts {
                 by_class: golden["a"],
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         )]);
         let mut corpus = corpus_of(&["a"]);
@@ -2175,6 +2373,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
             Counts {
                 by_class: golden["a"],
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         )]);
         let no_emit = vec![("b".to_string(), "filtered out".to_string())];
@@ -2237,6 +2437,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
             Counts {
                 by_class: a,
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         );
         counts.insert(
@@ -2244,6 +2446,8 @@ u := rt.AsList[int](g); t := rt.AsListT[int](h)
             Counts {
                 by_class: b,
                 per_family: BTreeMap::new(),
+                per_reason: BTreeMap::new(),
+                per_kernel: BTreeMap::new(),
             },
         );
         assert_eq!(bless_golden(&dir, &counts, &[]), 0);

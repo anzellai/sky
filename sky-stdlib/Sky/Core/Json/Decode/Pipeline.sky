@@ -9,6 +9,7 @@
 --             |> Pipeline.required "id" Decode.int
 --             |> Pipeline.required "name" Decode.string
 --             |> Pipeline.optional "email" Decode.string ""
+-- @stability stable
 module Sky.Core.Json.Decode.Pipeline exposing (required, optional, custom, requiredAt)
 
 import Sky.Ffi as Ffi

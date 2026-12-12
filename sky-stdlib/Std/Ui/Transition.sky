@@ -7,6 +7,7 @@
 -- `@media (prefers-reduced-motion: no-preference)` by default for
 -- a11y; opt out via `attributeUnsafe` ONLY when motion is
 -- semantically required (loading spinner, progress indicator).
+-- @stability stable
 module Std.Ui.Transition exposing
     ( Step
     , Easing

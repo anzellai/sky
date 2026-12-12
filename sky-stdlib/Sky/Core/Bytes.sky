@@ -18,6 +18,7 @@
 -- contents are unrestricted is the same shape the runtime already
 -- ships and matches Go's stdlib (`[]byte(s)` / `string(b)` are
 -- both O(1) copies for the typical case).
+-- @stability stable
 module Sky.Core.Bytes exposing
     ( Bytes
     , empty

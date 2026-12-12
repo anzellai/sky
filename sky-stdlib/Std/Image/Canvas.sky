@@ -55,6 +55,7 @@
 --
 -- **Cost.** A drawing step is O(1). `encode` is O(width x height) plus, per
 -- step, the pixels it covers (a blur and a resize are O(width x height)).
+-- @stability stable
 module Std.Image.Canvas exposing
     ( Canvas
     , Rgba

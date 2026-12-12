@@ -61,6 +61,7 @@
 -- program that uses this module: the PTY lives on the server, and Sky.Spa
 -- cannot send a widget command from a server branch. A terminal target
 -- renders the empty element.
+-- @stability stable
 module Std.Ui.Terminal exposing (Terminal, Msg, init, attach, update, view, process, exitStatus)
 
 import Sky.Core.Prelude exposing (..)

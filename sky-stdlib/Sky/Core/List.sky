@@ -33,6 +33,7 @@
 -- compiled to a Go `for` loop, so they run in constant Go stack.
 -- `head` and `tail` are O(1) (`tail` shares the list's memory), and
 -- `drop k` is O(1) on a typed list.
+-- @stability stable
 module Sky.Core.List exposing
     ( isEmpty
     , length

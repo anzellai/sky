@@ -23,6 +23,7 @@
 -- when a domain adds a failure: code that needs to react generically uses
 -- `Error.domain`, `Error.isRetryable` and `Error.retryAfter`, and a domain
 -- module (for example `Std.Ai.Failure`) gives the typed view.
+-- @stability stable
 module Sky.Core.Error exposing
     ( Error(..)
     , ErrorKind(..)

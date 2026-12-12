@@ -27,6 +27,7 @@
 -- setup conn =
 --     Schema.createTable conn products
 -- ```
+-- @stability stable
 module Std.Db.Schema exposing
     ( Table
     , Column

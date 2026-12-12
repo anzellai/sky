@@ -27,6 +27,7 @@ ffi = { path = "../ffi" }
 diagnostics = { path = "../diagnostics" }
 tower-lsp.workspace = true
 tower-service = "0.3"
+serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "sync", "time"] }
 
 [dev-dependencies]

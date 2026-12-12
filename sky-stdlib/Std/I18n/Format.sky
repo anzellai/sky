@@ -17,6 +17,7 @@
 -- Numbers round half to even, as CLDR and ICU do. Times show their zone as
 -- a GMT offset in the locale's form ("GMT+8"). The server and a Sky.Spa
 -- client run the same code on the same data, so they give the same text.
+-- @stability stable
 module Std.I18n.Format exposing
     ( Style(..)
     , ListStyle(..)

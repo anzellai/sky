@@ -20,6 +20,7 @@
 -- existing kernel.  AI-written Sky code is encouraged to default
 -- to this module for "make me a String" rather than memorising
 -- which sub-namespace each conversion lives under.
+-- @stability stable
 module Sky.Core.ToString exposing (fromInt, fromFloat, fromBool, fromTime)
 
 import Sky.Core.String as String

@@ -14,10 +14,12 @@ plans, audits, the retired compilers) is in [`history/`](history/).
 * [`KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md): current gotchas and
   workarounds.
 * [`migration/`](migration/): what changes between minors (`v0.27.md`,
-  `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`), as loud, loud at run time and silent.
+  `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`, `v0.34.md`), as loud, loud at run time and silent.
   `direct-send.md` is the unreleased change to Sky.Live direct-send
   (`App.withDirectSend`).
 * [`sky-toml.md`](sky-toml.md): every `sky.toml` key and environment variable.
+* [`policy/stability.md`](policy/stability.md): the stability and semver
+  policy, what is public, and the stable and experimental modules.
 
 ## One entry point: `Std.App`
 
@@ -64,7 +66,11 @@ database, and XML through `Codec.toXml` / `Codec.fromXml`); `Std.Csv`,
 lossless WebP, decode limits), `Std.Image.Canvas` (draw shapes, text and pasted
 images on the server, v0.29.0) and `Std.Qr`.
 
-**Security and money.** `Std.Auth`; `Std.Csp` (the Content-Security-Policy
+**Security and money.** `Std.Auth` with `Std.Auth.Totp` and
+`Std.Auth.Passkey` (second factors, v0.34.0, see
+[skyauth/overview.md](skyauth/overview.md#second-factors-totp-and-passkeys-v0340));
+`Std.Audit` (typed, hash-chained audit
+events, v0.34.0, see [security/audit-log.md](security/audit-log.md)); `Std.Csp` (the Content-Security-Policy
 for `App.withCsp`) and `Std.Hsts` (the Strict-Transport-Security header for
 `App.withHsts`), v0.33.0; `Std.Crypto.Sign`, `Std.Crypto.Kx`,
 `Std.Crypto.Kx.Hybrid` (the post-quantum hybrid X-Wing KEM, v0.33.0, see
@@ -120,16 +126,25 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   serving, device). Test it with [`ai/testing-guide.md`](ai/testing-guide.md).
 * [`design/`](design/): design notes for durable execution, `Std.Ai`,
   `Std.App` and the diagrams.
+* [`security/soundness.md`](security/soundness.md): every place a well-typed
+  program can still fail at run time, its class, its guard and its gate.
+* [`security/audit-log.md`](security/audit-log.md): `Std.Audit`, the
+  tamper-evident audit trail, its sinks, the chain check and back-pressure.
 * [`security/README.md`](security/README.md): the threat model, every
   security default with its builder, the cryptography, and how to verify a
-  release (`gh attestation verify`, `sky audit`). [`security/`](security/)
-  also has the typed `Secret` notes.
+  release (`cosign verify-blob`, `gh attestation verify`, `sky audit`; `sky
+  upgrade` and `install.sh` check the release signature themselves).
+  [`security/`](security/) also has the typed `Secret` notes.
+* [`security/slsa.md`](security/slsa.md): the SLSA build level Sky releases
+  meet (Build L2), its evidence, what is not met, and the reproducible build
+  check.
 
 ## Toolchain
 
 * [`tooling/cli.md`](tooling/cli.md): every `sky <command>`.
 * [`tooling/audit.md`](tooling/audit.md): `sky audit`, known vulnerabilities
-  in an app's generated Go (govulncheck and OSV).
+  in an app's generated Go (govulncheck and OSV), VEX statements, the
+  licence policy and the production posture gate.
 * [`tooling/lsp.md`](tooling/lsp.md): the language server.
 * [`tooling/testing.md`](tooling/testing.md): `sky test`, test mode and
   mocks, coverage (`sky test --coverage`, `sky coverage report`), `sky fuzz`,

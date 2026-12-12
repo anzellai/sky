@@ -69,7 +69,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/gob"
-	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -469,22 +468,16 @@ func brokerForcedInProcess() bool {
 // first publish. Mirrors newRedisStore's dial so the two stay consistent.
 func dialRedis(addr string) (*redis.Client, error) {
 	StackGuard()
-	var opt *redis.Options
-	if strings.Contains(addr, "://") {
-		parsed, err := redis.ParseURL(addr)
-		if err != nil {
-			return nil, fmt.Errorf("redis: parse URL: %w", err)
-		}
-		opt = parsed
-	} else {
-		opt = &redis.Options{Addr: addr}
+	opt, err := redisOptions(addr)
+	if err != nil {
+		return nil, err
 	}
 	client := redis.NewClient(opt)
 	pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := client.Ping(pingCtx).Err(); err != nil {
 		_ = client.Close()
-		return nil, fmt.Errorf("redis: ping: %w", err)
+		return nil, redisPingError(opt, err)
 	}
 	return client, nil
 }

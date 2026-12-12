@@ -12,7 +12,10 @@
 > Upgrading a project to a new Sky minor? Each migration guide lists every
 > change, old code and new code, as loud, loud at run time or silent:
 > https://github.com/anzellai/sky/tree/main/docs/migration (`v0.27.md`,
-> `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`).
+> `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`,
+> `v0.34.md`).
+> What a version number promises, and which modules are experimental:
+> https://github.com/anzellai/sky/blob/main/docs/policy/stability.md.
 > Numeric instantiation and function application follow the rules in
 > https://github.com/anzellai/sky/blob/main/docs/language/types.md.
 > Task execution and tuple discard rules are in
@@ -135,7 +138,10 @@ build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
 In production every shared secret (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`,
 `SKY_CONSOLE_HUB_TOKEN`, …) must be 32 bytes or more (`openssl rand -hex 32`),
-or the app refuses to start.
+or the app refuses to start. The connection URL decides TLS to PostgreSQL and
+Redis (`sslmode=verify-full`, `rediss://` to require verified TLS). In
+production a remote URL with no `sslmode` that is not verified TLS gets a
+start-up warning.
 
 The rule is code first: a `withX` builder sets a security value, and an
 environment variable is a fallback that may only lower a limit or turn a check
@@ -174,12 +180,20 @@ text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
 `Auth.login db form.email (Secret.fromString form.password)` in the server arm.
 Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
 other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
+Record who did what with `Std.Audit` (`Audit.record log event` before the
+action counts as done), not with logs: an audit event is never sampled or
+dropped, and each sink is a hash chain that `Audit.verify` checks. Call
+`Audit.install log` once so Std.Auth sign-ins and the Sky Console write to it.
+For a second factor after the password, use `Std.Auth.Totp` (an
+authenticator app) or `Std.Auth.Passkey` (WebAuthn): never write your own
+one-time codes.
 
 For data from outside, use the safe path: `Http.publicOnly` (or
 `App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
 `Db.insertRowOnly` / `Db.updateByIdOnly` for request data, and `Crypto.constantTimeEqual` for two
-secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release.
+secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release, and
+`sky audit --posture --env-file <deploy env>` before a production deploy.
 A `case` must cover nested shapes: `[E3001]` shows the missing value.
 
 ### A slow build in CI is usually a cold cache

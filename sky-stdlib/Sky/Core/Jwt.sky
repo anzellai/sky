@@ -26,6 +26,7 @@
 -- `Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a
 -- clock-skew leeway. The token `decode` verifies is a bearer credential,
 -- so it is a `Secret` (v0.33.0): wrap it where it arrives.
+-- @stability stable
 module Sky.Core.Jwt exposing
     ( Algorithm
     , hs256

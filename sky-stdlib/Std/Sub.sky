@@ -4,6 +4,7 @@
 -- delivered to `update`.  Use `Sub.every` for periodic ticks
 -- (animation, polling, …) and `Sub.none` when there's nothing
 -- to subscribe to.
+-- @stability stable
 module Std.Sub exposing
     ( none
     , every

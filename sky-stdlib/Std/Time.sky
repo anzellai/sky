@@ -19,6 +19,7 @@
 -- explicit rule for the hour the clocks skip or repeat), and
 -- `nextTransition` / `previousTransition` find when a zone's offset
 -- changes, for a scheduler.
+-- @stability stable
 module Std.Time exposing
     ( inZone
     , formatInZone

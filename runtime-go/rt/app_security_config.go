@@ -29,6 +29,7 @@ package rt
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,16 @@ type AppSecurity struct {
 
 	ConsoleEmbedOrigin    string // App.withConsoleEmbedOrigin
 	ConsoleEmbedOriginSet bool
+
+	// ConsoleOidc*: App.withConsoleOidc { issuer, clientId } (#412).
+	ConsoleOidcIssuer   string
+	ConsoleOidcClientID string
+	ConsoleOidcSet      bool
+
+	// ConsoleOperators: App.withConsoleOperators, the subjects and emails
+	// with the console's operator role under OIDC (#412).
+	ConsoleOperators    []string
+	ConsoleOperatorsSet bool
 
 	Session    string // App.withSession: the model's session field
 	SessionSet bool
@@ -111,6 +122,7 @@ func (s AppSecurity) clone() AppSecurity {
 	c.FrameAncestors = append([]string(nil), s.FrameAncestors...)
 	c.PublicRpc = append([]string(nil), s.PublicRpc...)
 	c.ClientInput = append([]string(nil), s.ClientInput...)
+	c.ConsoleOperators = append([]string(nil), s.ConsoleOperators...)
 	return c
 }
 
@@ -173,6 +185,8 @@ var securityBuilder = map[string]string{
 	"csp":                "withCsp",
 	"frameAncestors":     "withFrameAncestors",
 	"consoleEmbedOrigin": "withConsoleEmbedOrigin",
+	"consoleOidc":        "withConsoleOidc",
+	"consoleOperators":   "withConsoleOperators",
 	"session":            "withSession",
 	"publicRpc":          "withPublicRpc",
 	"clientInput":        "withClientInput",
@@ -254,6 +268,18 @@ func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
 				return AppSecurity{}, fail("not an origin (scheme://host[:port]): " + strconv.Quote(p.value))
 			}
 			s.ConsoleEmbedOrigin, s.ConsoleEmbedOriginSet = p.value, true
+		case "consoleOidc":
+			parts := strings.SplitN(p.value, "\n", 2)
+			if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
+				return AppSecurity{}, fail("the issuer and the client id must not be empty")
+			}
+			issuer := strings.TrimRight(strings.TrimSpace(parts[0]), "/")
+			if u, err := url.Parse(issuer); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.RawQuery != "" || u.Fragment != "" {
+				return AppSecurity{}, fail("the issuer is not an http(s) URL with no query: " + strconv.Quote(parts[0]))
+			}
+			s.ConsoleOidcIssuer, s.ConsoleOidcClientID, s.ConsoleOidcSet = issuer, strings.TrimSpace(parts[1]), true
+		case "consoleOperators":
+			s.ConsoleOperators, s.ConsoleOperatorsSet = securityList(p.value), true
 		case "session":
 			if !validSkyName(p.value) {
 				return AppSecurity{}, fail("not a field name: " + strconv.Quote(p.value))

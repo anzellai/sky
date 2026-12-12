@@ -22,6 +22,7 @@
 -- policy (for an app behind a proxy that sends its own).
 --
 -- Who may frame the app is a separate setting: `App.withFrameAncestors`.
+-- @stability stable
 module Std.Csp exposing
     ( Policy
     , policy

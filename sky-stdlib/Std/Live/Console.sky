@@ -1,5 +1,6 @@
 -- | Std.Live.Console — the identity an app's console check returns, for
 -- `SKY_CONSOLE_AUTH=app` (see `Std.App.withConsoleAuth`).
+-- @stability stable
 module Std.Live.Console exposing (Identity, defaultIdentity, withEmail, withClaim, withClaims)
 
 -- With `SKY_CONSOLE_AUTH=app`, the app's own check decides who opens the
@@ -67,7 +68,10 @@ withEmail email id =
     { id | email = email }
 
 
--- | `withClaim "role" "admin" id` — add a single RBAC claim.
+-- | `withClaim "role" "admin" id` — add a single RBAC claim. The claim
+-- `role` = `"operator"` gives the identity the console's operator role
+-- (v0.34.0): it may run the operator actions. Without it the identity is
+-- read-only.
 withClaim : String -> String -> Identity -> Identity
 withClaim key value id =
     { id | claims = Dict.insert key value id.claims }

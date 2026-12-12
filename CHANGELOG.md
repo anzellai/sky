@@ -10,6 +10,270 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > subsection a heading containing the word **"Breaking"** or **"Migration"**
 > (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
+>
+> **A patch carries no breaking change.** The release workflow refuses a patch
+> tag (`vX.Y.Z`, `Z > 0`) whose section has a heading with the word "Breaking"
+> (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
+> fix that must change behaviour in a patch goes under `### Migration`.
+
+## v0.34.0 — Stable line: release gates, typed generics, signed releases and audit (2026-12-12)
+
+### Security
+
+- **The connection URL decides TLS to PostgreSQL and Redis, and the runtime
+  shows the result (#415).** One codebase runs on every host: a laptop, a
+  docker-compose network, a service mesh that adds mTLS between sidecars, or
+  a managed database over the internet. The runtime never refuses a
+  connection because of TLS. In production, for a host that is not loopback,
+  it reports a connection that is not verified TLS. A PostgreSQL URL with no
+  `sslmode` is probed once: plaintext, or TLS with no certificate check,
+  gives one WARN and a warning line in the start-up report. A declared choice
+  (`sslmode=disable`, `allow`, `prefer` or `require`, Redis `redis://` or
+  `skip_verify=true`) gives one INFO line and a note. `sslmode=verify-full` /
+  `verify-ca` and `rediss://` are verified and get no report. A report names
+  the host and port, never the URL. `sslrootcert=/path/ca.pem` names a private
+  CA for PostgreSQL and for Redis. A verified connection that fails names the
+  host and the fix in the URL. This covers `Db.connect`, the session stores,
+  the Redis broker, `Std.Jobs`, analytics and telemetry. See
+  `docs/migration/v0.34.md`.
+- **`sky verify` refuses a Go below the secure floor too.** v0.33.4 set the
+  floor (Go 1.27.5 / 1.26.12) for `sky build`, `check`, `run`, `test`,
+  `watch` and `sky doctor`; `sky verify` ran its steps on the older Go. It now
+  refuses first, with the same message.
+- **`sky upgrade`, `install.sh` and the `Dockerfile` check the release
+  signature (#408).** Each one checks the Sigstore signature bundle
+  (`checksums.txt.sigstore.json`) of `checksums.txt` before it installs
+  anything, and refuses a release that has none or whose signature does not
+  verify. The signature must come from the release workflow for the tag that
+  is installed. `install.sh` uses `cosign`, `gh` or `openssl`
+  (`SKY_INSTALL_VERIFIER` picks one). `--insecure-skip-signature` (a flag
+  only, never an environment variable) installs with the checksum check only
+  and warns. A release from before v0.34.0 has no signature, so `install.sh
+  --version 0.33.3` and `SKY_VERSION=0.33.3` now fail. See
+  `docs/migration/v0.34.md` and `docs/security/README.md`.
+- **Release archives are signed with cosign keyless signing (#409).** The
+  release job signs every asset and publishes `<asset>.sigstore.json` next to
+  it, then checks every signature before it publishes. A new release gate,
+  `gate-reproducible-build`, rebuilds `sky-linux-x64` from another path and
+  requires the bytes of the shipped archive. `docs/security/slsa.md` states
+  that Sky meets SLSA Build Level 2 and does not meet Level 3. Apple
+  notarisation of the macOS binaries and Authenticode signing of the Windows
+  binary are not in this release.
+
+### ⚠ Breaking changes
+
+- **Sky Console sessions and roles (#412).** A console session now ends
+  after 15 minutes with no activity, and every console cookie from before the upgrade signs in once
+  again (the cookie now carries the role). An `App.withConsoleAuth` identity
+  is read-only unless its claims say `role` = `operator`; only the new
+  operator actions need that role. See `docs/migration/v0.34.md`.
+- **New names that two `exposing (..)` imports can share (#412).**
+  `withConsoleOidc` and `withConsoleOperators` are in `Std.App`, `Std.Live`
+  and `Sky.Http.Server`. A program that exposes two of them with `(..)` and
+  uses the bare name gets `[E1012]`: write `App.withConsoleOidc`.
+
+### Added
+
+- **`Std.Audit`: typed, tamper-evident audit events (#410).** An event has
+  an actor, an action, a target, an outcome (`Success`, `Failure`,
+  `Denied`), a source, a request id and detail, and the runtime sets its
+  time. `Audit.record log event` writes it to every sink of the log:
+  `Audit.store db` (the hash-chained table `sky_audit_events`, SQLite or
+  PostgreSQL, one chain across replicas) and `Audit.jsonLines path` (synced
+  before it counts). Each sink is a hash chain (HMAC-SHA256 with
+  `Audit.withKey`), and `Audit.verify sink` returns `Intact count head` or
+  `Broken seq reason`. Events are never sampled and never dropped: a full
+  queue fails the record, and so the action, after `FailAfter ms` (default
+  2000) or waits (`Wait`), per action (`Audit.withPressure "payment.*"`).
+  Std.Auth (sign-in, the new `Auth.signOut`, register, role and account
+  changes) and the Sky Console (sign-in, sign-out) write events too, to the
+  log `Audit.install` names. Tests: a changed, removed or reordered event is
+  found on SQLite, PostgreSQL and in a file; a load test with 32 writers
+  against a slow sink and a queue of 4 loses no event. See
+  `docs/security/audit-log.md`.
+
+- **`Std.Auth.Totp` and `Std.Auth.Passkey`: second factors (#411).**
+  `Std.Auth.Totp` is an authenticator-app factor (RFC 6238, HMAC-SHA-1, 6
+  digits, 30 s): `enrol` gives the secret and the `otpauth://` URI, `confirm`
+  turns it on and returns ten single-use recovery codes (stored as SHA-256
+  hashes), `verify` checks a code with a window of one step either side and
+  refuses a code used before. The secret is sealed with XChaCha20-Poly1305.
+  `Std.Auth.Passkey` (experimental) is WebAuthn on go-webauthn
+  (BSD-3-Clause): registration and sign-in, with or without a user name; the
+  browser half is the widget island `"sky-passkey"` from `/_sky/passkey.js`,
+  on Sky.Live and Sky.Spa under the strict CSP. Five failed tries per user
+  in 15 minutes refuse with `"auth"` / `"TooManyAttempts"`, and every factor
+  change and use writes a `Std.Audit` event. Tests: the RFC 6238 and RFC 4226
+  vectors, a software authenticator in Go, and `scripts/mfa-e2e.sh`, which
+  signs in with each factor in Chromium (a virtual authenticator) on both
+  targets. Only a program that calls a `Passkey` function links
+  `github.com/go-webauthn/webauthn` and its dependencies (the build sets the
+  Go tag `sky_passkey` for it); every other binary carries none of it.
+
+- **Sky Console: OpenID Connect sign-in, roles, an audit line per action,
+  idle timeout (#412).** `App.withConsoleOidc { issuer, clientId }` (or
+  `SKY_CONSOLE_AUTH=oidc` with `SKY_CONSOLE_OIDC_ISSUER` /
+  `SKY_CONSOLE_OIDC_CLIENT_ID`) signs people in through any OpenID Connect
+  provider: the code flow with PKCE (S256), state and nonce in a one-use
+  signed cookie, and the ID token's signature (JWKS, asymmetric algorithms
+  only), issuer, audience, `azp`, expiry and nonce checked. Roles:
+  `operator` or `read-only` (`App.withConsoleOperators` for OIDC,
+  `role = "operator"` in an `App.withConsoleAuth` identity), checked on
+  every operator action (the new Actions page: end every console session,
+  cancel a training run). Every console action writes a `Std.Audit` event:
+  sign-in, sign-out, every page view, every Msg a person sends, every API
+  read and every operator action, allowed or denied. A session idle for 15
+  minutes ends (`SKY_CONSOLE_IDLE_TIMEOUT` may only shorten it).
+  The token sign-in can have a second factor: with the base32 secret
+  `SKY_CONSOLE_TOTP_SECRET` set
+  (`head -c 20 /dev/urandom | base32`, added to an authenticator app), a
+  right token shows a code form, and the console signs in only with the
+  6-digit code. The factor is optional: without the secret the token alone
+  signs in, as before, so a deploy that worked on v0.33 keeps working. In
+  production, a token console with no second factor is named under the
+  `listening` line, and `sky audit --posture` reports it as a low
+  `console_auth` finding that recommends OIDC or the TOTP secret. Tests: an
+  in-process OIDC provider (the happy path and eleven refusals), a read-only
+  identity cannot run an operator action, every action writes an event, a
+  production token sign-in with no TOTP secret signs in with the token
+  alone, and with the secret it needs the code.
+
+- **Stability tiers for stdlib modules (#292).** Each stdlib module states
+  its tier in a `-- @stability` line above its module header: `stable` or
+  `experimental`. `Std.Crypto.Cpace` and `Std.Auth.Passkey` are
+  experimental. `sky
+  doc` prints the tier, `sky doc --list` groups the experimental modules, and
+  the LSP hover on an import name shows the tier. A build that imports an
+  experimental module prints a one-line note at the import. Tests fail when a
+  stdlib module has no tier or the policy table disagrees with the sources.
+  See `docs/policy/stability.md`.
+
+- **`sky doc --evidence sbom`: an SBOM of the build (#399).** It writes a
+  CycloneDX 1.6 (default) or SPDX 2.3 (`--format spdx`) Software Bill of
+  Materials. The modules come from the build information of each built Go
+  binary, and `sky` cross-checks them with `go version -m` before it writes
+  the file. It names the Sky toolchain and runtime, the Go toolchain and
+  standard library, and each output file with its SHA-256. Each release
+  attaches the SBOM of the reference app (`examples/01-hello-world`, in both
+  formats), made by the released `sky`. See `docs/tooling/cli.md`.
+
+- **`sky audit --vex` and `--licences` (#400).** `--vex <file>` writes the
+  findings of the audit as VEX statements (OpenVEX 0.2.0, or CycloneDX 1.6
+  VEX with `--format cyclonedx`), so a reviewer sees which advisories affect
+  the app. `--licences` checks the licence of every Go module the build links
+  against a policy (the default policy, or `--policy policy.toml`). A module
+  with a licence on neither list, or with no known licence, fails the check.
+  See `docs/tooling/audit.md`.
+
+- **`sky audit --posture` and `sky doc --evidence posture` (#401).**
+  `sky audit --posture` reads the production security settings from the
+  type-checked program, `sky.toml` and, with `--env-file`, the names (never the
+  values) of a deploy environment. It reports the state and source of each
+  control (CSP, HSTS, framing, cookies, CSRF, console authentication, the
+  metrics token, admission limits, request limits, the session store,
+  PostgreSQL and Redis TLS, egress, telemetry, error detail, trusted proxies
+  and health probes) and exits 1 on a finding. An `info` finding is a declared
+  choice (an explicit `sslmode=disable`, `redis://` or `skip_verify=true`, for
+  example behind a service mesh): it is printed and does not fail the gate. A
+  remote PostgreSQL URL in code with no `sslmode` is a medium finding. A
+  `--policy` file can require a stricter state. `sky doc --evidence posture` writes the same report as
+  Markdown or JSON and exits 0. See `docs/tooling/audit.md`.
+
+### Fixed
+
+- **A stdlib record alias crosses the Sky.Spa wire in a Msg.** A Msg that
+  carried a record declared in the stdlib (`Std.Auth.Passkey.Challenge`, a
+  server task's result; `Std.Auth.Passkey.Answer`, an island event) failed
+  the `web:app` build with "no codec for an anonymous record": the split's
+  shape table held only project and dependency records. It now holds the
+  records and unions of every stdlib module the project imports (a project
+  type of the same name or shape still wins), names them by their module in
+  `Shared` and derives their codecs.
+- **A Sky.Spa client builds again (#415).** `runtime-go/rt/data_tls.go` had no
+  build constraint and called a server-only function, so every `web:app`
+  wasm client failed with `undefined: detectDriver`. It is now built for the
+  server only.
+- **`sky lsp` picks up a library's changed exports without a restart
+  (#206).** The LSP read the project's modules, `.skydeps/` packages and local
+  path dependencies once. It now compares them with the disk once a second
+  and on `didSave`, `didClose` and `workspace/didChangeWatchedFiles`, reads a
+  changed file, loads a new one, and publishes the diagnostics of every open
+  document again. An edit to an open module republishes the documents that
+  import it. A module added to a library resolves at once: the salsa module
+  registry is now tracked.
+
+### Internal
+
+- **A build short of memory gives the Go compile a memory limit (#373).**
+  `sky build` estimates the Go compile of the generated `main` package from
+  the size of `main.go` (500 bytes per byte for a wasm client, 300 for a
+  native build, from `docs/perf/runs/build-memory-20261211`). When the
+  available memory does not hold that plus the 1 GB reserve, the `go build`
+  runs with `GOMEMLIMIT` at the available memory less the reserve (at least
+  1000 MiB), and `sky` prints one line. On the build-memory gate's app this
+  takes the wasm `main` compile from 2578 MB to 1829 MB, at 1.2 to 1.8 times
+  the compile time. A machine with enough memory is unchanged, and a
+  `GOMEMLIMIT` or `GOGC` you set always wins. The build-memory gate
+  (`spa_build_tree_peak`) now also bounds the Go `compile` of `main` in either
+  leg, measured with a `-toolexec` wrapper, at 3356 MB (the release runner's
+  2918 MB plus 15%).
+- **The kernel return has its own narrowing reason (#230).** A runtime
+  kernel's `any` result narrowed at the call site says `/* kernel return */`
+  in the emitted Go (doc 14 origin R5), not `/* FFI return */`, and
+  `xtask coerce-floor --write-reasons` writes the census by reason and, for
+  R5, by kernel to `docs/coverage/coerce-floor-reasons.tsv`. The emitted
+  narrowing itself is unchanged.
+- **`Task.map`, `Task.sequence` and 20 more kernels call typed runtime
+  entry points (#230).** A `Task.map` with a typed callback no longer wraps
+  the callback in an eta wrapper that narrows its argument, and the call
+  site of `String.fromInt`, `Char.toCode`, `Math.round`, `String.join` and
+  the other kernels with one result type narrows nothing. The coerce-floor
+  census falls from 14454 to 13839 narrowings over 86 projects. Behaviour is
+  unchanged; the runtime tests compare each typed entry point with its
+  erased kernel.
+- **A `[]any` list takes the typed list twins (#230).** `List.reverse`,
+  `take`, `drop`, `length`, `isEmpty`, and `List.map` / `filter` /
+  `filterMap` / `indexedMap` with a callback over the same element type, run
+  the typed runtime helpers on a list whose Go type is `[]any`. The census
+  falls from 13839 to 13748.
+- **An annotated polymorphic def is a Go generic (#229).** A def such as
+  `count : List a -> Int` is emitted once as `func Main_count[T1 any](…)`,
+  and a direct call names its type arguments from the arguments' own Go
+  types (`Main_count[Main_Item_R](items)`), so the caller no longer rebuilds
+  a typed list as `[]any` and narrows the result back (doc 14 origin R12,
+  lever §5.5). One emit per definition, never one per instantiation. A
+  constrained (`number`, `comparable`, …), row-polymorphic or unannotated
+  def, and a def whose generic body would convert a type-parameter value
+  (`List.member`, `List.head`, `==`, a callback into an erased slot), stays
+  erased; a partial application or a value reference names `F[any, …]`. The
+  coerce-floor census falls from 13748 to 13602. Behaviour is unchanged.
+  Measured (darwin/arm64, the same tree with and without the
+  change): the app binary of `00-standard-libs` +768 bytes,
+  `35-composite-generics` -49,744 bytes (-0.13%), `37-composite-live-shop`
+  +2,432, `19-skyforum` +576, the Sky.Spa bench at 24 fields +2,816 (backend)
+  and +1,241 (wasm); the `go build` of the main package stays within 3% (3.05
+  to 3.15 s, 4.32 to 4.35 s, 4.94 to 5.01 s). The budget, 1% of binary size
+  and 5% of `go build` time, holds.
+- **The patch-semver release gate (#418).** `xtask patch-semver` runs in the
+  release workflow before anything builds. It refuses a patch tag (`vX.Y.Z`,
+  `Z > 0`) whose `CHANGELOG.md` section has a heading with the word
+  "Breaking". A soundness or security fix that must change behaviour in a
+  patch goes under `### Migration`. The CHANGELOG preamble states the rule.
+- **The stability and semver policy is adopted (#284).**
+  `docs/policy/stability.md` says what a version number promises, which parts
+  of Sky are public, and how a public item changes (a deprecation, one minor
+  release with both forms, and a migration note).
+- **A soundness statement (#419).** `docs/security/soundness.md` lists every
+  place where a well-typed program can still fail at run time, with the panic
+  class, how an app guards it and the gate for it. A test checks the origin
+  table against `docs/rust-rewrite/14-runtime-narrowing-taxonomy.md` §3 and
+  `rust/crates/xtask/coerce_floor.golden`.
+- **The panic class list is checked against the runtime (#422).** The docs
+  said eleven and twelve panic classes. `loudPanicClass` and `classifyPanic`
+  name thirteen, `Unexpected` included. A test reads the classes from the two
+  Go functions and fails when a live doc states another count or a class table
+  misses a row.
+
 
 ## v0.33.4 — Go 1.27.5 and x/net v0.64.0 security update (2026-12-12)
 

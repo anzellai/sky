@@ -6,6 +6,7 @@
 -- CSS.  Pseudo-class variants (`hoverColor`, `focusColor`,
 -- `activeColor`, `hoverWidth`, `hoverRounded`) emit sky-id-scoped
 -- `<style>` blocks so transitions work without JavaScript.
+-- @stability stable
 module Std.Ui.Border exposing
     ( color
     , width

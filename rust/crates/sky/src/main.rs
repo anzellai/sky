@@ -50,17 +50,25 @@ mod ai_project;
 mod app_url;
 mod audit;
 mod bundled;
+mod evidence;
+mod goinfo;
 mod json_out;
 mod leg_plan;
+mod licences;
 mod native_pkg;
 mod plist;
+mod policy;
+mod posture;
 mod precompress;
 mod private_fs;
+mod release_sig;
+mod sbom;
 mod shell_inputs;
 mod split_diag;
 mod store_upload;
 mod target;
 mod version_notice;
+mod vex;
 mod xmlmini;
 
 /// The compiler runs on the main thread. A deep expression (a long `|>`
@@ -380,7 +388,7 @@ fn dispatch(args: &[String]) -> ExitCode {
         // health, template refresh, and build+run verification.
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("upgrade-claude") => cmd_upgrade_claude(&args[1..]),
-        Some("verify") => cmd_verify(&args[1..]),
+        Some("verify") => cmd_verify_verb(&args[1..]),
         // v0.33.0 P1b: known vulnerabilities in the app's generated Go.
         Some("audit") => audit::cmd_audit(&args[1..]),
         // Bundled-app verbs: build + spawn a bundled Sky/Go app from the repo
@@ -397,6 +405,11 @@ fn dispatch(args: &[String]) -> ExitCode {
         // real build is not a cold compile. Invoked by `sky upgrade` (with the NEW
         // binary) and by `sky doctor --warm-cache`.
         Some("__warm-go-cache") => cmd_warm_go_cache(),
+        // Hidden: check the Sigstore bundle of a release file with the same
+        // code `sky upgrade` uses. The release workflow runs it on the
+        // checksums.txt it just signed, so a bundle `sky upgrade` would refuse
+        // fails the release instead of every upgrade (#408).
+        Some("__verify-release-signature") => cmd_verify_release_signature(&args[1..]),
         // Hidden: print the build identity a build of <dir> (default: the current
         // directory) would embed — `<version> <commit> <built-at> <source>`. The
         // gate build cache keys on it (scripts/lib/gate-build-cache.sh), because
@@ -445,7 +458,7 @@ fn cmd_build_verb(args: &[String], check_only: bool) -> ExitCode {
     })
 }
 
-/// `sky build` / `check` / `run` / `test` / `watch` refuse a Go target whose `int` is
+/// `sky build` / `check` / `run` / `test` / `watch` / `verify` refuse a Go target whose `int` is
 /// 32 bits (`GOARCH=386`, `arm`, `mips`, `mipsle`, …), decided from the
 /// `GOARCH` every `go build` inherits, else the host. Sky's `Int` is Go's
 /// `int`, so such a build would overflow, or answer differently, where a
@@ -875,6 +888,12 @@ fn cmd_fmt_verb(args: &[String]) -> ExitCode {
     with_format(args, "fmt", cmd_fmt)
 }
 
+/// `sky verify`, refused on a Go below the secure floor like `check` and
+/// `build` ([`refuse_unsafe_go`]).
+fn cmd_verify_verb(args: &[String]) -> ExitCode {
+    refuse_unsafe_go("verify", args).unwrap_or_else(|| cmd_verify(args))
+}
+
 /// `sky test`, with `--format` handled ([`with_format`]).
 fn cmd_test_verb(args: &[String]) -> ExitCode {
     with_format(args, "test", |a| {
@@ -902,6 +921,13 @@ fn cmd_warm_go_cache() -> ExitCode {
 
 fn cmd_upgrade(args: &[String]) -> ExitCode {
     let force = args.iter().any(|a| a == "--force");
+    if let Some(bad) = args.iter().find(|a| !UPGRADE_FLAGS.contains(&a.as_str())) {
+        eprintln!(
+            "sky upgrade: unknown argument `{bad}`. Valid: {}",
+            UPGRADE_FLAGS.join(", ")
+        );
+        return ExitCode::from(2);
+    }
     // `--notes` previews the release notes for (current, latest] WITHOUT upgrading.
     let notes_only = args.iter().any(|a| a == "--notes");
     let ver = version_string();
@@ -943,10 +969,20 @@ fn cmd_upgrade(args: &[String]) -> ExitCode {
     }
 }
 
+/// The flags `sky upgrade` takes. Anything else is refused, so a misspelt
+/// `--insecure-skip-signature` never runs an unchecked install by accident
+/// and never silently runs a checked one either.
+const UPGRADE_FLAGS: &[&str] = &["--force", "--notes", INSECURE_SKIP_SIGNATURE];
+
+/// The override that installs a release whose signature is not checked (a
+/// release from before signing, a mirror without the bundles). Checksums are
+/// still checked. Printed as a warning every time it is used.
+const INSECURE_SKIP_SIGNATURE: &str = "--insecure-skip-signature";
+
 /// The install path of `sky upgrade` (factored out so `--notes` can short-circuit
 /// above without the download machinery).
 fn cmd_upgrade_install(
-    _args: &[String],
+    args: &[String],
     force: bool,
     ver: String,
     is_dev: bool,
@@ -994,8 +1030,14 @@ fn cmd_upgrade_install(
         return ExitCode::SUCCESS;
     }
 
+    let trust = release_sig::public_good();
+    let check = if args.iter().any(|a| a == INSECURE_SKIP_SIGNATURE) {
+        SignatureCheck::Skip
+    } else {
+        SignatureCheck::Verify(&trust)
+    };
     println!("Downloading {artifact} @ {tag} …");
-    match download_and_replace_binary(&tag, artifact) {
+    match download_and_replace_binary(&tag, artifact, &check) {
         Ok((dest, done)) => {
             print!("{done}");
             // Warm the Go build cache for the NEW runtime, so the first build after
@@ -1369,7 +1411,11 @@ fn run_update_check_refresh() {
 
 /// Download the release tarball for `artifact` @ `tag`, extract the binary, and
 /// atomically replace the running executable. Returns the replaced path.
-fn download_and_replace_binary(tag: &str, artifact: &str) -> Result<(PathBuf, String), String> {
+fn download_and_replace_binary(
+    tag: &str,
+    artifact: &str,
+    check: &SignatureCheck,
+) -> Result<(PathBuf, String), String> {
     let is_windows = artifact.contains("windows");
     if is_windows {
         return Err(
@@ -1380,7 +1426,7 @@ fn download_and_replace_binary(tag: &str, artifact: &str) -> Result<(PathBuf, St
     }
     let cur = std::env::current_exe().map_err(|e| format!("could not locate current exe: {e}"))?;
     let base = format!("https://github.com/anzellai/sky/releases/download/{tag}");
-    let done = install_release_and_report(&base, tag, artifact, &cur)?;
+    let done = install_release_and_report(&base, tag, artifact, &cur, check)?;
     Ok((cur, done))
 }
 
@@ -1392,13 +1438,117 @@ fn install_release_and_report(
     tag: &str,
     artifact: &str,
     dest: &Path,
+    check: &SignatureCheck,
 ) -> Result<String, String> {
-    install_release_archive(base, artifact, dest)?;
+    let signed = install_release_archive(base, tag, artifact, dest, check)?;
     Ok(format!(
-        "Upgraded to {tag} — {}\nWhat changed and how to migrate: {}\n",
+        "{signed}Upgraded to {tag} — {}\nWhat changed and how to migrate: {}\n",
         dest.display(),
         project::MIGRATION_GUIDE
     ))
+}
+
+/// Whether `sky upgrade` checks the release signature.
+enum SignatureCheck<'a> {
+    /// Check the Sigstore bundle of checksums.txt against this trust root
+    /// and the release signer of the tag (release_sig.rs).
+    Verify(&'a release_sig::TrustRoot),
+    /// `--insecure-skip-signature`: checksums only, with a warning.
+    Skip,
+}
+
+/// Where a refused signature check points the reader.
+const SIGNATURE_DOC: &str = "see https://github.com/anzellai/sky/blob/main/docs/security/README.md#upgrades-and-installs-check-the-signature";
+
+/// The Sigstore bundle the release workflow publishes for `checksums.txt`.
+const RELEASE_CHECKSUMS_BUNDLE: &str = "checksums.txt.sigstore.json";
+
+/// The warning `--insecure-skip-signature` prints, every time.
+fn insecure_skip_warning(tag: &str) -> String {
+    format!(
+        "\n!!!! WARNING: {INSECURE_SKIP_SIGNATURE} !!!!\n\
+         The signature of {tag} is NOT checked. checksums.txt is still checked, but it\n\
+         comes from the same place as the archive: a changed release can change both.\n\
+         Use this only for a release published before releases were signed, or a\n\
+         mirror that does not carry {RELEASE_CHECKSUMS_BUNDLE}.\n\
+         !!!!\n"
+    )
+}
+
+/// Check the signature of `sums` (the bytes of checksums.txt of `tag`).
+/// Returns the line `sky upgrade` prints.
+fn check_release_signature(
+    tag: &str,
+    sums: &[u8],
+    bundle: Option<&[u8]>,
+    check: &SignatureCheck,
+) -> Result<String, String> {
+    let trust = match check {
+        SignatureCheck::Skip => {
+            eprint!("{}", insecure_skip_warning(tag));
+            return Ok(format!(
+                "Signature NOT checked ({INSECURE_SKIP_SIGNATURE}).\n"
+            ));
+        }
+        SignatureCheck::Verify(trust) => trust,
+    };
+    let signer = release_sig::release_signer(tag);
+    let Some(bundle) = bundle else {
+        return Err(format!(
+            "{tag} has no {RELEASE_CHECKSUMS_BUNDLE}, so its signature cannot be checked; \
+             refusing to install it.\n\
+             A release published before releases were signed has none. Install a later \
+             release, or run `sky upgrade {INSECURE_SKIP_SIGNATURE}` to install it with the \
+             checksum check only ({})",
+            SIGNATURE_DOC
+        ));
+    };
+    let v = release_sig::verify_blob(bundle, sums, &signer, trust).map_err(|e| {
+        format!(
+            "the signature of checksums.txt for {tag} does not verify: {e}\n\
+             refusing to install it. The release may have been changed after it was \
+             published. Report it as SECURITY.md says ({})",
+            SIGNATURE_DOC
+        )
+    })?;
+    Ok(format!(
+        "Signature checked: {} (Rekor log index {}).\n",
+        signer.identity, v.log_index
+    ))
+}
+
+/// `sky __verify-release-signature <tag> <file> <bundle>`: the check `sky
+/// upgrade` makes, on files on disk. Exit 0 when it passes, 1 when not.
+fn cmd_verify_release_signature(args: &[String]) -> ExitCode {
+    let [tag, file, bundle] = args else {
+        eprintln!("usage: sky __verify-release-signature <tag> <file> <bundle>");
+        return ExitCode::from(2);
+    };
+    let read = |p: &String| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
+    let result = read(file).and_then(|blob| {
+        let b = read(bundle)?;
+        release_sig::verify_blob(
+            &b,
+            &blob,
+            &release_sig::release_signer(tag),
+            &release_sig::public_good(),
+        )
+    });
+    match result {
+        Ok(v) => {
+            println!(
+                "{file}: signature verified ({}, Rekor log index {}, logged at {})",
+                release_sig::release_signer(tag).identity,
+                v.log_index,
+                v.integrated_time
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{file}: signature NOT verified: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The checksum manifest every release publishes next to its assets
@@ -1420,12 +1570,18 @@ const RELEASE_CHECKSUMS: &str = "checksums.txt";
 ///
 /// `base` is a URL `curl` fetches: `https://…` for a release, `file://…` in
 /// the tests, which run with no network.
-fn install_release_archive(base: &str, artifact: &str, dest: &Path) -> Result<(), String> {
+fn install_release_archive(
+    base: &str,
+    tag: &str,
+    artifact: &str,
+    dest: &Path,
+    check: &SignatureCheck,
+) -> Result<String, String> {
     let parent = dest
         .parent()
         .ok_or_else(|| format!("{} has no parent directory", dest.display()))?;
     let tmp = private_fs::private_dir_in(parent, ".sky-upgrade-")?;
-    let result = install_release_archive_in(&tmp, base, artifact, dest);
+    let result = install_release_archive_in(&tmp, base, tag, artifact, dest, check);
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
@@ -1433,9 +1589,11 @@ fn install_release_archive(base: &str, artifact: &str, dest: &Path) -> Result<()
 fn install_release_archive_in(
     tmp: &Path,
     base: &str,
+    tag: &str,
     artifact: &str,
     dest: &Path,
-) -> Result<(), String> {
+    check: &SignatureCheck,
+) -> Result<String, String> {
     let fetch = |url: &str, to: &Path| -> Result<(), String> {
         let ok = std::process::Command::new("curl")
             .args(["-fsSL", "--proto", "=https,file", "-o"])
@@ -1459,8 +1617,21 @@ fn install_release_archive_in(
             project::migration_see("upgrades-and-installs-verify-checksums")
         )
     })?;
-    let sums = std::fs::read_to_string(&sums_path)
+    let sums_bytes = std::fs::read(&sums_path)
         .map_err(|e| format!("could not read {}: {e}", sums_path.display()))?;
+    // The signature of the manifest, before a line of it is believed (#408).
+    let bundle_path = tmp.join(RELEASE_CHECKSUMS_BUNDLE);
+    let bundle = match check {
+        SignatureCheck::Skip => None,
+        SignatureCheck::Verify(_) => {
+            fetch(&format!("{base}/{RELEASE_CHECKSUMS_BUNDLE}"), &bundle_path)
+                .ok()
+                .and_then(|()| std::fs::read(&bundle_path).ok())
+        }
+    };
+    let signed = check_release_signature(tag, &sums_bytes, bundle.as_deref(), check)?;
+    let sums = String::from_utf8(sums_bytes)
+        .map_err(|_| format!("{sums_url} is not text; refusing to install"))?;
     let expected = db_provision::parse_sha256sums(&sums, &asset)
         .ok_or_else(|| format!("{sums_url} does not list {asset}; refusing to install it"))?;
 
@@ -1512,7 +1683,8 @@ fn install_release_archive_in(
             "could not replace {} ({e}); you may need elevated permissions",
             dest.display()
         )
-    })
+    })?;
+    Ok(signed)
 }
 
 // ---- build / check -------------------------------------------------------
@@ -2615,6 +2787,8 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withCsp",
     "withFrameAncestors",
     "withConsoleEmbedOrigin",
+    "withConsoleOidc",
+    "withConsoleOperators",
     "withSession",
     "withPublicRpc",
     "withClientInput",
@@ -2642,6 +2816,8 @@ const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withCsp",
     "withFrameAncestors",
     "withConsoleEmbedOrigin",
+    "withConsoleOidc",
+    "withConsoleOperators",
     "withSession",
     "withPublicRpc",
     "withClientInput",
@@ -14503,6 +14679,23 @@ fn cmd_doc(args: &[String]) -> ExitCode {
     let list = args.iter().any(|a| a == "--list");
     let target = args.iter().find(|a| !a.starts_with('-')).cloned();
 
+    // `sky doc --evidence <kind>` — compliance evidence files (#398): `sbom`
+    // (#399) and `posture` (#401). The gates for the same facts are in
+    // `sky audit`. `sbom` reads the last build. `posture` loads and type-checks
+    // the program itself (project::posture_facts).
+    if let Some(kind) = flag_value(args, "--evidence") {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let project_dir = project::project_dir_for(&cwd.join("_"));
+        return evidence::cmd(&project_dir, &kind, args, SKY_VERSION, BUILD_GIT_REV);
+    }
+    if args.iter().any(|a| a == "--evidence") {
+        eprintln!(
+            "sky doc --evidence needs a kind: {}.",
+            evidence::AVAILABLE.join(", ")
+        );
+        return ExitCode::from(2);
+    }
+
     // Resolve the project + repo root from cwd (doc reads stdlib + src/).
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let Some(repo_root) = assets_root_for(&cwd) else {
@@ -14589,6 +14782,22 @@ API formats:
   openapi      an OpenAPI 3.1 spec of the app's HTTP API (declared routes +
                the /_rpc transport, tagged `rpc`; --no-rpc for routes only).
                proto / grpc / asyncapi are planned.
+
+  sky doc --evidence <kind> [--format <f>] [--out <path>]
+                                a compliance evidence file. It makes the file and
+                                exits 0; the gates are in `sky audit`
+Evidence kinds:
+  sbom         a CycloneDX 1.6 (--format cyclonedx, default) or SPDX 2.3
+               (--format spdx) SBOM of the last build: the Sky toolchain and
+               runtime, every Go module the binaries link (runtime, `sky add`,
+               transitive), the Go toolchain and stdlib, each output file with
+               its SHA-256, the embedded PostgreSQL bundle and .skydeps
+               packages. --build builds first. No time is written unless
+               --timestamp, so the same build gives the same bytes.
+  posture      the production security posture (the checks of `sky audit
+               --posture`) as Markdown, or --format json; --env-file <file>
+               reads the NAMES of a deploy environment file, never a value.
+               controls / timeline / pack are planned.
 "
     .to_string()
 }
@@ -20521,11 +20730,13 @@ fn print_help() {
          \x20 upgrade-claude       refresh ./AGENTS.md + ./CLAUDE.md from the templates\n\
          \x20 verify [target]      build + run each example / the project\n\
          \x20 audit [project] [--offline] [--no-build]  govulncheck + OSV over the app's generated Go\n\
+         \x20 audit --vex <file> | --licences | --posture [--env-file <file>]  VEX statements, licence policy, production posture\n\
          \x20 spa-partition <file>  infer Sky.Spa client/server update split (read-only)\n\
          \x20 spa-split <file> --out <dir> [--build|--target <t>] [--broker <url>]  auto-split: generate (+build) the wasm frontend + native backend\n\
          \x20 fuzz  <file> [--target <t>] [--unguided] [--coverage[=dir]] [--forge]  coverage-guided no-panic model fuzz of update; --target web:app etc. adds the differential split oracle; --forge sends forged RPCs to the built backend\n\
          \x20 doc   --diagram <kind> [--format puml|md|svg] [--out <path>]  architecture diagram (journey|components|wire|telemetry|audit)\n\
          \x20 doc   --api <format> [--format yaml|json] [--out <path>]  machine-readable API contract (openapi; proto/grpc/asyncapi planned)\n\
+         \x20 doc   --evidence <kind> [--format <f>] [--out <path>]  compliance evidence file (sbom|posture; controls/timeline/pack planned)\n\
          \x20 version          print the version\n\n\
          DEFERRED (bring-up): upgrade"
     );
@@ -21720,12 +21931,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// F-9: `sky upgrade` installs only an archive whose digest matches the
-    /// release's `checksums.txt`, works in a private directory next to the
-    /// binary, and leaves nothing behind. Runs with no network (`file://`).
+    /// F-9 and #408: `sky upgrade` installs only an archive whose digest
+    /// matches the release's `checksums.txt`, and only when `checksums.txt`
+    /// carries the release workflow's signature for that tag. It works in a
+    /// private directory next to the binary and leaves nothing behind. Runs
+    /// with no network (`file://`) on the signed fixture of
+    /// tests/fixtures/release-sig (a test Fulcio and Rekor).
     #[cfg(unix)]
     #[test]
-    fn upgrade_installs_only_a_verified_archive() {
+    fn upgrade_installs_only_a_signed_and_verified_archive() {
         let base = std::env::temp_dir().join(format!(
             "sky-upgrade-test-{}-{}",
             (u64::from(std::process::id()) << 32) | {
@@ -21738,24 +21952,23 @@ mod tests {
                 .as_nanos()
         ));
         let rel = base.join("release");
-        let stage = base.join("stage");
         let bin_dir = base.join("bin");
-        for d in [&rel, &stage, &bin_dir] {
+        for d in [&rel, &bin_dir] {
             std::fs::create_dir_all(d).unwrap();
         }
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-sig/release/v9.9.9");
+        let reset = || {
+            for f in std::fs::read_dir(&fixture).unwrap() {
+                let f = f.unwrap();
+                std::fs::copy(f.path(), rel.join(f.file_name())).unwrap();
+            }
+        };
+        reset();
+        let trust = release_sig::tests::test_trust();
+        let verify = SignatureCheck::Verify(&trust);
         let artifact = "sky-test-arch";
-        std::fs::write(stage.join(artifact), "#!/bin/sh\necho new\n").unwrap();
-        let ok = std::process::Command::new("tar")
-            .arg("czf")
-            .arg(rel.join(format!("{artifact}.tar.gz")))
-            .arg("-C")
-            .arg(&stage)
-            .arg(artifact)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok, "tar");
-        let digest = db_provision::sha256_file(&rel.join(format!("{artifact}.tar.gz"))).unwrap();
+        let archive = rel.join(format!("{artifact}.tar.gz"));
         let dest = bin_dir.join("sky");
         let url = format!("file://{}", rel.display());
         let leftovers = |d: &Path| {
@@ -21765,46 +21978,105 @@ mod tests {
                 .filter(|e| e.file_name().to_string_lossy().starts_with(".sky-upgrade-"))
                 .count()
         };
-
-        // A digest that does not match: refused, the binary is untouched.
+        let untouched = || assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
         std::fs::write(dest.as_path(), "old").unwrap();
+
+        // THE CASE OF #408: a changed archive, and a checksums.txt changed to
+        // match it, so the checksum check alone would pass. The signature of
+        // the published checksums.txt does not cover the new one: refused.
+        let stage = base.join("stage");
+        std::fs::create_dir_all(&stage).unwrap();
+        std::fs::write(stage.join(artifact), "#!/bin/sh\necho evil\n").unwrap();
+        assert!(std::process::Command::new("tar")
+            .arg("czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&stage)
+            .arg(artifact)
+            .status()
+            .unwrap()
+            .success());
+        let evil = db_provision::sha256_file(&archive).unwrap();
         std::fs::write(
             rel.join("checksums.txt"),
-            format!("{}  {artifact}.tar.gz\n", "0".repeat(64)),
+            format!("{evil}  {artifact}.tar.gz\n"),
         )
         .unwrap();
-        let e = install_release_archive(&url, artifact, &dest).unwrap_err();
-        assert!(e.contains("does not match its published checksum"), "{e}");
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+        let e = install_release_archive(&url, "v9.9.9", artifact, &dest, &verify).unwrap_err();
+        assert!(
+            e.contains("signature of checksums.txt for v9.9.9 does not verify")
+                && e.contains("another file")
+                && e.contains("refusing to install"),
+            "{e}"
+        );
+        untouched();
         assert_eq!(leftovers(&bin_dir), 0, "the work dir is removed");
 
-        // An asset the manifest does not list: refused.
-        std::fs::write(
-            rel.join("checksums.txt"),
-            format!("{digest}  other.tar.gz\n"),
-        )
-        .unwrap();
-        let e = install_release_archive(&url, artifact, &dest).unwrap_err();
-        assert!(e.contains("does not list"), "{e}");
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+        // A changed archive under the signed checksums.txt: the signature
+        // passes, the digest does not.
+        std::fs::copy(fixture.join("checksums.txt"), rel.join("checksums.txt")).unwrap();
+        let e = install_release_archive(&url, "v9.9.9", artifact, &dest, &verify).unwrap_err();
+        assert!(e.contains("does not match its published checksum"), "{e}");
+        untouched();
+        reset();
 
-        // No manifest at all: refused before the archive is fetched.
+        // A genuine release installed under another tag (a replayed older
+        // release): the signer is the workflow at ANOTHER tag.
+        let e = install_release_archive(&url, "v9.9.8", artifact, &dest, &verify).unwrap_err();
+        assert!(e.contains("not from the expected signer"), "{e}");
+        untouched();
+
+        // No bundle (a release from before signing): refused, with the override named.
+        std::fs::remove_file(rel.join(RELEASE_CHECKSUMS_BUNDLE)).unwrap();
+        let e = install_release_archive(&url, "v9.9.9", artifact, &dest, &verify).unwrap_err();
+        assert!(
+            e.contains("has no checksums.txt.sigstore.json")
+                && e.contains("--insecure-skip-signature")
+                && e.contains("#upgrades-and-installs-check-the-signature"),
+            "{e}"
+        );
+        untouched();
+        // ... the explicit override installs it on its checksum, and says so.
+        let done =
+            install_release_and_report(&url, "v9.9.9", artifact, &dest, &SignatureCheck::Skip)
+                .unwrap();
+        assert!(done.contains("Signature NOT checked"), "{done}");
+        assert!(std::fs::read_to_string(&dest)
+            .unwrap()
+            .contains("fixture-sky"));
+        assert!(insecure_skip_warning("v9.9.9").contains("WARNING: --insecure-skip-signature"));
+        std::fs::write(dest.as_path(), "old").unwrap();
+        reset();
+
+        // An asset the manifest does not list: refused.
+        std::fs::write(rel.join("checksums.txt"), "0000  other.tar.gz\n").unwrap();
+        let e = install_release_archive(&url, "v9.9.9", artifact, &dest, &SignatureCheck::Skip)
+            .unwrap_err();
+        assert!(e.contains("does not list"), "{e}");
+        untouched();
+
+        // No manifest at all: refused before anything else is fetched.
         std::fs::remove_file(rel.join("checksums.txt")).unwrap();
-        let e = install_release_archive(&url, artifact, &dest).unwrap_err();
+        let e = install_release_archive(&url, "v9.9.9", artifact, &dest, &verify).unwrap_err();
         assert!(
             e.contains("checksum manifest is fetched first")
                 && e.contains("docs/migration/v0.27.md#upgrades-and-installs-verify-checksums"),
             "{e}"
         );
+        untouched();
+        reset();
 
-        // The published digest: installed.
-        std::fs::write(
-            rel.join("checksums.txt"),
-            format!("{digest}  {artifact}.tar.gz\n"),
-        )
-        .unwrap();
-        let done = install_release_and_report(&url, "v9.9.9", artifact, &dest).unwrap();
-        assert!(std::fs::read_to_string(&dest).unwrap().contains("echo new"));
+        // The published, signed release: installed.
+        let done = install_release_and_report(&url, "v9.9.9", artifact, &dest, &verify).unwrap();
+        assert!(std::fs::read_to_string(&dest)
+            .unwrap()
+            .contains("fixture-sky"));
+        assert!(
+            done.contains(
+                "Signature checked: https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/v9.9.9"
+            ),
+            "{done}"
+        );
         // What `sky upgrade` prints once installed links the migration guide.
         assert!(
             done.contains("Upgraded to v9.9.9")
@@ -21816,6 +22088,16 @@ mod tests {
         );
         assert_eq!(leftovers(&bin_dir), 0, "the work dir is removed");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `sky upgrade` refuses an argument it does not know, so a misspelt
+    /// override never changes what is checked.
+    #[test]
+    fn upgrade_refuses_an_unknown_flag() {
+        assert_eq!(
+            cmd_upgrade(&["--insecure-skip-signatures".to_string()]),
+            ExitCode::from(2)
+        );
     }
 
     #[test]
@@ -22511,8 +22793,10 @@ echo key > "$ks"
     fn doctor_reports_a_go_below_the_secure_floor() {
         for refused in [
             "go version go1.25.9 linux/amd64",
-            "go version go1.26.11 darwin/arm64",
+            "go version go1.26.10 darwin/arm64",
+            "go version go1.27.3 linux/arm64",
             "go version go1.27.4 linux/arm64",
+            "go version go1.26.11 linux/amd64",
         ] {
             let f = go_toolchain_findings(refused);
             assert_eq!(f.len(), 1, "{refused}");

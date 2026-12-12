@@ -53,6 +53,12 @@ default configuration of a web app is the safe one.
   `sky add`: it runs with the app's rights, and Sky reports its failures as an
   `Err` but cannot contain what it does.
 
+**Where well-typed code can still fail.** The
+[soundness statement](soundness.md) lists every place a well-typed Sky program
+can fail at run time (each panic class, Go FFI, wire decoding, rows and
+sessions written by an older version), how an app guards it, and the gate that
+covers it.
+
 **What Sky does not do for you.** Authorisation rules of your domain (who may
 read which record), validation of business input, and the safety of raw SQL
 text you build at run time (`sky check` warns about it). Every model field of
@@ -117,6 +123,8 @@ is ignored and logged).
 | `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
 | Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
 | Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `App.withPublicEgress` refuses them for the whole process (`Live.` / `Server.` too), `Http.publicOnly` for one request. `Http.allowPrivate` keeps them open for one request (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` (never turns off what the builder set) | allowed |
+| TLS to PostgreSQL (`Db.connect`, session store, `Std.Jobs`, analytics, telemetry) | none: the connection URL decides (`sslmode=`, `sslrootcert=`) | none | never refused. Production, a host that is not loopback: a URL with no `sslmode` whose connection is not verified TLS gives a WARN and a start-up warning. A declared weaker `sslmode` gives an INFO note |
+| TLS to Redis (session store, broker) | none: the URL decides (`rediss://`, `sslrootcert=`, `skip_verify=true`) | none | never refused. `rediss://` checks the certificate and the host name. Production, a host that is not loopback: `redis://` or `skip_verify=true` gives an INFO note |
 | Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 
 ### Request limits
@@ -153,7 +161,9 @@ is ignored and logged).
 | Duplicate session cookies (`sky_sid`, `sky_spa`) | none | none | over HTTPS the `__Host-` cookie decides. Over HTTP the first is used, logged once, and set again |
 | Cookie name and value (`Server.withCookie`, `addCookie`) | none | none | name an RFC 9110 token, value RFC 6265 cookie-octets, else a 500 logged as `http.invalid-cookie` |
 | Revocation read cache | none | lower-only: `SKY_LIVE_REVOCATION_CACHE_TTL` | 0 s: every check reads the shared store |
-| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH`, `SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says |
+| Console and `/_sky/metrics` | `App.withConsoleAuth`, `App.withConsoleOidc`, `App.withConsoleOperators`, `App.withConsoleEmbedOrigin` (code only) | `SKY_CONSOLE_AUTH` (`token`, `app`, `oidc`, `off`), `SKY_CONSOLE_TOKEN`, `SKY_CONSOLE_TOTP_SECRET`, `SKY_ADMIN_TOKEN` (`SKY_CONSOLE_EMBED_ORIGIN` ignored) | open only on a loopback bind outside production. Locked on a bind off loopback whatever `ENV` says. The token sign-in asks for a TOTP code when `SKY_CONSOLE_TOTP_SECRET` is set (optional; `sky audit --posture` recommends it or OIDC in production) |
+| Console roles and actions | `App.withConsoleOperators` (OIDC), `role = "operator"` in an `App.withConsoleAuth` identity | `SKY_CONSOLE_OPERATORS` (when the code names none) | read-only, except the token sign-in, the admin token and dev mode. Every operator action checks the role, and every console action writes a `Std.Audit` event |
+| Console idle timeout | none | lower-only: `SKY_CONSOLE_IDLE_TIMEOUT` (minutes) | 15 minutes with no page view, Msg or API read |
 | Shared secrets (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN` and aliases, `SKY_CONSOLE_HUB_TOKEN`, `SKY_INGEST_TOKEN`, `SKY_CONSOLE_INTERNAL_TOKEN`, `SKY_AI_SERVE_TOKEN`) | `Serve.withToken` (the GPU tier) | the variables themselves | 32 bytes or more in production, else the process (or the hub, or the tier) refuses to start, naming the variable. Short values work outside production |
 | Email provider endpoint overrides (`SKY_EMAIL_ENDPOINT_*`) | none | test only | a production process refuses to start with one set, and ignores them |
 | Desktop web inspector | none | `SKY_WEBVIEW_DEBUG=1` opens it, outside production only | off |
@@ -185,6 +195,20 @@ is ignored and logged).
 | RSA key minimum (`Jwt.rs256`, `Crypto.rsaSha256*`) | none | none | 2048 bits to sign and verify (new keys: 3072 or Ed25519; a signing key under 3072 bits logs a warning once), odd exponent of 3 or more |
 | `Jwt.decode` | `Jwt.decodeWith { requireExpiry, audience, issuer, leeway }` | none | header `alg` must match, integer `exp` required, no leeway (`decodeWith` allows 0 to 300 s) |
 | `Middleware.withBasicAuth` compare | none | none | constant time over SHA-256 digests |
+| TOTP (`Std.Auth.Totp`) | `Totp.totp db key issuer \|> Totp.withWindow n` | none | RFC 6238, HMAC-SHA-1, 6 digits, 30 s, window 1 step (0 to 3). A code works once. The secret is sealed with XChaCha20-Poly1305 under a key derived from `key` (32 bytes or more). Ten single-use recovery codes, stored as SHA-256 hashes |
+| Passkeys (`Std.Auth.Passkey`, experimental) | `Passkey.relyingParty id name origins` | none | go-webauthn. User verification required, resident key preferred, a ceremony works once and expires in 5 minutes, a sign count that goes back is refused |
+| Second-factor tries | none | none | 5 failures per user per 15 minutes across TOTP, recovery codes and passkeys, then `"auth"` / `"TooManyAttempts"` |
+
+### Audit trail
+
+| Setting | Builder | Env fallback | Default |
+|---|---|---|---|
+| Where audit events go | `Audit.config sink \|> Audit.withSink …`, then `Audit.install log` | `SKY_AUDIT_PATH` (the console's default file only) | Std.Auth: the table `sky_audit_events` in its own database. The Sky Console: `.sky/audit/audit.jsonl` |
+| Chain hash | `Audit.withKey secret` (32 bytes or more) | none | SHA-256 |
+| A full audit queue | `Audit.withPressure action (FailAfter ms \| Wait)`, `Audit.withDefaultPressure`, `Audit.withQueue n` | none | 1024 events. `FailAfter 2000`: the action fails with `"audit"` / `"Backpressure"`, the event is never dropped |
+| Sampling | none | none | never: every event is written, or the action gets an `Err` |
+
+See [audit-log.md](audit-log.md).
 
 ### Language and runtime
 
@@ -280,17 +304,130 @@ sky audit                 # build, then scan; exit 1 on a finding or when not ch
 sky verify                # fmt, check (with the build), stores, audit, tests
 ```
 
-**Verify a release archive.** Each archive has a build provenance attestation
-and two CycloneDX SBOM attestations (the compiler's Rust crates and the Go
-runtime). Both SBOMs are also release assets (`sbom-sky-compiler.cdx.json`,
-`sbom-sky-runtime.cdx.json`).
+**Every release asset is signed** (from the first release after v0.33.3). The release job signs each asset (the
+four archives, the SBOMs and `checksums.txt`) with Sigstore keyless signing
+(cosign 3.1.6, pinned by version and SHA-256 in `scripts/ci/supply-chain.sh`).
+The job's GitHub OIDC token gets a short-lived Fulcio certificate for the
+identity `https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/<tag>`,
+and the signature is recorded in the Rekor transparency log. No signing key is
+stored anywhere. Each asset has its Sigstore bundle next to it as a release
+asset, `<asset>.sigstore.json`. Before the release is published, the job
+checks every bundle with `cosign verify-blob` against that identity and the
+issuer `https://token.actions.githubusercontent.com`, checks `checksums.txt`
+with the checkers `sky upgrade` and `install.sh` use, and requires a tampered
+archive, a tampered `checksums.txt` and the identity of another tag to be
+refused (`scripts/ci/release-signatures.sh`). The SLSA build level this gives,
+with its evidence and its gaps, is in [`slsa.md`](slsa.md).
+
+**Verify a release archive.** Each archive has a Sigstore signature, a build
+provenance attestation and two CycloneDX SBOM attestations (the compiler's
+Rust crates and the Go runtime). Both SBOMs are also release assets
+(`sbom-sky-compiler.cdx.json`, `sbom-sky-runtime.cdx.json`).
 
 ```bash
+tag=vX.Y.Z   # the tag of the release you downloaded
+cosign verify-blob sky-linux-x64.tar.gz \
+  --bundle sky-linux-x64.tar.gz.sigstore.json \
+  --certificate-identity "https://github.com/anzellai/sky/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky
 gh attestation verify sky-linux-x64.tar.gz -R anzellai/sky \
   --predicate-type https://cyclonedx.org/bom
 sha256sum -c checksums.txt --ignore-missing
 ```
+
+### Upgrades and installs check the signature
+
+`sky upgrade`, `install.sh` and the Docker image's build install a release
+only when both checks pass:
+
+1. `checksums.txt` carries the release workflow's signature for the tag being
+   installed (its bundle `checksums.txt.sigstore.json`), and
+2. the archive's SHA-256 is the one `checksums.txt` lists.
+
+Before this, both checked step 2 only. `checksums.txt` comes from the same
+release as the archive, so whoever could change the archive could change
+`checksums.txt` to match it. Step 1 closes that: to sign a changed
+`checksums.txt`, they would need a Fulcio certificate for the release
+workflow's identity at that tag, and Fulcio issues one only for an OIDC token
+GitHub signs for a run of `release.yml` in `anzellai/sky` on that tag. A
+genuine signature of another tag is refused too, so an older release cannot be
+served as a newer one.
+
+**`sky upgrade` needs no extra tool.** It checks the bundle in the binary
+(`rust/crates/sky/src/release_sig.rs`), offline, against a Sigstore trust root
+pinned in the binary (the public-good Fulcio root and intermediate, and the
+Rekor log key, from `sigstore/root-signing`):
+
+- the certificate chains to the pinned Fulcio root, and was valid at the time
+  Rekor recorded the signature;
+- it is a code-signing certificate, not a CA;
+- its identity is exactly the release workflow at the tag, its OIDC issuer is
+  GitHub Actions, and its source repository and ref extensions name
+  `anzellai/sky` and the tag;
+- the signature is over the bytes of `checksums.txt`;
+- the Rekor entry records this file, this signature and this certificate, its
+  signed entry timestamp verifies with the pinned Rekor key, and its inclusion
+  proof leads to a checkpoint signed by that key.
+
+It does not check the certificate transparency SCT or the RFC 3161 timestamps
+(the Rekor time is the time it uses). The release job runs `cosign
+verify-blob`, which checks both, on every asset.
+
+Why not the `sigstore` crate: it brings an async HTTP client, a TLS stack and a
+TUF client into the compiler for one offline check of one file format. The
+check uses RustCrypto's `p256`, `p384`, `sha2` and `x509-cert` (Apache-2.0 OR
+MIT, no C code). Why not the GitHub attestations API: it is rate-limited
+without a token, and the bundle as a release asset needs no second service.
+
+**`install.sh` uses what the machine has.** The script cannot trust a `sky`
+binary it has just downloaded to check itself, so it checks `checksums.txt`
+before it reads it, with the first of:
+
+| Checker | How |
+|---|---|
+| `cosign` | `cosign verify-blob` on `checksums.txt.sigstore.json`, with the identity and issuer above |
+| `gh` (signed in) | `gh attestation verify checksums.txt --cert-identity <identity>` (the build provenance attestation) |
+| `openssl` | the same checks as `sky upgrade`, in the script, against the same pinned trust root (the PEM files in `rust/crates/sky/src/sigstore/` are the source, and `install_sh_pins_the_same_trust_root` keeps the script's copies equal): the Rekor entry is from the pinned log and its signed entry timestamp (SET) verifies with the pinned Rekor key, so the logged time is Rekor's and not the bundle's; the chain at that time (`openssl verify -attime -trusted`, so the system trust store is not used, and a certificate that had expired when the signature was logged is refused); the identity and issuer; the signature over the file; the Rekor entry records this file, signature and certificate. It does not check the inclusion proof. macOS (LibreSSL) and Linux (OpenSSL) ship `openssl`, so no extra tool is needed. A test runs the check with LibreSSL and with OpenSSL 3 on real public-good bundles and requires a changed SET, another entry's SET, a moved log time and an expired certificate to be refused (`rust/crates/sky/tests/install_script_flow.rs`) |
+
+`SKY_INSTALL_VERIFIER=cosign|gh|openssl` picks one. Every choice checks the
+signature. The trust argument of the `openssl` path: the script is fetched
+over TLS from the repository, the trust root is in its text, and the check
+uses only the host's `openssl`, so neither the release assets nor the
+downloaded binary take part in deciding whether they are genuine.
+
+**A refusal says why and stops.** Nothing is installed when the bundle is
+missing, the signature does not verify, the signer is not the release workflow
+at that tag, or the archive's checksum differs.
+
+**Releases from before signing.** A release published before this change has
+no bundle. `sky upgrade` and `install.sh` refuse it by default, with a message
+that names the override. `sky upgrade --insecure-skip-signature` and `install.sh
+--insecure-skip-signature` install it with the checksum check only, and print
+a warning every time. `install.sh` takes the override as a flag only: an
+environment variable cannot turn the check off. `gh attestation verify` can
+still check an older archive that carries a build provenance attestation.
+
+**When the trust root changes.** The pinned Fulcio root expires on 2031-10-05.
+A rotation of the Fulcio CA or the Rekor key needs a Sky release that carries
+the new key, published before the old one stops signing. The release job
+checks the bundle it has just made with the new `sky` binary, so a release that
+the published checkers would refuse is not published.
+
+**The Docker image checks the signature when it is built.** The
+`Dockerfile` downloads the release archive in a build stage, which also
+downloads cosign 3.1.6 and checks its SHA-256 (the pin of
+`scripts/ci/supply-chain.sh`, which a test keeps equal). cosign then checks
+`checksums.txt.sigstore.json` against the identity of the release workflow at
+the tag and the GitHub Actions issuer, and only then is the archive checked
+against `checksums.txt` and unpacked. A refusal fails the build. cosign stays in
+the build stage, so the image does not carry it. The release gate
+(`gate-image`) builds the image before the release job has signed the assets,
+so it passes `SKY_INSECURE_SKIP_SIGNATURE=1`. The `Dockerfile` accepts that
+only with a loopback `SKY_BASE_URL` (the gate's local server) and refuses it
+for any other build. The published image (the `docker` job, after the release)
+and `docker-publish.yml` check the signature. A version released before
+signing has no bundle and cannot be built from this `Dockerfile`.
 
 **Verify the Docker image.** The image `anzel/sky` has a provenance and a
 CycloneDX SBOM attestation for its pushed digest. Its base image is pinned by

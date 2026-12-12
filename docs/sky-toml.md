@@ -1216,6 +1216,28 @@ hub, the OTLP collector, a `Std.Ai.Store` endpoint, a serving engine) keep
 private addresses open, and the managed local AI engine client connects only to
 loopback.
 
+### TLS to PostgreSQL and Redis: the connection URL decides *(v0.34.0+)*
+
+There is no builder and no environment switch. The URL of each connection
+(`DATABASE_URL`, `<PREFIX>_DB_PATH`, `<PREFIX>_LIVE_STORE_PATH`,
+`SKY_LIVE_BROKER_URL`, `<PREFIX>_JOBS_STORE_PATH`) says what transport to use,
+as libpq does, and the runtime never refuses a connection because of TLS. In
+production, for a host that is not loopback, it reports a connection that is
+not verified TLS:
+
+| URL says | Report |
+|---|---|
+| PostgreSQL with no `sslmode` (libpq's `prefer`) | One WARN at start and a warning line in the start-up report, when the connection is plaintext or TLS with no certificate check |
+| `sslmode=disable`, `allow`, `prefer` or `require` | One INFO line and a note: "declared: sslmode=…" |
+| `sslmode=verify-ca` or `verify-full` | None. A failed check fails the connection and names the `sslrootcert=` fix |
+| Redis `rediss://` | None. The certificate and the host name are checked |
+| `rediss://…?skip_verify=true`, `redis://`, a bare `host:port` | One INFO line and a note: a declared choice |
+
+`sslrootcert=/path/to/ca.pem` in the URL names a private CA, for PostgreSQL
+and for Redis. Without it the system trust roots are used. A unix socket, a
+loopback host and every host outside production get no report. See
+[TLS to PostgreSQL](skydb/overview.md#tls-to-postgresql).
+
 ### Bundle precompression — `SKY_PRECOMPRESS`
 
 `sky build` of a client target (`web:app`, `--target web`) writes `.br` and
@@ -1376,6 +1398,12 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_LIVE_FRAME_ANCESTORS` | Ignored. Use `App.withFrameAncestors`. |
 | `<PREFIX>_LIVE_SESSION_TRANSPORT` | Ignored. Use `App.withSessionTransport`. |
 | `SKY_CONSOLE_EMBED_ORIGIN` | Not read. Use `App.withConsoleEmbedOrigin`. |
+| `SKY_CONSOLE_TOTP_SECRET` | The base32 TOTP secret of the console's token sign-in (v0.34.0). Optional: when set, the token sign-in asks for an authenticator code too. Without it the token alone signs in, and in production the startup report and `sky audit --posture` recommend it or `SKY_CONSOLE_AUTH=oidc`. |
+| `SKY_CONSOLE_OIDC_ISSUER`, `SKY_CONSOLE_OIDC_CLIENT_ID` | The console's OpenID Connect provider when the code has no `App.withConsoleOidc` (the hub). |
+| `SKY_CONSOLE_OIDC_CLIENT_SECRET` | The client secret of a confidential OIDC client. Optional. |
+| `SKY_CONSOLE_OPERATORS` | Comma list of OIDC subjects or emails with the operator role, when the code has no `App.withConsoleOperators`. |
+| `SKY_CONSOLE_IDLE_TIMEOUT` | May only shorten the console's 15-minute idle timeout (whole minutes). |
+| `SKY_AUDIT_PATH` | The JSON Lines file of the console's audit events when no `Audit.install` names a log (default `.sky/audit/audit.jsonl`). |
 | `SKY_CONSOLE_HUB_TLS_INSECURE` | Deleted. A set value is named in the start-up report. |
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |
 | `<PREFIX>_PUBLIC_URL` | One exact `https` origin. A list, `http://`, a path or a wildcard is refused. |

@@ -2922,11 +2922,20 @@ fn linux_release_binaries_link_against_the_glibc_floor_and_prove_it() {
     let compile = idx(
         &|s| {
             let r = run_of(s);
-            r.contains("cargo zigbuild")
-                && r.contains("--target \"$target\"")
+            r.contains("scripts/ci/build-release-sky.sh \"$target\"")
                 && r.contains("${{ matrix.rust-target }}.${SKY_GLIBC_FLOOR}")
         },
-        "`cargo zigbuild --target <rust-target>.$SKY_GLIBC_FLOOR`",
+        "`build-release-sky.sh <rust-target>.$SKY_GLIBC_FLOOR` (cargo zigbuild)",
+    );
+    // The script the build step runs links with zigbuild at that target.
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../scripts/ci/build-release-sky.sh"),
+    )
+    .expect("read scripts/ci/build-release-sky.sh");
+    assert!(
+        script.contains("cargo zigbuild --release --locked -p sky --target \"$target\""),
+        "build-release-sky.sh must build with `cargo zigbuild --target \"$target\"`"
     );
     let symbols = idx(
         &|s| {
@@ -3290,6 +3299,263 @@ fn the_tier_budget_lists_match_the_job_graph() {
     }
     assert_eq!(independent, want_independent, "SETUP_INDEPENDENT_JOBS");
     assert_eq!(macos, want_macos, "MACOS_JOBS");
+}
+
+/// The exact `go-cache` job output every Go-restoring Linux job in rust-ci.yml
+/// declares, which `ci-green` turns into COLD_JOBS.
+const GO_CACHE_OUTPUT: &str = "${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}";
+
+/// Every Linux job in rust-ci.yml that restores the `go-linux-` cache reports
+/// whether that restore was an exact key hit, and `ci-green` hands the cold
+/// ones to the tier budget with a pinned, measured cold ceiling.
+///
+/// # Why this exists
+///
+/// Only main saves a cache. A branch that bumped the Go toolchain (1.27.4 to
+/// 1.27.5) restored the old entry by prefix, recompiled every Go package, and
+/// `test-sky` took 1159 s against the 990 s warm ceiling (rust-ci run
+/// 48829974710). Main could not warm the new key, because a merge needs
+/// ci-green first, so every Go security bump deadlocked. A job missing from
+/// this wiring would be held to the warm ceiling on a cold run (the deadlock
+/// again); a job that claimed `cold` without a restore step would loosen a
+/// warm budget. Both values are pinned here so a change to either is a
+/// visible edit to this test, never silent drift.
+#[test]
+fn every_go_restoring_linux_job_reports_its_cache_state() {
+    let doc = read_workflow("rust-ci.yml");
+    assert_eq!(
+        doc["env"]["T1_CEILING_SECONDS"].as_str(),
+        Some("900"),
+        "the warm T1 ceiling moved; it is the budget this gate exists to hold"
+    );
+    assert_eq!(
+        doc["env"]["T1_COLD_CEILING_SECONDS"].as_str(),
+        Some("1200"),
+        "the cold ceiling moved; take it from a new measured cold run and cite its run id in rust-ci.yml"
+    );
+    let jobs = doc["jobs"].as_object().expect("jobs");
+    let mut problems = Vec::new();
+    let mut seen = 0;
+    for (name, job) in jobs {
+        let name = name.as_str();
+        let restores: Vec<&serde_json::Value> = job["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| {
+                s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with("actions/cache/restore@"))
+                    && s["with"]["key"]
+                        .as_str()
+                        .is_some_and(|k| k.starts_with("go-linux-"))
+            })
+            .collect();
+        let output = job["outputs"]["go-cache"].as_str();
+        if restores.is_empty() {
+            if output.is_some() {
+                problems.push(format!(
+                    "`{name}` reports `go-cache` but restores no go-linux cache"
+                ));
+            }
+            continue;
+        }
+        seen += 1;
+        if restores.len() != 1 || restores[0]["id"].as_str() != Some("go-cache") {
+            problems.push(format!(
+                "`{name}`: expected one go-linux restore step with `id: go-cache`"
+            ));
+        }
+        if output != Some(GO_CACHE_OUTPUT) {
+            problems.push(format!(
+                "`{name}`: `outputs.go-cache` must be `{GO_CACHE_OUTPUT}`, found {output:?}"
+            ));
+        }
+        let needs = doc["jobs"]["ci-green"]["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|n| n.as_str() == Some(name));
+        if !needs {
+            problems.push(format!(
+                "`{name}` is not in ci-green `needs`, so its output is unread"
+            ));
+        }
+    }
+    assert!(
+        seen >= 20,
+        "found {seen} go-linux restoring jobs; the parse is wrong"
+    );
+    let step = doc["jobs"]["ci-green"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["name"].as_str() == Some("Assert the T1 tier budget"))
+        .expect("ci-green has the T1 tier budget step");
+    let run = step["run"].as_str().unwrap_or("");
+    if step["env"]["NEEDS_JSON"].as_str() != Some("${{ toJSON(needs) }}") {
+        problems.push("the tier budget step does not read NEEDS_JSON from `needs`".into());
+    }
+    for want in [
+        "outputs[\"go-cache\"]",
+        "export COLD_JOBS",
+        "assert-tier-budget.sh",
+    ] {
+        if !run.contains(want) {
+            problems.push(format!("the tier budget step does not contain `{want}`"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// `scripts/ci/assert-tier-budget.sh` on synthetic payloads: a warm run over
+/// the warm ceiling is red, a cold run under the cold ceiling is green and
+/// says COLD, a cold run over the cold ceiling is red, a warm job is never
+/// covered by another job being cold, and COLD_JOBS with no cold ceiling is
+/// refused. The ceilings are read from rust-ci.yml, so this tests the numbers
+/// the workflow actually uses.
+#[test]
+fn the_tier_budget_script_holds_warm_jobs_to_the_warm_ceiling() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let script = root.join("scripts/ci/assert-tier-budget.sh");
+    let jq_ok = std::process::Command::new("jq")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(
+        jq_ok,
+        "jq is not installed; assert-tier-budget.sh needs it (install jq: `brew install jq` / `apt-get install jq`)"
+    );
+    let doc = read_workflow("rust-ci.yml");
+    let env = |k: &str| {
+        doc["env"][k]
+            .as_str()
+            .unwrap_or_else(|| panic!("rust-ci.yml env {k}"))
+            .to_string()
+    };
+    let (warm, grace, cold) = (
+        env("T1_CEILING_SECONDS"),
+        env("T1_GRACE_PERCENT"),
+        env("T1_COLD_CEILING_SECONDS"),
+    );
+    let warm_allowed: u64 =
+        warm.parse::<u64>().unwrap() * (100 + grace.parse::<u64>().unwrap()) / 100;
+    let cold_allowed: u64 =
+        cold.parse::<u64>().unwrap() * (100 + grace.parse::<u64>().unwrap()) / 100;
+    let dir = std::env::temp_dir().join(format!("sky-tier-budget-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let iso = |s: u64| {
+        format!(
+            "2026-01-01T{:02}:{:02}:{:02}Z",
+            s / 3600,
+            (s / 60) % 60,
+            s % 60
+        )
+    };
+    // (job, elapsed seconds); every job starts at 00:00:00.
+    let run = |label: &str, jobs: &[(&str, u64)], cold_jobs: &str, cold_ceiling: Option<&str>| {
+        let payload = serde_json::json!({
+            "jobs": jobs.iter().map(|(n, s)| serde_json::json!({
+                "name": n, "started_at": iso(0), "completed_at": iso(*s)
+            })).collect::<Vec<_>>()
+        });
+        let path = dir.join(format!("{label}.json"));
+        std::fs::write(&path, payload.to_string()).unwrap();
+        let mut cmd = std::process::Command::new("bash");
+        cmd.arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", &warm)
+            .env("T1_GRACE_PERCENT", &grace)
+            .env("SETUP_INDEPENDENT_JOBS", "test-sky test-rest")
+            .env("COLD_JOBS", cold_jobs)
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS");
+        if let Some(c) = cold_ceiling {
+            cmd.env("T1_COLD_CEILING_SECONDS", c);
+        }
+        let out = cmd.output().expect("run bash");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    };
+    let cold_key = "test-sky\tgo-linux-abc-1.27.5";
+
+    let (ok, text) = run(
+        "warm-under",
+        &[("setup", 20), ("test-sky", warm_allowed - 20)],
+        "",
+        Some(&cold),
+    );
+    assert!(ok, "warm run under the warm ceiling must pass:\n{text}");
+    assert!(
+        !text.contains("COLD"),
+        "a warm run must not report COLD:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "warm-over",
+        &[("setup", 20), ("test-sky", warm_allowed + 1)],
+        "",
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 TIER BUDGET EXCEEDED"),
+        "warm run over the warm ceiling must fail:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-under",
+        &[("setup", 20), ("test-sky", cold_allowed - 1)],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(ok, "cold run under the cold ceiling must pass:\n{text}");
+    assert!(
+        text.contains("COLD: Go cache key go-linux-abc-1.27.5 not on main"),
+        "a cold run must name its key:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-over",
+        &[("setup", 20), ("test-sky", cold_allowed + 1)],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 COLD TIER BUDGET EXCEEDED"),
+        "cold run over the cold ceiling must fail:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "warm-over-beside-cold",
+        &[
+            ("setup", 20),
+            ("test-sky", cold_allowed - 1),
+            ("test-rest", warm_allowed + 1),
+        ],
+        cold_key,
+        Some(&cold),
+    );
+    assert!(
+        !ok && text.contains("T1 TIER BUDGET EXCEEDED: "),
+        "a warm job over the warm ceiling must fail even when another job is cold:\n{text}"
+    );
+
+    let (ok, text) = run(
+        "cold-no-ceiling",
+        &[("setup", 20), ("test-sky", 100)],
+        cold_key,
+        None,
+    );
+    assert!(
+        !ok && text.contains("T1_COLD_CEILING_SECONDS is not set"),
+        "COLD_JOBS without a cold ceiling must be refused:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// What breaks the "pin every action to a commit" rule in one parsed file.
@@ -5316,7 +5582,7 @@ fn secure_go_floor() -> Vec<(u32, u32, u32)> {
 
 /// Every `actions/setup-go` step builds with exactly the Go that
 /// `runtime-go/go.mod` pins (`go-version-file`, which reads its `toolchain`
-/// line: the newest secure Go, GO-2026-6859). The one exception is
+/// line: the newest secure Go, GO-2026-7037). The one exception is
 /// release.yml `gate-stress`, which proves the older supported minor at its
 /// secure floor (the first `SECURE_FLOOR` entry) with `GOTOOLCHAIN: local`.
 /// A floating `go-version: '1.26'` let a runner's cached, vulnerable 1.26.x
@@ -5370,4 +5636,136 @@ fn setup_go_builds_with_the_pinned_secure_toolchain() {
         "release.yml gate-stress has one setup-go step"
     );
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// #418: a patch release carries no breaking change. `xtask patch-semver`
+/// refuses a patch whose CHANGELOG section has a Breaking heading (its unit
+/// tests are the falsifier). This keeps it wired: release.yml has a job that
+/// runs it on every run (no `if:`), and `build` needs that job, so a refused
+/// patch builds and publishes nothing.
+#[test]
+fn the_release_refuses_a_breaking_patch_before_any_build() {
+    let doc = read_workflow("release.yml");
+    let jobs = doc
+        .get("jobs")
+        .and_then(|j| j.as_object())
+        .expect("release.yml has jobs");
+    let checkers: Vec<&String> = jobs
+        .iter()
+        .filter(|(_, j)| job_runs(j).contains("xtask -- patch-semver"))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        checkers.len(),
+        1,
+        "release.yml must have one job that runs `xtask -- patch-semver`, found {checkers:?}"
+    );
+    let checker = checkers[0];
+    assert!(
+        jobs[checker.as_str()].get("if").is_none(),
+        "`{checker}` must run on every release run; an `if:` can skip it"
+    );
+    let needs: Vec<String> = match jobs["build"].get("needs") {
+        Some(serde_json::Value::String(s)) => vec![s.clone()],
+        Some(serde_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert!(
+        needs.iter().any(|n| n == checker),
+        "`build` must need `{checker}`, so a patch with a Breaking heading builds nothing"
+    );
+}
+
+/// gate-emit-diff measures every example, examples/11-fyne-stopwatch included,
+/// and that example builds Fyne with cgo against the Linux desktop headers
+/// (GLFW 3.4's X11 and Wayland back ends, OpenGL). Release run 48781804221
+/// failed the gate on `wayland-client-core.h: No such file or directory`
+/// because the job installed none of them. The job must run
+/// scripts/ci/install-desktop-build-deps.sh, and before the first step that
+/// runs `emit-diff` (its `--install` already inspects the Fyne packages).
+#[test]
+fn the_emit_diff_job_installs_the_desktop_headers_first() {
+    let path = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.github/workflows/release.yml"
+    ));
+    let text = std::fs::read_to_string(&path).expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let steps = doc
+        .pointer("/jobs/gate-emit-diff/steps")
+        .and_then(|s| s.as_array())
+        .expect("release.yml has a gate-emit-diff job with steps");
+    let runs: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("run").and_then(|r| r.as_str()))
+        .collect();
+    let install = runs
+        .iter()
+        .position(|r| r.contains("scripts/ci/install-desktop-build-deps.sh"))
+        .expect(
+            "gate-emit-diff does not run scripts/ci/install-desktop-build-deps.sh: \
+             examples/11-fyne-stopwatch cannot build on the runner without it",
+        );
+    let first_gate = runs
+        .iter()
+        .position(|r| r.contains("emit-diff"))
+        .expect("gate-emit-diff runs no `emit-diff` step");
+    assert!(
+        install < first_gate,
+        "gate-emit-diff installs the desktop headers after its first emit-diff step"
+    );
+    let script = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../scripts/ci/install-desktop-build-deps.sh"
+    ));
+    assert!(script.is_file(), "{} is missing", script.display());
+}
+
+/// gate-reproducible-build (#409) rebuilds sky-linux-x64 from another checkout
+/// path and requires the shipped bytes. Release run 48781804221 failed it: zig
+/// compiles the glibc start files and libunwind at link time with the
+/// linker's working directory as DW_AT_comp_dir, and rustc's
+/// `--remap-path-prefix` never reaches those C and assembly files, so the
+/// rebuilt binary carried `.../second-checkout/sky/rust` five times (80 bytes
+/// longer). build-release-sky.sh must map them through clang's
+/// CCC_OVERRIDE_OPTIONS (the one input every clang zig runs reads), fix the
+/// compilation directory, map the checkout, CARGO_HOME and zig's own lib
+/// directory, and start from an empty zig cache.
+#[test]
+fn the_release_build_maps_the_paths_zig_compiles_into_c_debug_info() {
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../scripts/ci/build-release-sky.sh"),
+    )
+    .expect("read scripts/ci/build-release-sky.sh");
+    let line = script
+        .lines()
+        .find(|l| l.starts_with("export CCC_OVERRIDE_OPTIONS="))
+        .expect("build-release-sky.sh exports CCC_OVERRIDE_OPTIONS");
+    for want in [
+        "\"# ",
+        "+-fdebug-compilation-dir=/build/sky/rust",
+        "+-ffile-prefix-map=$ROOT=/build/sky",
+        "+-ffile-prefix-map=$cargo_home=/build/cargo",
+        "+-ffile-prefix-map=$zig_dir=/build/zig",
+    ] {
+        assert!(
+            line.contains(want),
+            "CCC_OVERRIDE_OPTIONS in build-release-sky.sh lacks `{want}`: {line}"
+        );
+    }
+    assert!(
+        script.contains("--remap-path-prefix=$ROOT=/build/sky"),
+        "the rustc mapping and the C mapping must name the same /build/sky"
+    );
+    assert!(
+        script
+            .lines()
+            .any(|l| l.starts_with("ZIG_GLOBAL_CACHE_DIR=\"$(mktemp -d)\"")),
+        "build-release-sky.sh must give zig an empty cache, so a start file cached by an \
+         earlier build at another path cannot reach the binary"
+    );
 }

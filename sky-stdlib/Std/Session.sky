@@ -62,6 +62,7 @@
 -- session, and the same functions work.
 --
 -- The guide: docs/skyspa/session-state.md.
+-- @stability stable
 module Std.Session exposing (State, state, withMaxBytes, get, update)
 
 import Sky.Core.Prelude exposing (..)

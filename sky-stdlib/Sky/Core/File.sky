@@ -12,6 +12,7 @@
 -- follows links the same way. On Windows, links and junctions are reported
 -- as the operating system reports them (a junction is not a `Symlink`), and
 -- `mode` keeps only what Windows stores (a read-only file has no write bits).
+-- @stability stable
 module Sky.Core.File exposing
     ( readFile
     , readFileLimit

@@ -40,6 +40,7 @@
 --     wins.
 --   - Every value is HTML-escaped.
 --   - On Sky.Spa, a page whose list has no `lang` gets `lang="en"`, as before.
+-- @stability stable
 module Std.Html.Document exposing (Attribute, Direction(..), lang, dir, class, data, translate)
 
 import Sky.Core.Prelude exposing (..)

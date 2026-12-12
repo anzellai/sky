@@ -43,6 +43,7 @@
 --
 -- **Cost.** `parse` is O(n) time in the size of the input and O(nodes)
 -- memory. A `Node` is read only, so one parsed tree may be shared.
+-- @stability stable
 module Std.Xml exposing
     ( Node
     , Limits

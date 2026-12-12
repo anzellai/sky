@@ -22,6 +22,15 @@
 -- `setSlidingCookie`. Wrap the value where it enters the program, for
 -- example the field of a `Ui.form` submit record in the server arm:
 -- `Auth.login db form.email (Secret.fromString form.password)`.
+--
+-- Audit events (v0.34.0). Every sign-in (allowed or refused), `signOut`,
+-- `register`, `setRole`, `revokeUser`, `disableUser` and `enableUser` writes
+-- a `Std.Audit` event: to the log `Audit.install` names, else to the
+-- hash-chained table `sky_audit_events` in the same database. The queue place
+-- is taken before the action runs, so a full audit queue refuses the action
+-- (`"audit"` / `"Backpressure"`) instead of dropping its event. The second
+-- factors are in `Std.Auth.Totp` and `Std.Auth.Passkey`.
+-- @stability stable
 module Std.Auth exposing
     ( register
     , login
@@ -55,6 +64,7 @@ module Std.Auth exposing
     , isRevoked
     , isDisabled
     , userAccessState
+    , signOut
     )
 
 import Sky.Ffi as Ffi
@@ -156,6 +166,19 @@ loginWith options db email password =
 loginChecked : Db -> String -> Secret -> String -> Int -> Int -> Task Error Int
 loginChecked =
     Ffi.kernel "AuthK_loginWith"
+
+
+-- | `signOut db userId` — record the user's sign-out (the `auth.signOut`
+-- audit event). End the app's own session as well (clear the session field
+-- or cookie); to end every session of the user, use `revokeUser`.
+signOut : Db -> String -> Task Error ()
+signOut db userId =
+    signOutFrom db userId ""
+
+
+signOutFrom : Db -> String -> String -> Task Error ()
+signOutFrom =
+    Ffi.kernel "AuthK_signOut"
 
 
 -- | `setRole db userId role` — assign a role to the user.

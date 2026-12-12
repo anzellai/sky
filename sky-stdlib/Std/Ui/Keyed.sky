@@ -1,4 +1,5 @@
 -- | Std.Ui.Keyed — keyed children for stable diffing across reorders in `Std.Ui`.
+-- @stability stable
 module Std.Ui.Keyed exposing (el, row, column)
 
 -- Std.Ui.Keyed — keyed children for stable diffing across reorders.

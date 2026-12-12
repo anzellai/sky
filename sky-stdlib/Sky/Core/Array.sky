@@ -10,6 +10,7 @@
 -- `0 .. length - 1` give `Nothing` / the array unchanged, as in Elm.
 --
 -- Pure: runs on the client and on the server.
+-- @stability stable
 module Sky.Core.Array exposing
     ( Array
     , empty

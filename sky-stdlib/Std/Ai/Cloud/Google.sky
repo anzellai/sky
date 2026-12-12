@@ -39,6 +39,7 @@
 -- `/metadata`. Under `sky test`, `SKY_AI_GCP_ENDPOINT=http://sky-gcp.invalid`
 -- is answered by the runtime's built-in emulator, so a program's tests run a
 -- whole Vertex training run or a Cloud Run deployment offline.
+-- @stability stable
 module Std.Ai.Cloud.Google exposing
     ( cloudPlatform
     , storageReadWrite

@@ -54,26 +54,29 @@
   ],
   "pre_binary": {
     "bin": [
-      "rust/crates/project/src/build.rs:3354 (sky_toml_project_key)"
+      "rust/crates/project/src/build.rs:3398 (sky_toml_project_key)"
     ],
     "database.driver": [
       "structural: rust/crates/sky/src/main.rs fn db_driver_label — a THIRD hand-rolled scalar parser, whose doc comment claims to mirror `read_sky_toml_config` and does not (design §1.3: on `driver = \"postgres\"  # prod` it returns `postgres\"  # prod`). Read before the build, for the `sky db reset`/`drop` confirmation prompt."
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:18770 (sky_toml_flag)"
+      "rust/crates/sky/src/main.rs:18979 (sky_toml_flag)",
+      "rust/crates/sky/src/posture.rs:232 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
       "rust/crates/sky/src/db_pool_sizing.rs:151 (toml_value)"
     ],
     "database.path": [
-      "rust/crates/sky/src/db_cluster.rs:1807 (sky_toml_section_key)"
+      "rust/crates/sky/src/db_cluster.rs:1807 (sky_toml_section_key)",
+      "rust/crates/sky/src/posture.rs:234 (sky_toml_section_key)"
     ],
     "database.postgresVersion": [
       "rust/crates/sky/src/db_provision.rs:158 (sky_toml_section_key)"
     ],
     "database.url": [
-      "rust/crates/sky/src/db_cluster.rs:1811 (sky_toml_section_key)"
+      "rust/crates/sky/src/db_cluster.rs:1811 (sky_toml_section_key)",
+      "rust/crates/sky/src/posture.rs:233 (sky_toml_section_key)"
     ],
     "dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — reads the whole table. `sky add`/`remove`/`install`/`update` and the LSP's unfetched-dep hints all run with no binary in existence."
@@ -84,7 +87,8 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:18645 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:18854 (sky_toml_section_key)",
+      "rust/crates/sky/src/posture.rs:223 (sky_toml_section_key)"
     ],
     "go.dependencies": [
       "structural: rust/crates/project/src/ffi_ops.rs fn read_dependencies — same reader, same verbs; materialises the go.mod pins a build needs before it can start."
@@ -108,20 +112,27 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/main.rs:14644 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:14764 (sky_toml_project_key)"
+      "rust/crates/sky/src/audit.rs:1591 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14853 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14973 (sky_toml_project_key)",
+      "rust/crates/sky/src/posture.rs:1138 (sky_toml_project_key)",
+      "rust/crates/sky/src/sbom.rs:307 (sky_toml_project_key)",
+      "rust/crates/sky/src/sbom.rs:419 (sky_toml_project_key)"
     ],
     "root": [
-      "rust/crates/project/src/build.rs:3360 (sky_toml_project_key)"
+      "rust/crates/project/src/build.rs:3404 (sky_toml_project_key)"
     ],
     "spa.tagRoutes": [
-      "rust/crates/sky/src/main.rs:7011 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7187 (sky_toml_section_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:6996 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7172 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/main.rs:14651 (sky_toml_project_key)"
+      "rust/crates/sky/src/audit.rs:1592 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:14860 (sky_toml_project_key)",
+      "rust/crates/sky/src/sbom.rs:308 (sky_toml_project_key)",
+      "rust/crates/sky/src/sbom.rs:420 (sky_toml_project_key)"
     ]
   },
   "read_without_doc": [
@@ -151,6 +162,7 @@
   "runtime_read_literal_sky_names": [
     "SKY_ADMIN_TOKEN",
     "SKY_APP_URL",
+    "SKY_AUDIT_PATH",
     "SKY_CONSOLE_AUTH",
     "SKY_CONSOLE_DB_PATH",
     "SKY_CONSOLE_EMBED",
@@ -160,9 +172,15 @@
     "SKY_CONSOLE_HUB_QUIET",
     "SKY_CONSOLE_HUB_RETENTION_HOURS",
     "SKY_CONSOLE_HUB_TOKEN",
+    "SKY_CONSOLE_IDLE_TIMEOUT",
     "SKY_CONSOLE_INTERNAL_TOKEN",
+    "SKY_CONSOLE_OIDC_CLIENT_ID",
+    "SKY_CONSOLE_OIDC_CLIENT_SECRET",
+    "SKY_CONSOLE_OIDC_ISSUER",
+    "SKY_CONSOLE_OPERATORS",
     "SKY_CONSOLE_TOKEN",
     "SKY_CONSOLE_TOKEN_SECRET",
+    "SKY_CONSOLE_TOTP_SECRET",
     "SKY_CONSOLE_URL",
     "SKY_DATA_DIR",
     "SKY_DEV_BANNER",
@@ -309,11 +327,11 @@
   "seeded_without_reader": [],
   "summary": {
     "accepted_sky_toml_keys": 27,
-    "documented_names": 209,
+    "documented_names": 220,
     "documented_without_reader": 19,
     "pre_binary_surfaces": 21,
     "read_without_doc": 22,
-    "runtime_read_literal_sky_names": 49,
+    "runtime_read_literal_sky_names": 56,
     "runtime_read_suffixes": 84,
     "seeded_suffixes": 19,
     "seeded_without_reader": 0,

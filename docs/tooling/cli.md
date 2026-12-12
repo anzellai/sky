@@ -9,6 +9,44 @@
 
 Every `sky` subcommand. Run `sky --help` for the authoritative list.
 
+## How the commands are grouped
+
+The CLI has a small, fixed set of top-level commands. Each command owns one
+job. A new capability joins the command that owns its job. It does not get a
+new top-level command. These rules keep the CLI simple to learn, to script and
+to reason about.
+
+1. **One command per job.**
+   - `sky doc` makes files from the source and changes nothing: API docs,
+     diagrams, API specs and compliance evidence.
+   - `sky audit` is a gate. It checks the project and exits 1 on a finding.
+   - `sky db` works on a database. `sky ai` works on the AI lifecycle.
+2. **A flag names the family, its argument names the kind.** When a command
+   makes several kinds of one thing, the kind is the argument of a flag:
+   `sky doc --diagram journey`, `sky doc --api openapi`,
+   `sky build --target mobile:ios`. A new kind is a new argument value. It is
+   never a new flag and never a new command. The compliance evidence of #398
+   follows this rule: `sky doc --evidence sbom|posture|controls|timeline|pack`.
+3. **Actions on one resource are subcommands.** `sky db migrate`,
+   `sky db check` and `sky ai eval` do different things to one resource, so
+   they are subcommands of it. Rule 2 is for choosing a kind of output, rule 3
+   for choosing an action.
+4. **Make and gate stay apart.** A command that makes files exits 0 unless it
+   cannot make them. A command that judges exits 1 on a finding. One command
+   never does both, so a CI step shows its intent by the command it runs.
+5. **Shared flags mean the same thing everywhere.** `--format` picks the output
+   format, `--out` the output path, `--check` compares without writing and
+   exits 1 on a difference, `--offline` uses no network.
+6. **An unknown kind fails with the valid list.** The error names every valid
+   kind and suggests the closest one (`--target web:ios` suggests
+   `mobile:ios`).
+7. **A rename keeps the old spelling for one minor release.** The old form
+   still works, and it prints a warning that names the new form.
+
+Before you add or rename a command or a flag, check it against these rules. A
+proposal for a new top-level command states which existing command cannot own
+the job, and why.
+
 ## Build & run
 
 ### `sky init [name] [--production]`
@@ -313,6 +351,18 @@ sets `-p <n>` yourself (`auto` decides as above), and a `-p` already in
 `GOFLAGS` is kept. The decision is printed under the `--timings` table as
 `go build: -p …`.
 
+Go memory limit (v0.34.0). For a large app the Go compile of the generated
+`main` package is the largest process of the build. `sky build` estimates it
+from the size of `main.go` (about 500 bytes per byte for a wasm client, 300 for
+a native build, measured in `docs/perf/runs/build-memory-20261211`). When the
+available memory is known and holds less than that estimate plus the 1 GB
+reserve, the `go build` runs with `GOMEMLIMIT` set to the available memory less
+the reserve (at least 1000 MiB), and `sky` prints one line saying so. The
+compile then peaks about 30% lower and takes 1.2 to 1.8 times as long; the
+emitted code is the same. A machine with enough memory gets no limit and
+today's speed, and unknown memory sets none. A `GOMEMLIMIT` or `GOGC` you set
+yourself always wins: Sky then sets neither.
+
 Further build-speed changes were studied and not made in v0.27.9: one Go
 package per Sky module, a parallel front end with a cached stdlib world, a
 linear unifier, one front-end load on the `--target web:app` path, and `fast`
@@ -525,7 +575,10 @@ In the **compiler repo** (a dir with `examples/`), `sky verify` instead builds
 AND runs every example — the runtime smoke sweep. `sky verify --help` documents
 both modes.
 
-### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]...`
+### `sky audit [project] [--offline] [--no-build] [--ignore <ID>=<YYYY-MM-DD>:<reason>]... [--vex <file>]`
+
+Also `sky audit --licences [--policy <file>]` and `sky audit --posture [--env-file <file>] [--policy <file>]`, each a separate check.
+
 
 Builds the app, then checks each Go module the build generated (`sky-out/`,
 or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
@@ -546,6 +599,28 @@ into `~/.cache/sky/audit/`, verified against the release gate's pins. See
 ```sh
 sky install && sky audit     # an app with `sky add` modules
 ```
+
+`--vex <file>` also writes the findings as OpenVEX 0.2.0 statements
+(`--format cyclonedx` for CycloneDX 1.6 VEX): `affected` when the app calls
+the vulnerable code, `not_affected` when govulncheck finds no call path,
+`under_investigation` when only osv-scanner reports it, and `fixed` for an
+`--ignore` whose advisory no scanner reports any more.
+
+`sky audit --licences [--policy <file>]` is a separate check: the licence of
+every Go module the build links, against a policy (permissive licences and
+MPL-2.0 by default, no GPL family, and no module without a licence unless the
+policy allows it). It exits 1 on a refused module. See
+[`audit.md`](audit.md#licences-sky-audit---licences).
+
+`sky audit --posture [--env-file <file>] [--policy <file>] [--check]` is the
+production posture gate: it reads the security builders of the type-checked
+program (only the code `main` reaches) and,
+with `--env-file`, only the NAMES of a deploy environment file, and reports
+each control (CSP, cookies, CSRF, console auth, metrics token, admission and
+request limits, session store, TLS to PostgreSQL and Redis, outbound HTTP,
+telemetry redaction, health probes, `ENV`) with its state and source. It
+exits 1 on a finding. `sky doc --evidence posture` writes the same report.
+See [`audit.md`](audit.md#production-posture-sky-audit---posture).
 
 ### `sky check [path]`
 
@@ -679,6 +754,14 @@ sky doc --serve                  # HTTP doc server (auto-opens browser)
 sky doc --serve --port 8081      # custom port
 sky doc --tui                    # interactive terminal doc browser (Sky.Tui)
 ```
+
+A stdlib module's page prints its stability tier under its name: `stable`
+(the semver policy covers it) or `EXPERIMENTAL` (it can change in any release).
+`sky doc --list` lists the experimental modules in their own group, and a
+build of an app that imports an experimental module prints a one-line note at
+the import. The tier is
+the `-- @stability` line above the module's `module` header
+([`docs/policy/stability.md`](../policy/stability.md)).
 
 `--serve` and `--tui` are mutually exclusive — `--serve` runs the
 Sky.Http.Server bundle; `--tui` runs the Sky.Tui bundle. Both
@@ -832,6 +915,60 @@ writes.
 
 The remaining kind — `callpath` — is planned and exits non-zero with a
 "not yet implemented" note today.
+
+#### `sky doc --evidence <kind> [--format <f>] [--out <path>]`
+
+Writes a compliance evidence file about the project. It makes the file and
+exits 0, or exits 1 when it cannot make it. The gates that judge the same
+facts are in `sky audit` (rule 4 above). An unknown kind exits 2, lists the
+valid kinds and suggests the closest one. The kinds are `sbom` and
+`posture`. `controls`, `timeline` and `pack` are planned kinds.
+
+`sbom` (#399) writes a Software Bill of Materials of the app's last build:
+
+```bash
+sky build
+sky doc --evidence sbom --out app.cdx.json                 # CycloneDX 1.6 (default)
+sky doc --evidence sbom --format spdx --out app.spdx.json  # SPDX 2.3
+sky doc --evidence sbom --build                            # build first
+```
+
+- **Components.** The Sky toolchain (version, and the commit of a source
+  build) and the Sky runtime, every Go module the built binaries link, the Go
+  toolchain and its standard library, each file the build wrote (the binary,
+  and for a Sky.Spa app the backend, the wasm client and its JS and CSS), the
+  embedded PostgreSQL bundle with a link to its own SBOM when `sky build
+  --embed` staged one, and each `.skydeps` Sky package.
+- **Where the module list comes from.** Each Go binary carries the list of
+  modules its linker used. `sky` reads it from the binary, so the SBOM lists
+  what the app ships, not what `go.mod` might allow. Each Go module says
+  where it comes from: the Sky runtime, a `sky add` module, or a module
+  those bring in (`sky:origin`). Before it writes the file, `sky` compares
+  the SBOM with `go version -m` on each binary and refuses an SBOM that
+  misses a module.
+- **Hashes and licences.** Each file has its SHA-256. A Go module has the
+  SPDX licence id of the licence file at its root (read from the Go module
+  cache). A module with no licence file, or with a text `sky` does not know,
+  has none (`NOASSERTION` in SPDX).
+- **The same build gives the same bytes.** Components are sorted, and the
+  serial number and the SPDX namespace come from the content. No time is
+  written unless you pass `--timestamp`. SPDX 2.3 requires a creation time:
+  it is the modification time of the build's main binary.
+
+`posture` (#401) writes the app's production security posture, the same
+checks `sky audit --posture` gates on, as Markdown (default) or `--format
+json`. It takes `--env-file <file>` (names only, never values) and
+`--policy <file>`, and exits 0 whatever it finds:
+
+```bash
+sky doc --evidence posture --env-file deploy/prod.env --out posture.md
+```
+
+Each Sky release attaches the SBOM of `examples/01-hello-world` in both
+formats (`sbom-reference-app.cdx.json`, `sbom-reference-app.spdx.json`), made
+by the released `sky`. The SBOMs of the `sky` compiler and the Go runtime
+module are attached as `sbom-sky-compiler.cdx.json` and
+`sbom-sky-runtime.cdx.json`.
 
 ### `sky doctor [--fix] [--verbose]`
 
@@ -1830,7 +1967,27 @@ binary, flagging any release with breaking changes or a migration section.
 sky upgrade           # upgrade, then print the notes for each version jumped
 sky upgrade --notes   # preview the notes for (current, latest] WITHOUT upgrading
 sky upgrade --force    # install the latest release even from a dev build
+sky upgrade --insecure-skip-signature   # install without the signature check (warns)
 ```
+
+**The release is checked before it is installed.** `sky upgrade` downloads
+`checksums.txt` and its Sigstore bundle `checksums.txt.sigstore.json`, and
+checks, with no extra tool and no network beyond the download, that
+`checksums.txt` was signed by the release workflow of `anzellai/sky` for the
+tag it installs. Only then does it read the archive's SHA-256 from
+`checksums.txt` and compare it with the archive. A changed archive with a
+`checksums.txt` changed to match it is refused, and so is a genuine release of
+another tag. The trust root (Sigstore's Fulcio CA and Rekor key) is pinned in
+the binary. What is checked, and why, is in
+[`../security/README.md`](../security/README.md#upgrades-and-installs-check-the-signature).
+
+A refusal names the reason and changes nothing. A release published before
+releases were signed has no bundle and is refused. `--insecure-skip-signature`
+installs it with the checksum check only, and prints a warning each time it is
+used. It is a flag, not an environment variable, and an unknown argument
+(a misspelt flag) is refused, so the check is never skipped by accident.
+`install.sh` makes the same check (`install.sh --insecure-skip-signature` is its
+override).
 
 Notes come from the GitHub Release body (mirrored from
 [`CHANGELOG.md`](../../CHANGELOG.md)); the fetch is best-effort and never fails
@@ -1873,7 +2030,7 @@ Refreshed AGENTS.md (61204 → 67701 bytes)
   previous version saved as AGENTS.md.bak
 Refreshed CLAUDE.md (12918 → 13533 bytes)
   previous version saved as CLAUDE.md.bak
-(from sky v0.33.0 (70969ab3e))
+(from sky v0.34.0 (70969ab3e))
 ```
 
 ## Dev console

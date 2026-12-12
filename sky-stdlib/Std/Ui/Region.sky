@@ -1,4 +1,5 @@
 -- | Std.Ui.Region — semantic landmarks + accessibility helpers.
+-- @stability stable
 module Std.Ui.Region exposing
     ( mainContent
     , navigation

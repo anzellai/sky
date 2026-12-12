@@ -1,4 +1,5 @@
 -- | Std.Live.Head — typed `<head>` helpers for Sky.Live per-page injection (v0.15.58+).
+-- @stability stable
 module Std.Live.Head exposing (title, meta, metaProperty, link, canonical, jsonLd, themeColor, rss)
 
 -- | Std.Live.Head — typed helpers for emitting per-page <head>

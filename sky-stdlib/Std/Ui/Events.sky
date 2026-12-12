@@ -1,4 +1,5 @@
 -- | Std.Ui.Events — re-exports of event helpers (onClick / onSubmit / onInput) for `Std.Ui`.
+-- @stability stable
 module Std.Ui.Events exposing (onClick, onSubmit, onInput, onEnter)
 
 -- Std.Ui.Events — re-exports of the event helpers that live on

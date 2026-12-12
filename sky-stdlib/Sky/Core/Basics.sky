@@ -6,6 +6,7 @@
 -- primitives.  `toString` / `compare` stay kernel because they
 -- need polymorphic dispatch via reflect that's hard to express
 -- in Sky source without `Sky.Ffi.call`.
+-- @stability stable
 module Sky.Core.Basics exposing (identity, always, not, fst, snd, clamp, toFloat)
 
 import Sky.Ffi as Ffi

@@ -63,6 +63,7 @@
 -- The state values hold secret keys: they redact themselves in every print,
 -- log and JSON path and are never saved to a session store. Transport
 -- messages are at most 65535 bytes (payload + 16-byte tag).
+-- @stability stable
 module Std.Crypto.Noise exposing
     ( Handshake
     , Transport

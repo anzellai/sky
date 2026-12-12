@@ -16,6 +16,7 @@
 -- stays in that range too (`mul` of two very small values can leave it).
 -- Outside it the operation fails as the classified `NumericOverflow`; it
 -- used to cut `places` to 32 bits and answer a wrong value.
+-- @stability stable
 module Std.Decimal exposing
     ( Decimal
     , fromString

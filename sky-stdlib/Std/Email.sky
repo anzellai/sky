@@ -45,6 +45,7 @@
 -- Every credential is a `Secret` (v0.33.0): the API key of `Resend` and
 -- `SendGrid`, the SES secret key and the SMTP password. Read it with
 -- `Secret.fromEnv` where the program starts.
+-- @stability stable
 module Std.Email exposing
     ( EmailMessage
     , Attachment

@@ -56,6 +56,22 @@ pub struct SkyDatabase {
     /// after `sky add`, or switching project) invalidates exactly the queries
     /// that typed a Go-FFI reference, and nothing else.
     ffi: Option<FfiSurfaceInput>,
+    /// The module SET as a salsa input: a revision bumped each time a module
+    /// with a NEW name is registered. Every name lookup ([`SkyDb::module_by_name`],
+    /// [`SkyDb::classify_import`], [`SkyDb::module_ids`]) reads it, so a query
+    /// that found no module of a name (and classified the import as a Go
+    /// package) is invalidated when that module appears. Without it the LSP
+    /// kept an import of a module added mid-session (a new file in a library)
+    /// unresolved until a restart (#206). Created by the first
+    /// [`SkyDatabase::add_module`], before any query runs.
+    registry: Option<ModuleRegistryInput>,
+}
+
+/// See [`SkyDatabase`]'s `registry` field.
+#[salsa::input]
+pub struct ModuleRegistryInput {
+    #[returns(copy)]
+    pub revision: u64,
 }
 
 /// The Go-FFI surface as a salsa input (see [`SkyDatabase::set_ffi_surface`]).
@@ -174,11 +190,13 @@ pub fn module_exports(
 ///
 /// The registry reads the resolver also performs (`module_name`,
 /// `module_by_name`, `classify_import`, `kernel_pseudo`) hit [`SkyDatabase`]'s
-/// append-only, set-once-at-assembly fields — untracked by salsa, which is sound
-/// here because that registry never mutates across revisions (only `SourceFile`
-/// text inputs do). This is the sanctioned "untracked db field behind a
-/// `#[salsa::db]` trait" pattern (salsa's own `backdate_untracked_db_field`
-/// test), safe precisely because of the read-only-after-assembly invariant.
+/// append-only fields. The registry is append-only, not set once: a driver
+/// that lives across edits (the LSP) registers a module that appears
+/// mid-session. So every NAME lookup also reads the `ModuleRegistryInput`
+/// revision, which [`SkyDatabase::add_module`] bumps for a new name, and a query
+/// that looked a name up (and may have found nothing) is invalidated. A lookup by
+/// `ModuleId` (`module_name`, `kernel_pseudo`) needs no tracking: an existing id
+/// never changes its name.
 #[salsa::db]
 pub trait ResolveDb: salsa::Database {
     /// This database as the forbid-clean resolver interface.
@@ -862,6 +880,13 @@ impl SkyDatabase {
                     file,
                 });
                 self.by_name.insert(name.to_string(), id);
+                match self.registry {
+                    None => self.registry = Some(ModuleRegistryInput::new(self, 0)),
+                    Some(r) => {
+                        let next = r.revision(self) + 1;
+                        r.set_revision(self).to(next);
+                    }
+                }
                 id
             }
         };
@@ -886,6 +911,14 @@ impl SkyDatabase {
                     input.set_surface(self).to(surface);
                 }
             }
+        }
+    }
+
+    /// Record a dependency on the module set in the enclosing query (see the
+    /// `registry` field).
+    fn read_registry(&self) {
+        if let Some(r) = self.registry {
+            let _ = r.revision(self);
         }
     }
 
@@ -937,9 +970,11 @@ impl SkyDb for SkyDatabase {
         parse(self, self.modules[m.index() as usize].file)
     }
     fn module_by_name(&self, name: &str) -> Option<ModuleId> {
+        self.read_registry();
         self.by_name.get(name).copied()
     }
     fn classify_import(&self, path: &str) -> ImportSource {
+        self.read_registry();
         if let Some(id) = self.by_name.get(path) {
             return ImportSource::Dep(*id);
         }
@@ -962,6 +997,7 @@ impl SkyDb for SkyDatabase {
         resolve_query(self, m, self.modules[m.index() as usize].file).clone()
     }
     fn module_ids(&self) -> Vec<ModuleId> {
+        self.read_registry();
         (0..self.modules.len() as u32).map(ModuleId).collect()
     }
     fn intern_def(&self, module: ModuleId, name: &Name, kind: DefKind) -> DefId {

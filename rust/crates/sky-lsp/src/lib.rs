@@ -120,6 +120,38 @@ pub struct Analysis {
     /// (see `field_decl_index`). Valid until the next `set_document`.
     field_index: Mutex<HashMap<String, Vec<(ModuleId, FieldDecl)>>>,
     field_index_valid: std::sync::atomic::AtomicBool,
+    /// The disk state of every module read from a project or dependency file
+    /// (not the stdlib, which never changes in a session): document index →
+    /// (file, stamp at the last read). [`Analysis::refresh_from_disk`] compares
+    /// each stamp with the file now and re-reads a changed file, so a library
+    /// edited outside this editor reaches hover, completion and diagnostics
+    /// without a restart (#206). Only the file that WON its module name is
+    /// here (a project module overriding a same-named dependency module).
+    disk: HashMap<usize, (PathBuf, DiskStamp)>,
+    /// Every project or dependency file read so far, with the module name it
+    /// had. A file under a loaded root that is not here is new and is loaded
+    /// on the next refresh.
+    /// The value is (module name, whether the file is a dependency's).
+    seen_files: HashMap<PathBuf, (String, bool)>,
+    /// Documents the editor holds open. Their text comes from the editor
+    /// (`didOpen` / `didChange`), so a refresh never replaces it with disk text.
+    open: HashSet<usize>,
+}
+
+/// What a file looked like at its last read: a change in either field means the
+/// file must be read again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct DiskStamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+}
+
+fn disk_stamp(path: &Path) -> Option<DiskStamp> {
+    let md = std::fs::metadata(path).ok()?;
+    md.is_file().then(|| DiskStamp {
+        modified: md.modified().ok(),
+        len: md.len(),
+    })
 }
 
 impl Default for Analysis {
@@ -157,6 +189,9 @@ impl Analysis {
             project_scan: HashMap::new(),
             field_index: Mutex::new(HashMap::new()),
             field_index_valid: std::sync::atomic::AtomicBool::new(false),
+            disk: HashMap::new(),
+            seen_files: HashMap::new(),
+            open: HashSet::new(),
         }
     }
 
@@ -255,37 +290,178 @@ impl Analysis {
     /// loading the project's own `src/` module last lets it OVERRIDE a
     /// same-named dependency module — never the reverse.
     pub fn load_project(&mut self, root: &Path) {
-        self.load_skydeps(root);
-        for sub in ["src", "tests"] {
-            self.load_dir(&root.join(sub));
+        for (path, is_dep) in project_files(root) {
+            self.load_project_file(&path, is_dep);
         }
     }
 
-    /// Register every fetched external Sky module under `<root>/.skydeps/` into
-    /// the salsa db (via `set_document`, the sole correct registration path), so
-    /// cross-module refs into a dependency resolve as `ImportSource::Dep` — the
-    /// same classification the build path gives them. Reuses the build's
-    /// `enumerate_skydep_files` (no fork). A dependency ships its own demo
-    /// `module Main`; those are DROPPED here (build.rs parity) so they can never
-    /// shadow the consuming project's own entry point.
+    /// Read one project or dependency file and register it, recording its disk
+    /// stamp for [`Analysis::refresh_from_disk`]. A dependency's demo
+    /// `module Main` is dropped (build.rs parity). A module the editor holds
+    /// open keeps the editor's text. Returns whether a module's text changed.
+    fn load_project_file(&mut self, path: &Path, is_dep: bool) -> bool {
+        let Some(stamp) = disk_stamp(path) else {
+            return false;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return false;
+        };
+        let Ok(url) = Url::from_file_path(path) else {
+            return false;
+        };
+        let parse = syntax::parse(&text, FileId(0));
+        let name = module_name(&parse, path.to_str());
+        self.seen_files
+            .insert(path.to_path_buf(), (name.clone(), is_dep));
+        if is_dep && (name == "Main" || name == "main") {
+            return false;
+        }
+        if let Some(&i) = self.by_name.get(&name) {
+            if self.open.contains(&i) {
+                return false;
+            }
+            // Another file used to hold this module: it no longer does.
+            self.disk.remove(&i);
+            self.disk.insert(i, (path.to_path_buf(), stamp));
+            if self.docs[i].text == text && self.docs[i].url == url {
+                return false;
+            }
+            self.set_document(url, text);
+            return true;
+        }
+        self.set_document(url, text);
+        if let Some(&i) = self.by_name.get(&name) {
+            self.disk.insert(i, (path.to_path_buf(), stamp));
+        }
+        true
+    }
+
+    /// Bring every module read from disk up to date with its file: re-read a
+    /// file whose stamp changed, empty the module of a deleted file, load a
+    /// new file under a loaded project or dependency root, and reload a
+    /// project's Go-FFI surface when its `sky-ffi/` changed. Open documents
+    /// keep the editor's text. Returns whether anything changed, so the server
+    /// knows to publish diagnostics again (#206).
     ///
-    /// The project's LOCAL Sky path dependencies (`sky add ./dir`) load here
-    /// too, from their source roots, through the same enumerator the build
-    /// uses (`project::enumerate_dependency_files`).
-    fn load_skydeps(&mut self, root: &Path) {
-        for path in project::enumerate_dependency_files(root) {
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let parse = syntax::parse(&text, FileId(0));
-            let name = module_name(&parse, path.to_str());
-            if name == "Main" || name == "main" {
+    /// The server calls this on a timer, on `didSave`, on `didClose` and on
+    /// `workspace/didChangeWatchedFiles`, so an edit to a library outside the
+    /// editor needs no restart.
+    pub fn refresh_from_disk(&mut self) -> bool {
+        let mut changed = false;
+        let mut tracked: Vec<(usize, PathBuf, DiskStamp)> = self
+            .disk
+            .iter()
+            .map(|(&i, (p, s))| (i, p.clone(), *s))
+            .collect();
+        tracked.sort_by_key(|t| t.0);
+        for (i, path, old) in tracked {
+            if self.open.contains(&i) {
                 continue;
             }
-            if let Ok(url) = Url::from_file_path(&path) {
-                self.set_document(url, text);
+            match disk_stamp(&path) {
+                Some(now) if now == old => {}
+                Some(_) => {
+                    let before = self.docs[i].text.clone();
+                    let name_before = self.seen_files.get(&path).cloned();
+                    let is_dep = name_before.as_ref().is_some_and(|n| n.1);
+                    self.load_project_file(&path, is_dep);
+                    let name_after = self.seen_files.get(&path).cloned();
+                    if name_before != name_after {
+                        // The module was renamed in its header: the old name
+                        // no longer has a file.
+                        self.disk.remove(&i);
+                        self.set_text_at(i, String::new());
+                        changed = true;
+                    } else if self.docs[i].text != before {
+                        changed = true;
+                    }
+                }
+                None => {
+                    // Deleted: the module no longer exists on disk. Its index
+                    // stays (spans carry it), with no declarations.
+                    self.disk.remove(&i);
+                    let name = self.seen_files.remove(&path);
+                    if !self.docs[i].text.is_empty() {
+                        self.set_text_at(i, String::new());
+                        changed = true;
+                    }
+                    // A file this one overrode (a dependency module of the same
+                    // name) holds the module again: forget it so the scan below
+                    // loads it.
+                    if let Some((name, _)) = name {
+                        self.seen_files.retain(|_, n| n.0 != name);
+                    }
+                }
             }
         }
+        let mut projects: Vec<PathBuf> = self.loaded_projects.iter().cloned().collect();
+        projects.sort();
+        for proj in projects {
+            for (path, is_dep) in project_files(&proj) {
+                if !self.seen_files.contains_key(&path) && self.load_project_file(&path, is_dep) {
+                    changed = true;
+                }
+            }
+            if self.dep_trees_advanced(&proj) {
+                self.load_ffi_for(&proj);
+                self.project_scan
+                    .insert(proj.clone(), newest_dep_mtime(&proj));
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Replace module `i`'s text in place (keeping its url and index).
+    fn set_text_at(&mut self, i: usize, text: String) {
+        *self.field_index_valid.get_mut() = false;
+        self.db.set_source_text(self.files[i], text.clone());
+        self.docs[i].parse = syntax::parse(&text, FileId(0));
+        self.docs[i].text = text;
+    }
+
+    /// The editor opened `url` with `text`: the editor's text is the truth for
+    /// it until [`Analysis::close_document`].
+    pub fn open_document(&mut self, url: Url, text: String) {
+        self.set_document(url.clone(), text);
+        if let Some(i) = self.index_of(&url) {
+            self.open.insert(i);
+        }
+    }
+
+    /// The editor closed `url`. The buffer may have held unsaved text, so the
+    /// module reads its file again. Returns whether its text changed.
+    pub fn close_document(&mut self, url: &Url) -> bool {
+        let Some(i) = self.index_of(url) else {
+            return false;
+        };
+        self.open.remove(&i);
+        let Ok(url_path) = url.to_file_path() else {
+            return false;
+        };
+        let same = |p: &Path| {
+            p == url_path || std::fs::canonicalize(p).ok() == std::fs::canonicalize(&url_path).ok()
+        };
+        let Some((path, is_dep)) = self
+            .seen_files
+            .iter()
+            .find(|(p, _)| same(p))
+            .map(|(p, n)| (p.clone(), n.1))
+        else {
+            // Not a project or dependency file (a scratch buffer, a stdlib
+            // file): nothing on disk to return to.
+            return false;
+        };
+        let before = self.docs[i].text.clone();
+        self.load_project_file(&path, is_dep);
+        self.docs[i].text != before
+    }
+
+    /// The urls of the documents the editor holds open.
+    pub fn open_urls(&self) -> Vec<Url> {
+        let mut idx: Vec<usize> = self.open.iter().copied().collect();
+        idx.sort();
+        idx.into_iter().map(|i| self.docs[i].url.clone()).collect()
     }
 
     /// Ensure the stdlib and the project owning `file` are loaded, resolved from
@@ -464,6 +640,16 @@ impl Analysis {
         let module = ModuleId(idx as u32);
         let resolved = db.resolve(module);
         let typer = Typer::new(db);
+        // The module name of an import: its stability tier (#292).
+        if let Some(md) = import_tier_markdown(db, &self.docs[idx].parse, off) {
+            return Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: md,
+                }),
+                range: None,
+            });
+        }
         let md = if let Some(b) = bind_at(&resolved, off) {
             self.hover_bind(&typer, db, module, b)
         } else {
@@ -3200,6 +3386,26 @@ fn module_name(parse: &syntax::Parse, path: Option<&str>) -> String {
         .to_string()
 }
 
+/// Every Sky file a project contributes to the LSP, in load order, each with
+/// whether it is a dependency's: the fetched `.skydeps/` packages and the local
+/// path dependencies first (through the build's own enumerator), then the
+/// project's `src/` and `tests/`.
+///
+/// **Order is load-bearing.** A project module loaded after a same-named
+/// dependency module overrides it, never the reverse.
+fn project_files(root: &Path) -> Vec<(PathBuf, bool)> {
+    let mut out: Vec<(PathBuf, bool)> = project::enumerate_dependency_files(root)
+        .into_iter()
+        .map(|p| (p, true))
+        .collect();
+    for sub in ["src", "tests"] {
+        let mut files = Vec::new();
+        collect_sky(&root.join(sub), &mut files);
+        out.extend(files.into_iter().map(|p| (p, false)));
+    }
+    out
+}
+
 fn collect_sky(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -3365,6 +3571,30 @@ fn stdlib_dir(root: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The bind line whose `<-` is at `off` (docs/design/let-bind-lines.md §7).
+/// Hover text for the module name of an `import` at `off`: the module and its
+/// stability tier (`docs/policy/stability.md`, #292). `None` off an import
+/// name, and for a module that states no tier (a project module).
+fn import_tier_markdown(db: &dyn SkyDb, parse: &syntax::Parse, off: u32) -> Option<String> {
+    for imp in parse.tree().imports() {
+        let Some(n) = imp.name() else {
+            continue;
+        };
+        let r = n.syntax().text_range();
+        if off < u32::from(r.start()) || off > u32::from(r.end()) {
+            continue;
+        }
+        let name = n.text();
+        let id = db.module_by_name(&name)?;
+        let src = db.module_parse(id).syntax().to_string();
+        let tier = project::module_tier(&src)?;
+        return Some(format!(
+            "```sky\nmodule {name}\n```\n\n{}",
+            project::tier_note(tier)
+        ));
+    }
+    None
+}
+
 fn bind_at(resolved: &ResolveResult, off: u32) -> Option<&hir::BindOcc> {
     resolved.bind_occs.iter().find(|b| contains(b.span, off))
 }

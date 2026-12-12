@@ -4,6 +4,7 @@
 -- alias whose Go-side counterpart (`rt.HttpResponse`) matches the
 -- declared Sky shape — apps may annotate `resp : HttpResponse`
 -- and read `.status` / `.body` / `.headers` directly.
+-- @stability stable
 module Sky.Core.Http exposing
     ( get
     , post

@@ -30,6 +30,7 @@ package rt
 // expired", "signature is invalid") tells an attacker which check they hit.
 
 import (
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -86,4 +87,59 @@ func logTokenRefused(site string, err error) {
 		reason = err.Error()
 	}
 	logStructured("warn", "auth.token-refused", "site", site, "reason", reason)
+}
+
+// oidcStrictLeeway is the clock-skew allowance on an OpenID Connect ID
+// token's exp / nbf / iat (the console's OIDC sign-in, #412).
+const oidcStrictLeeway = 60 * time.Second
+
+// oidcStrictChecks names the checks on an OpenID Connect ID token. Every
+// field is required: an empty issuer, audience or algorithm list refuses.
+type oidcStrictChecks struct {
+	issuer   string
+	audience string
+	algs     []string
+}
+
+// parseOIDCStrict verifies an asymmetric ID token (console_oidc.go) and
+// returns its claims. The header `alg` must be one of checks.algs, and an
+// HMAC or `none` is refused even when listed, so a public JWKS key can never
+// be used as an HMAC secret. iss, aud and exp are required.
+func parseOIDCStrict(tok string, checks oidcStrictChecks, keyFor func(kid string) (any, error)) (jwt.MapClaims, error) {
+	StackGuard()
+	var algs []string
+	for _, a := range checks.algs {
+		if a == "" || a == "none" || strings.HasPrefix(a, "HS") {
+			continue
+		}
+		algs = append(algs, a)
+	}
+	if len(algs) == 0 || checks.issuer == "" || checks.audience == "" {
+		return nil, jwt.ErrTokenUnverifiable
+	}
+	claims := jwt.MapClaims{}
+	parsed, err := jwt.NewParser(
+		jwt.WithValidMethods(algs),
+		jwt.WithIssuer(checks.issuer),
+		jwt.WithAudience(checks.audience),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
+		jwt.WithLeeway(oidcStrictLeeway),
+	).ParseWithClaims(tok, claims, func(t *jwt.Token) (any, error) {
+		StackGuard()
+
+		// The second lock: never hand a key to a symmetric verifier.
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); ok {
+			return nil, jwt.ErrTokenSignatureInvalid
+		}
+		kid, _ := t.Header["kid"].(string)
+		return keyFor(kid)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !parsed.Valid {
+		return nil, jwt.ErrTokenSignatureInvalid
+	}
+	return claims, nil
 }

@@ -1,26 +1,37 @@
-# Autonomous goal: Sky v0.32.6 security release (set 2026-12-02; the verbatim request is in the private companion)
+# Autonomous goal: stable line, steps 1 and 2 (verbatim, set 2026-12-10)
 
-Branch `fix/v0326-security`, cut from main 8533b8fe0 (v0.32.5).
+Branch `feat/stable-line-1-2`, from `docs/cli-command-grouping` (b2d3e9be6, on `main` at 9d6f3036a).
 
-Goal: plan and run v0.32.6. Fix every recommended security finding and whatever else the audit found, and build the CI with all the suggested security tools in the Sky repo.
+> make those changes then implement e2e for 1+2
 
-Added 2026-12-03, after news of AI-found weaknesses in encryption:
+"Those changes": the CLI grouping rules (docs/tooling/cli.md, AGENTS.md) and the
+renamed evidence commands in #398 to #405. Done in b2d3e9be6 and the issue edits.
 
-> i think we need to reassess the algo or encryption what we use today, and minimise vulns as much as possible, like using crypto lib + highly/complex/harder to crack algo
+"1+2" are steps 1 and 2 of the path to a stable line for global production apps:
 
-Configuration rule (user, binding):
+Step 1, stop regressions:
+- #418 release gate: no breaking change in a patch
+- #422 panic class list generated from code, docs checked against it
+- #373 build memory: the Go leg of the generated main package
+- #206 LSP picks up library export changes without a restart
+- #284 stability and semver policy
+- #292 stability tiers: stable and experimental modules
 
-> remember we use withX pattern by default with fallback + env var at last or not at all. so code discovery is explicit rather than implicit
+Step 2, soundness and supply chain:
+- #229 typed instantiation of polymorphic defs (doc 14 R12)
+- #230 typed kernel entry points for kernel returns (doc 14 R5)
+- #419 soundness statement, checked against coerce_floor.golden
+- #399 `sky doc --evidence sbom`
+- #400 `sky audit --vex` and `--licences`
+- #401 `sky audit --posture` and `sky doc --evidence posture`
+- #408 `sky upgrade` and install.sh verify the provenance attestation
+- #409 signing, notarisation, SLSA statement
+- #415 TLS to PostgreSQL and Redis
+- #410 `Std.Audit`
+- #411 `Std.Auth` TOTP and WebAuthn
+- #412 Sky Console MFA, OIDC, roles, audit per action
+- #421 a second maintainer or external reviewer
 
-Private context for this goal is in the gitignored companion `.claude/AUTONOMOUS_GOAL.private.md`.
-
-## The agreed scope
-
-1. Fix every confirmed finding of the security audit (compiler, runtime, Sky.Spa trust, HTTP edge, DoS, HTML sinks, outbound HTTP, XML, supply chain), each with a red-green test.
-2. User decisions: strict record narrowing at the floor (authorised); Sky.Spa `Error` text redacted in production; checked Int overflow with explicit wrap functions; SSRF guard (metadata and link-local always refused, private ranges refused with `Http.publicOnly`).
-3. Security tooling in the Sky repo CI: govulncheck, cargo-audit, cargo-deny, CodeQL, secret scanning, Dependabot for Go modules and Cargo, fuzzing, a route attack matrix, a Sky.Spa forged-RPC fuzz, a production-defaults boot test, nested exhaustiveness.
-4. Crypto reassessment: keep hybrid post-quantum TLS, an opt-in hybrid X25519 + ML-KEM-768 for `Kx` / `Noise`, Argon2id for new password hashes, weak hashes marked legacy, EdDSA tokens, minimum key sizes.
-5. Every Dependabot alert closed; minimum Go 1.26.
-6. One tag, v0.32.6. A bug found during the work ships in it.
-
-Done is decided only by an independent Judge against the words above.
+Each item is done when its issue's "Done when" holds, with a regression test or
+gate and the docs, README, AGENTS.md and templates updated. No tag without the
+user's OK.

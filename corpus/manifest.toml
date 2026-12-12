@@ -17,14 +17,14 @@
 #            (lower/src/lower.rs:246-266).
 
 [corpus]
-n_min = 1050
+n_min = 1059
 n_iso = 61
 n_iso_ceiling = 62
 n_iso_static = 218
 n_iso_static_ceiling = 300
-class_v = 1049
+class_v = 1058
 class_d = 1
-family_S = 224
+family_S = 233
 family_L = 609
 family_E = 10
 family_R = 207
@@ -5242,6 +5242,123 @@ axes       = { edge = "failure", surface = "i18n" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
 stdout     = "i18n/InvalidLocale|i18n/LocaleNotCompiled|i18n/InvalidMessage|⟦no.such.key⟧"
+
+[[case]]
+id         = "stdlib_edge/nominal-audit"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "audit" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "ada;invoice.void;invoice:42;203.0.113.9;r1;|reason=dup,reason=late"
+
+[[case]]
+id         = "stdlib_edge/empty-audit"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "empty", surface = "audit" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = ";;;0"
+
+[[case]]
+id         = "stdlib_edge/failure-audit"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "failure", surface = "audit" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "T|F|F"
+
+[[case]]
+id         = "stdlib_edge/nominal-totp"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "totp" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "07081804|91819424|38618901"
+
+[[case]]
+id         = "stdlib_edge/empty-totp"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "empty", surface = "totp" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "E"
+
+[[case]]
+id         = "stdlib_edge/boundary-totp"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "boundary", surface = "totp" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "755224|94287082"
+
+[[case]]
+id         = "stdlib_edge/failure-totp"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "failure", surface = "totp" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "E|E"
+
+[[case]]
+id         = "stdlib_edge/nominal-passkey"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "passkey" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "app.example.com;Acme;https://app.example.com|/_sky/passkey.js sky-passkey|c1,r,"
+
+[[case]]
+id         = "stdlib_edge/failure-passkey"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "failure", surface = "passkey" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "E"
 
 [[case]]
 id         = "stdlib_import/plain-none"

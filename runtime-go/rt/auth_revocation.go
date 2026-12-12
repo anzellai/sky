@@ -339,6 +339,14 @@ func isMissingTableErr(err error) bool {
 func Auth_revokeUser(db any, userId any) any {
 	capDb, capUid := db, userId
 	return func() any {
+		StackGuard()
+
+		return authAudited(capDb, "auth.revoke", func() any { return authRevokeUserBody(capDb, capUid) }, authAccountChange(capUid, nil))
+	}
+}
+
+func authRevokeUserBody(capDb, capUid any) any {
+	{
 		return WithAuthSpan("revokeUser", func() any {
 			d, ok := capDb.(*SkyDb)
 			if !ok {
@@ -373,6 +381,14 @@ func Auth_revokeUser(db any, userId any) any {
 func Auth_disableUser(db any, userId any) any {
 	capDb, capUid := db, userId
 	return func() any {
+		StackGuard()
+
+		return authAudited(capDb, "auth.disable", func() any { return authDisableUserBody(capDb, capUid) }, authAccountChange(capUid, nil))
+	}
+}
+
+func authDisableUserBody(capDb, capUid any) any {
+	{
 		return WithAuthSpan("disableUser", func() any {
 			d, ok := capDb.(*SkyDb)
 			if !ok {
@@ -406,6 +422,14 @@ func Auth_disableUser(db any, userId any) any {
 func Auth_enableUser(db any, userId any) any {
 	capDb, capUid := db, userId
 	return func() any {
+		StackGuard()
+
+		return authAudited(capDb, "auth.enable", func() any { return authEnableUserBody(capDb, capUid) }, authAccountChange(capUid, nil))
+	}
+}
+
+func authEnableUserBody(capDb, capUid any) any {
+	{
 		return WithAuthSpan("enableUser", func() any {
 			d, ok := capDb.(*SkyDb)
 			if !ok {

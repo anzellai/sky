@@ -149,6 +149,17 @@ const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ("SKY_ADMIN_TOKEN", NO, "operator-set bearer for /_sky/metrics; set by the deploy, not the app"),
     ("SKY_METRICS_TOKEN", NO, "back-compat alias for SKY_ADMIN_TOKEN"),
     ("SKY_CONSOLE_AUTH", NO, "console gate mode; set by the deploy"),
+    // v0.34.0 (#412): the console's OIDC provider, operators, second factor
+    // and idle timeout. The console has the same names in every app and in
+    // the hub (which has no prefix), as SKY_CONSOLE_TOKEN does.
+    ("SKY_CONSOLE_OIDC_ISSUER", NO, "console OIDC provider; set by the deploy, the hub has no code"),
+    ("SKY_CONSOLE_OIDC_CLIENT_ID", NO, "console OIDC client id; set by the deploy"),
+    ("SKY_CONSOLE_OIDC_CLIENT_SECRET", NO, "a secret the deploy supplies"),
+    ("SKY_CONSOLE_OPERATORS", NO, "used only when the code names no operators; set by the deploy"),
+    ("SKY_CONSOLE_TOTP_SECRET", NO, "a secret the deploy supplies; turns a second factor on"),
+    ("SKY_CONSOLE_IDLE_TIMEOUT", NO, "may only shorten the idle timeout (consoleIdleTimeout)"),
+    // v0.34.0 (#410): the console's default audit file.
+    ("SKY_AUDIT_PATH", NO, "a file path; the audit sink of the console when no log is installed"),
     ("SKY_CONSOLE_DB_PATH", NO, "console store location; set by the host"),
     ("SKY_CONSOLE_EMBED", NO, "console embed toggle; set by the deploy"),
     ("SKY_CONSOLE_HUB_DB", NO, "hub daemon setting; the hub is not a Sky app"),

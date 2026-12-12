@@ -1,3 +1,4 @@
+-- @stability stable
 module Std.Ai.Local exposing
     ( ModelRef
     , huggingFace

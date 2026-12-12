@@ -1,0 +1,231 @@
+-- | Std.Auth.Passkey — WebAuthn passkeys (a phishing-resistant factor, or
+-- a sign-in with no password).
+--
+-- The server half (this module) makes the options for the browser, keeps
+-- each ceremony for 5 minutes and checks the answer with go-webauthn: the
+-- challenge, the origin, the relying party, user verification, the
+-- signature and the sign count. The browser half is the script the runtime
+-- serves at `Passkey.scriptUrl` (`/_sky/passkey.js`), a widget island named
+-- `Passkey.islandName`. Both work on Sky.Live and Sky.Spa under the strict
+-- Content-Security-Policy.
+--
+--     rp : RelyingParty
+--     rp =
+--         Passkey.relyingParty "app.example.com" "Acme" [ "https://app.example.com" ]
+--
+--     -- The view: the island, and the script in the head.
+--     Ui.island { name = Passkey.islandName, id = "passkey", props = Encode.null }
+--         [ Ui.onIslandEvent "passkey" Passkey.answerDecoder GotPasskey ]
+--
+--     -- Register: begin on the server, ask the browser, finish.
+--     Passkey.beginRegistration db rp userId user.email   -- Task Error Challenge
+--     Passkey.create "passkey" challenge                  -- Cmd msg
+--     Passkey.finishRegistration db rp answer.challenge "Laptop" answer.response
+--
+--     -- Sign in: the same with beginSignIn, Passkey.get and finishSignIn,
+--     -- which returns the user id.
+--
+-- Every registration, sign-in and removal writes a `Std.Audit` event
+-- (`auth.passkey.*`). A failed finish counts against the user (5 per 15
+-- minutes, shared with `Std.Auth.Totp`), then `"auth"` /
+-- `"TooManyAttempts"`. A ceremony works once. A credential whose sign
+-- count goes backwards (a cloned authenticator) is refused.
+--
+-- Experimental: the server half is tested with a software authenticator,
+-- not yet with real authenticators on every platform.
+-- @stability experimental
+module Std.Auth.Passkey exposing
+    ( RelyingParty
+    , relyingParty
+    , Challenge
+    , beginRegistration
+    , finishRegistration
+    , beginSignIn
+    , finishSignIn
+    , Passkey
+    , list
+    , remove
+    , scriptUrl
+    , islandName
+    , create
+    , get
+    , Answer
+    , answerDecoder
+    )
+
+import Sky.Ffi as Ffi
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Sky.Core.Json.Decode as Decode exposing (Decoder)
+import Sky.Core.Json.Encode as Encode
+import Sky.Core.List as List
+import Sky.Core.Maybe as Maybe exposing (Maybe(..))
+import Sky.Core.Task as Task
+import Std.Cmd as Cmd exposing (Cmd)
+
+-- | The site passkeys belong to: its id (the registrable domain, no scheme
+-- or port, for example `"app.example.com"`), the name the browser shows,
+-- and the exact origins the browser may send (`"https://app.example.com"`).
+type alias RelyingParty =
+    { id : String
+    , name : String
+    , origins : List String
+    }
+
+
+-- | `relyingParty id name origins`.
+relyingParty : String -> String -> List String -> RelyingParty
+relyingParty id name origins =
+    { id = id, name = name, origins = origins }
+
+-- | A begun ceremony: its id (send it back with the answer) and the options
+-- for the browser (JSON). Hand it to `create` or `get`.
+type alias Challenge =
+    { id : String
+    , options : String
+    }
+
+
+beginRegistrationRaw : Db -> String -> String -> List String -> String -> String -> Task Error ( String, String )
+beginRegistrationRaw =
+    Ffi.kernel "Passkey_beginRegistration"
+
+
+-- | `beginRegistration db rp userId userName` — the options to make a new
+-- passkey for a signed-in user. Passkeys the user has are excluded.
+beginRegistration : Db -> RelyingParty -> String -> String -> Task Error Challenge
+beginRegistration db rp userId userName =
+    beginRegistrationRaw db rp.id rp.name rp.origins userId userName
+        |> Task.map toChallenge
+
+
+toChallenge : ( String, String ) -> Challenge
+toChallenge ( id, options ) =
+    { id = id, options = options }
+
+
+finishRegistrationRaw : Db -> String -> String -> List String -> String -> String -> String -> Task Error String
+finishRegistrationRaw =
+    Ffi.kernel "Passkey_finishRegistration"
+
+
+-- | `finishRegistration db rp challengeId passkeyName response` — check the
+-- browser's answer and keep the passkey. Returns its credential id. Fails
+-- with `PermissionDenied` for an answer that does not check, a used or
+-- expired ceremony, and past the attempt limit.
+finishRegistration : Db -> RelyingParty -> String -> String -> String -> Task Error String
+finishRegistration db rp challengeId name response =
+    finishRegistrationRaw db rp.id rp.name rp.origins challengeId name response
+
+
+beginSignInRaw : Db -> String -> String -> List String -> String -> Task Error ( String, String )
+beginSignInRaw =
+    Ffi.kernel "Passkey_beginSignIn"
+
+
+-- | `beginSignIn db rp (Just userId)` — the options to sign in with one of
+-- the user's passkeys (a second factor). `Nothing` asks for any passkey of
+-- this site (a sign-in with no user name): `finishSignIn` then finds the
+-- user. Fails with `PermissionDenied` when the named user has no passkey.
+beginSignIn : Db -> RelyingParty -> Maybe String -> Task Error Challenge
+beginSignIn db rp userId =
+    beginSignInRaw db rp.id rp.name rp.origins (Maybe.withDefault "" userId)
+        |> Task.map toChallenge
+
+
+finishSignInRaw : Db -> String -> String -> List String -> String -> String -> Task Error String
+finishSignInRaw =
+    Ffi.kernel "Passkey_finishSignIn"
+
+
+-- | `finishSignIn db rp challengeId response` — check the browser's answer.
+-- Returns the user id it proves. Fails with `PermissionDenied` otherwise.
+finishSignIn : Db -> RelyingParty -> String -> String -> Task Error String
+finishSignIn db rp challengeId response =
+    finishSignInRaw db rp.id rp.name rp.origins challengeId response
+
+-- | One of a user's passkeys: its credential id, its name and when it was
+-- made (Unix seconds).
+type alias Passkey =
+    { id : String
+    , name : String
+    , createdAt : Int
+    }
+
+
+listRaw : Db -> String -> Task Error (List ( String, String, Int ))
+listRaw =
+    Ffi.kernel "Passkey_list"
+
+
+-- | The user's passkeys, oldest first.
+list : Db -> String -> Task Error (List Passkey)
+list db userId =
+    listRaw db userId
+        |> Task.map
+               (List.map
+                   (\( id, name, at ) -> { id = id, name = name, createdAt = at }))
+
+
+-- | `remove db userId credentialId` — delete one passkey. `NotFound` when
+-- the user has no passkey with that id.
+remove : Db -> String -> String -> Task Error ()
+remove =
+    Ffi.kernel "Passkey_remove"
+
+
+-- | The browser script. Load it after the Sky client, with `defer`:
+-- `Html.node "script" [ Attr.src Passkey.scriptUrl, Attr.attribute "defer" "" ] []`.
+scriptUrl : String
+scriptUrl =
+    "/_sky/passkey.js"
+
+
+-- | The widget island name the script registers.
+islandName : String
+islandName =
+    "sky-passkey"
+
+
+-- | `create islandId challenge` — ask the browser to make a passkey. The
+-- answer arrives as the island event `"passkey"` (`answerDecoder`).
+create : String -> Challenge -> Cmd msg
+create islandId challenge =
+    Cmd.toIsland islandId "create" (challengeValue challenge)
+
+
+-- | `get islandId challenge` — ask the browser to sign in with a passkey.
+get : String -> Challenge -> Cmd msg
+get islandId challenge =
+    Cmd.toIsland islandId "get" (challengeValue challenge)
+
+
+challengeValue : Challenge -> Encode.Value
+challengeValue challenge =
+    Encode.object
+        [ ( "challenge", Encode.string challenge.id )
+        , ( "options", Encode.string challenge.options )
+        ]
+
+-- | The browser's answer: the ceremony id, and either the response to pass
+-- to `finishRegistration` / `finishSignIn` (`ok`) or the browser's error
+-- name (`NotAllowedError` when the user cancelled).
+type alias Answer =
+    { challenge : String
+    , ok : Bool
+    , response : String
+    , error : String
+    }
+
+
+-- | Decodes the island event `"passkey"`.
+answerDecoder : Decoder Answer
+answerDecoder =
+    Decode.map4
+        (\c ok response err ->
+            { challenge = c, ok = ok, response = response, error = err })
+        (Decode.field "challenge" Decode.string)
+        (Decode.field "ok" Decode.bool)
+        (Decode.oneOf
+            [ Decode.field "response" Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "error" Decode.string, Decode.succeed "" ])

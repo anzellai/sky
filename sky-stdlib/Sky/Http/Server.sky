@@ -8,6 +8,7 @@
 -- dispatcher — so `sky doc Server.get` returns the real type, LSP
 -- hover surfaces `String -> (Request -> Task Error Response) ->
 -- Route`, and consumers can annotate their handlers exactly.
+-- @stability stable
 module Sky.Http.Server exposing
     ( Request
     , Response
@@ -65,6 +66,8 @@ module Sky.Http.Server exposing
     , withCsp
     , withFrameAncestors
     , withConsoleEmbedOrigin
+    , withConsoleOidc
+    , withConsoleOperators
     , withPublicEgress
     , withServerTimeouts
     )
@@ -593,6 +596,19 @@ withFrameAncestors origins s =
 withConsoleEmbedOrigin : String -> Settings -> Settings
 withConsoleEmbedOrigin origin s =
     setting_ "consoleEmbedOrigin" origin s
+
+
+-- | Sign in to the Sky Console through OpenID Connect
+-- (`App.withConsoleOidc`).
+withConsoleOidc : { issuer : String, clientId : String } -> Settings -> Settings
+withConsoleOidc oidc s =
+    setting_ "consoleOidc" (oidc.issuer ++ "\n" ++ oidc.clientId) s
+
+
+-- | The console's operators under OIDC (`App.withConsoleOperators`).
+withConsoleOperators : List String -> Settings -> Settings
+withConsoleOperators subjects s =
+    setting_ "consoleOperators" (String.join "\n" subjects) s
 
 
 -- | Refuse private, loopback and reserved addresses for every outbound HTTP

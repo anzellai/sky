@@ -14746,3 +14746,51 @@ fn a_breaker_call_in_update_splits_to_a_server_rpc_and_answers() {
         "the breaker must let the port call through and the answer reach the model, was {body:?}\n{server}"
     );
 }
+
+/// A STDLIB record alias in a Msg crosses the split (v0.34.0). The fixture's
+/// `GotChallenge (Result Error Passkey.Challenge)` is a server task's result
+/// read by a client arm, and `PasskeyAnswer Passkey.Answer` an island event
+/// read by a server arm. Both records are declared in `Std.Auth.Passkey`, not
+/// in the project. Before, the split's shape table held only project and
+/// dependency records, so these reached the codec resolver as anonymous rows
+/// and the build failed with "no codec for an anonymous record". Now `Shared`
+/// names them by their module and derives their codecs, and the build
+/// succeeds.
+#[test]
+#[cfg(unix)]
+fn a_stdlib_record_alias_in_a_msg_crosses_the_split() {
+    let _build_lock = BUILD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let root = scratch();
+    let _ = std::fs::remove_dir_all(&root);
+    copy_tree(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spa-stdlib-record-msg"),
+        &root,
+    );
+    let out = Command::new(SKY)
+        .args(["build", "--target", "web:app", "src/Main.sky"])
+        .current_dir(&root)
+        .output()
+        .expect("run sky build --target web:app");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !log.contains("anonymous record") && !log.contains("no codec"),
+        "a stdlib record alias must cross the wire:\n{log}"
+    );
+    let shared = split_file(&root, "shared/Shared.sky");
+    assert!(
+        shared.contains("import Std.Auth.Passkey as SpaTy_Std_Auth_Passkey_")
+            && shared.contains("SpaTy_Std_Auth_Passkey_.Challenge")
+            && shared.contains("SpaTy_Std_Auth_Passkey_.Answer"),
+        "Shared names the stdlib records by their module:\n{shared}"
+    );
+    if !required(Need::Go, have_go()) {
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
+    assert!(out.status.success(), "the web:app build failed:\n{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"net/http"
 	"os"
 	"reflect"
 	"runtime"
@@ -1946,6 +1947,8 @@ type batchedEvent struct {
 	// currentCookie — set by handleEvent, never from JSON: the request was
 	// bound by the session's current cookie (resolveHandlerFor).
 	currentCookie bool
+	// req — the request the batch came in, for liveApp.userMsgHook.
+	req *http.Request
 }
 
 // diffTrees: produce patches to transform `old` into `new_`. If either

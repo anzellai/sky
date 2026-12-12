@@ -267,6 +267,12 @@ impl GoTy {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CoerceReason {
     FfiReturn,
+    /// The `any` result of a runtime kernel call (`rt.String_append`), narrowed
+    /// to the call's known type. Doc 14 origin R5, not an FFI return: the
+    /// kernel's result type is known at emit time, so the closing lever is a
+    /// typed kernel entry point (doc 14 §5.3). Its own comment lets
+    /// `xtask coerce-floor -v` count R5 apart from the Go FFI floor (R4).
+    KernelReturn,
     WireDecode,
     TeaDispatch,
     PrimitiveJoin,
@@ -277,6 +283,7 @@ impl CoerceReason {
     pub fn comment(&self) -> &'static str {
         match self {
             CoerceReason::FfiReturn => "FFI return",
+            CoerceReason::KernelReturn => "kernel return",
             CoerceReason::WireDecode => "wire decode",
             CoerceReason::TeaDispatch => "TEA dispatch",
             CoerceReason::PrimitiveJoin => "primitive join",

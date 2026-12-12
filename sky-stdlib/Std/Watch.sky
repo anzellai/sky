@@ -48,6 +48,7 @@
 -- returns `[]`, and a later `next` returns `Err InvalidInput`.
 -- A watcher started from a Sky.Live session is closed when the session ends.
 -- Other systems than Linux and macOS return `Err Unavailable`.
+-- @stability stable
 module Std.Watch exposing
     ( Watcher
     , Change(..)

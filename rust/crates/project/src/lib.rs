@@ -67,6 +67,9 @@ mod module_ownership;
 pub mod openapi;
 /// `sky add ./path` — local path dependencies (Go modules and Sky packages).
 pub mod path_deps;
+/// `sky audit --posture` (#401): the builders, strings and app shape of the
+/// type-checked program, read from the HIR of the defs `main` reaches.
+pub mod posture_facts;
 pub mod sha256;
 /// `spa_diff_gen` — the type-directed value-generator EMITTER for the Sky.Spa
 /// differential split fuzzer (phase 1 of `docs/design/auto-testing.md`). Emits
@@ -113,8 +116,9 @@ pub use build::{
 /// the CLI and `testrunner` read them without a second dependency edge.
 pub use diagnostics;
 pub use doc::{
-    list_modules, render_doc_site, render_doc_site_export, render_guides, render_landing,
-    render_learn_tour, render_module, stdlib_denominators, ModuleDenominator,
+    list_modules, module_tier, render_doc_site, render_doc_site_export, render_guides,
+    render_landing, render_learn_tour, render_module, stdlib_denominators, tier_note,
+    ModuleDenominator, Tier,
 };
 pub use driver::{
     app_run_cwd, assets_root_for, declared_module_name, is_compiler_repo_root,

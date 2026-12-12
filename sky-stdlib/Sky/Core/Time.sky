@@ -5,6 +5,7 @@
 -- (`format*`, `timeString`, `addMillis`, `diffMillis`) work on the
 -- integer millisecond value directly.  `every` is the Sky.Live /
 -- Sky.Tui subscription helper that emits a `Sub msg` every N ms.
+-- @stability stable
 module Sky.Core.Time exposing
     ( now
     , unixMillis

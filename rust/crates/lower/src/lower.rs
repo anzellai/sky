@@ -142,6 +142,7 @@ impl FfiTable {
 mod auto_codec;
 pub use auto_codec::sample_generated_text as auto_codec_sample_text;
 mod closure;
+mod generic_sig;
 mod numeric;
 mod rec_depth;
 mod record_catalog;
@@ -1016,6 +1017,17 @@ fn lower_program_impl(
     let view_memo_plan = view_memo::plan(main_def, &defs, &kernel_alias, view_grant);
     let mut view_memo_funcs = Vec::new();
     let mut view_memo_regions = 0usize;
+    // ---- the generic signature table (#229, doc 14 R12, lever §5.5) ----
+    let generic_sigs = generic_sig::build(
+        &defs,
+        &env,
+        &def_param_tys,
+        &def_result_tys,
+        &go_memo,
+        main_def,
+        &kernel_alias,
+    );
+    let generic_verdicts = std::cell::RefCell::new(HashMap::new());
     // ---- DCE: lower reachable defs, discovering refs as we go ----
     let mut seen: HashSet<DefId> = HashSet::new();
     // Root the work-list at `main` AND (when present) the `config` entry point,
@@ -1114,9 +1126,29 @@ fn lower_program_impl(
                 coverage: cfg.coverage,
                 cov_points: Vec::new(),
                 cov_base: coverage_points.len(),
+                generic_sigs: &generic_sigs,
+                generic_verdicts: &generic_verdicts,
+                generic: None,
+                generic_refused: false,
+                generic_cycle: false,
             };
+            if let Some(sig) = generic_sigs.get(&d) {
+                if cx.generic_verdict(d) {
+                    cx.generic = Some(sig);
+                }
+            }
             let mut def_items =
                 cx.lower_def(&e.name, &e.module_name, e.sig.as_ref(), d == main_def);
+            if cx.generic.is_some() && cx.generic_refused {
+                // The verdict was decided on the same lowering; a refusal now
+                // means the two disagree, and the callers already name it as
+                // a generic. Never emit that.
+                cx.error(format!(
+                    "internal: the generic emit of `{}.{}` was accepted when its callers \
+                     were lowered and refused now (#229)",
+                    e.module_name, e.name
+                ));
+            }
             if cfg.coverage {
                 cx.mark_function(&mut def_items, &e.name, &e.module_name);
                 cov_lowered.insert(d);
@@ -1171,6 +1203,28 @@ fn lower_program_impl(
                 function: name,
                 span: def_spans.get(&d).copied(),
             });
+        }
+    }
+
+    // ---- #229: no type parameter outside the generic def that declares it ----
+    if generic_verdicts
+        .borrow()
+        .values()
+        .any(|v| *v == generic_sig::Verdict::Generic)
+    {
+        for item in &funcs {
+            if let GoItem::Func(f) = item {
+                if let Some(v) = generic_sig::escaped_tyvar(f) {
+                    errors.push(LowerDiag::new(
+                        format!(
+                            "internal: the type parameter `{v}` is used in `{}`, which does not \
+                             declare it (#229)",
+                            f.name
+                        ),
+                        None,
+                    ));
+                }
+            }
         }
     }
 
@@ -2850,6 +2904,21 @@ struct Ctx<'a> {
     /// The program-wide id of this def's first point: ids stay unique across
     /// the defs, which are lowered one `Ctx` at a time.
     cov_base: usize,
+    /// The generic signature table (#229, `generic_sig`): the defs that may
+    /// be emitted as a Go generic.
+    generic_sigs: &'a generic_sig::GenericSigs,
+    /// Each asked def's verdict, decided once for the whole lowering
+    /// (`Ctx::generic_verdict`).
+    generic_verdicts: &'a std::cell::RefCell<HashMap<DefId, generic_sig::Verdict>>,
+    /// The generic signature of THIS def when it is lowered as a Go generic:
+    /// its own body variables then map to its type parameters.
+    generic: Option<&'a generic_sig::GenericSig>,
+    /// Set by the B3 check: the generic body narrows or widens a
+    /// type-parameter value, so the def is lowered erased.
+    generic_refused: bool,
+    /// Set when deciding this def asked another def still being decided (a
+    /// mutual recursion): the def is then lowered erased.
+    generic_cycle: bool,
 }
 
 /// The tail-call-optimisation context for one def. Present only while the def's
@@ -2875,6 +2944,277 @@ impl<'a> Ctx<'a> {
         self.goty_in(t, &m)
     }
 
+    /// `goty` of a type from THIS def's own body table. In a generic def its
+    /// own variables map to its type parameters (`T1`, …). The mapping has
+    /// type parameters, so it bypasses every shared memo (`go_memo`, the
+    /// env's `goty_cache`): a `T1` never reaches another def (B2).
+    fn goty_own(&mut self, t: &Ty) -> GoTy {
+        match self.generic {
+            None => self.goty(t),
+            Some(g) => {
+                let m = self.cur_module.clone();
+                let gt = sky_ty_to_go_params(t, self.env, Some(&m), &g.body_map);
+                self.register_used(std::slice::from_ref(&gt));
+                gt
+            }
+        }
+    }
+
+    /// The Go type of a value parameter of this def from its declared
+    /// signature part; in a generic def, the generic signature's own.
+    fn own_param_goty(&mut self, index: Option<usize>, t: &ty::SigPart, module: &str) -> GoTy {
+        match (self.generic, index) {
+            (Some(g), Some(i)) if i < g.params.len() => g.params[i].clone(),
+            _ => self.part_goty_in(t, module),
+        }
+    }
+
+    /// Whether def `d` is emitted as a Go generic (#229). Decided once for
+    /// the whole lowering: the def's body is lowered generically in a
+    /// throwaway context and checked (B3, [`Self::generic_body_refused`]);
+    /// the context and everything it recorded are dropped, and the def is
+    /// lowered again, in its decided form, when the work-list reaches it.
+    ///
+    /// A def asked while it is itself being decided answers `true` to its
+    /// own body (a self-call instantiates at its own type parameters) and
+    /// marks any OTHER asker erased (a mutual recursion), so a decided
+    /// verdict never rests on an undecided one.
+    fn generic_verdict(&mut self, d: DefId) -> bool {
+        if !self.generic_sigs.contains_key(&d) {
+            return false;
+        }
+        let known = self.generic_verdicts.borrow().get(&d).copied();
+        match known {
+            Some(generic_sig::Verdict::Generic) => true,
+            Some(generic_sig::Verdict::Erased) => false,
+            Some(generic_sig::Verdict::Deciding) => {
+                if d == self.cur_def && self.generic.is_some() {
+                    true
+                } else {
+                    self.generic_cycle = true;
+                    false
+                }
+            }
+            None => {
+                self.generic_verdicts
+                    .borrow_mut()
+                    .insert(d, generic_sig::Verdict::Deciding);
+                let ok = match self.defs.get(&d) {
+                    Some(e) => {
+                        let mut cx = self.fork_generic(d, e);
+                        let _ = cx.lower_def(&e.name, &e.module_name, e.sig.as_ref(), false);
+                        !cx.generic_refused && !cx.generic_cycle && cx.errors.is_empty()
+                    }
+                    None => false,
+                };
+                self.generic_verdicts.borrow_mut().insert(
+                    d,
+                    if ok {
+                        generic_sig::Verdict::Generic
+                    } else {
+                        generic_sig::Verdict::Erased
+                    },
+                );
+                ok
+            }
+        }
+    }
+
+    /// A fresh context lowering def `d` as a Go generic, sharing this
+    /// context's program-wide tables. Its own records are dropped by the
+    /// caller ([`Self::generic_verdict`]).
+    fn fork_generic(&self, d: DefId, e: &'a DefEntry) -> Ctx<'a> {
+        Ctx {
+            view_memo_sites: None,
+            view_memo_regions: 0,
+            trusted_auto_codec: self.trusted_auto_codec,
+            auto_codec_roots: self.auto_codec_roots,
+            auto_codec_sites: Vec::new(),
+            db: self.db,
+            defs: self.defs,
+            kernel_alias: self.kernel_alias,
+            kernel_alias_arity: self.kernel_alias_arity,
+            env: self.env,
+            record_fields: self.record_fields,
+            ctor_owner: self.ctor_owner,
+            ctor_tag: self.ctor_tag,
+            ctor_arity: self.ctor_arity,
+            ctor_in_union: self.ctor_in_union,
+            ctor_arity_in_union: self.ctor_arity_in_union,
+            ctor_field_gotys: self.ctor_field_gotys,
+            sealed_unions: self.sealed_unions,
+            def_param_tys: self.def_param_tys,
+            def_result_tys: self.def_result_tys,
+            def_effect: self.def_effect,
+            body: &e.body,
+            types: &e.types,
+            task_discards: &e.task_discards,
+            numeric: &e.numeric,
+            numeric_scope: vec![ty::numeric::NumericBinder::Top],
+            local_names: HashMap::new(),
+            local_tys: HashMap::new(),
+            local_counter: 0,
+            container_record_slot: false,
+            record_at_slot: false,
+            discovered: Vec::new(),
+            used_types: HashSet::new(),
+            warnings: Vec::new(),
+            errors: Vec::new(),
+            closure_elem: None,
+            closure_elem_at: None,
+            caf_lambda_ty: None,
+            ffi: self.ffi,
+            ffi_used: BTreeSet::new(),
+            kernel_arity: self.kernel_arity,
+            variadic_kernels: self.variadic_kernels,
+            cur_module: e.module_name.clone(),
+            cur_def: d,
+            goty_memo: HashMap::new(),
+            goty_ref_memo: HashMap::new(),
+            go_memo: self.go_memo,
+            def_span: None,
+            cur_span: None,
+            tco: None,
+            apply_config: self.apply_config.clone(),
+            device_regs: self.device_regs.clone(),
+            coverage: self.coverage,
+            cov_points: Vec::new(),
+            cov_base: self.cov_base,
+            generic_sigs: self.generic_sigs,
+            generic_verdicts: self.generic_verdicts,
+            generic: self.generic_sigs.get(&d),
+            generic_refused: false,
+            generic_cycle: false,
+        }
+    }
+
+    /// A Go type argument a call may name (B4): a proven type, or a type
+    /// parameter of the generic def being lowered. Never `any`, an
+    /// anonymous struct (#166 D2), a foreign type parameter, or a type that
+    /// holds a FUNCTION: a value of a bare type parameter can only be passed
+    /// on, and where it reaches an `any` slot (`OnRaw`'s payload,
+    /// `Ui.onSubmit`) the runtime calls it by reflection against the erased
+    /// `func(any) any` shape (doc 14 §4.3). A typed function there skipped
+    /// the strict form decode in that adapter and was zero-filled by
+    /// `sky_call` (the Sky.Spa typed onSubmit). The function's Go shape at
+    /// that boundary is the runtime's, so it is not proven at the call.
+    fn generic_arg_ok(&self, t: &GoTy) -> bool {
+        base::ensure_stack(|| match t {
+            GoTy::Any | GoTy::Struct(_) | GoTy::Func(..) => false,
+            GoTy::TyVar(n) => self.generic.is_some_and(|g| g.tparams.contains(n)),
+            GoTy::Bare(_) | GoTy::Unit => true,
+            GoTy::Slice(e) => self.generic_arg_ok(e),
+            GoTy::Map(k, v) => self.generic_arg_ok(k) && self.generic_arg_ok(v),
+            GoTy::Tuple(es) => es.iter().all(|e| self.generic_arg_ok(e)),
+            GoTy::Named(_, args) => args.iter().all(|a| self.generic_arg_ok(a)),
+        })
+    }
+
+    /// The type parameters in scope: those of the generic def being lowered.
+    fn own_tparams(&self) -> &[String] {
+        self.generic.map_or(&[], |g| g.tparams.as_slice())
+    }
+
+    /// [`provable`] in this def (its own type parameters in scope).
+    fn proven(&self, t: &GoTy) -> bool {
+        provable(t, self.own_tparams())
+    }
+
+    /// [`provable_or_any`] in this def.
+    fn proven_or_any(&self, t: &GoTy) -> bool {
+        provable_or_any(t, self.own_tparams())
+    }
+
+    /// [`slice_elem_exact`] in this def.
+    fn slice_elem_ok(&self, e: &GoTy) -> bool {
+        slice_elem_exact(e, self.own_tparams())
+    }
+
+    /// The type arguments of a direct call of generic def `d` with `args`,
+    /// from each argument's own Go type before it is lowered (a local's
+    /// recorded Go type, else its expression type). A parameter no argument
+    /// proves takes `any` (B4); two arguments that disagree give `any`
+    /// throughout.
+    fn generic_call_targs(&mut self, d: DefId, args: &[ExprId]) -> Vec<GoTy> {
+        let Some(sig) = self.generic_sigs.get(&d) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Option<GoTy>> = vec![None; sig.tparams.len()];
+        let mut agree = true;
+        for (i, a) in args.iter().enumerate().take(sig.params.len()) {
+            let natural = match &self.body.exprs[*a] {
+                Expr::Var(Res::Local(id)) => match self.local_tys.get(id).cloned() {
+                    Some(t) => t,
+                    None => self.expr_ty(*a),
+                },
+                _ => self.expr_ty(*a),
+            };
+            let ok = |t: &GoTy| self.generic_arg_ok(t);
+            if !generic_sig::bind(&sig.params[i], &natural, &sig.tparams, &mut out, &ok) {
+                agree = false;
+            }
+        }
+        if !agree {
+            return vec![GoTy::Any; sig.tparams.len()];
+        }
+        out.into_iter().map(|t| t.unwrap_or(GoTy::Any)).collect()
+    }
+
+    /// The B3 check on a generic def's lowered body: refuse it when it
+    /// narrows (`Coerce`) or widens (`Widen`) a value whose Go type holds a
+    /// type parameter, compares or asserts one, or types a `nil` as one.
+    /// Each of those is a runtime conversion or a `go build` error at a type
+    /// parameter; the erased form is always sound.
+    fn generic_body_refused(body: &[GoStmt]) -> bool {
+        use generic_sig::has_tyvar;
+        fn expr(e: &GoExpr) -> bool {
+            base::ensure_stack(|| {
+                let own = match &e.kind {
+                    GoExprKind::Coerce { from, to, .. } => has_tyvar(from) || has_tyvar(to),
+                    GoExprKind::Widen(inner) => has_tyvar(&inner.ty),
+                    GoExprKind::Binary(_, a, b) => has_tyvar(&a.ty) || has_tyvar(&b.ty),
+                    GoExprKind::TypeAssert(x, _) => has_tyvar(&x.ty),
+                    GoExprKind::Nil => has_tyvar(&e.ty),
+                    _ => false,
+                };
+                own || match &e.kind {
+                    GoExprKind::Call(f, args) => expr(f) || args.iter().any(expr),
+                    GoExprKind::GenericCall(_, _, args) | GoExprKind::SliceLit(_, args) => {
+                        args.iter().any(expr)
+                    }
+                    GoExprKind::Selector(x, _)
+                    | GoExprKind::TypeAssert(x, _)
+                    | GoExprKind::Widen(x) => expr(x),
+                    GoExprKind::Coerce { inner, .. } => expr(inner),
+                    GoExprKind::Index(a, b) | GoExprKind::Binary(_, a, b) => expr(a) || expr(b),
+                    GoExprKind::StructLit(_, fs) => fs.iter().any(|(_, v)| expr(v)),
+                    GoExprKind::FuncLit(_, _, body) | GoExprKind::Block(body) => stmts(body),
+                    _ => false,
+                }
+            })
+        }
+        fn stmts(body: &[GoStmt]) -> bool {
+            body.iter().any(|s| match s {
+                GoStmt::Expr(e)
+                | GoStmt::Short(_, e)
+                | GoStmt::Discard(e)
+                | GoStmt::Assign(_, e)
+                | GoStmt::Return(Some(e)) => expr(e),
+                GoStmt::AssignField(a, _, b) => expr(a) || expr(b),
+                GoStmt::Loop(b) | GoStmt::Scope(b) => stmts(b),
+                GoStmt::If(c, t, f) => expr(c) || stmts(t) || stmts(f),
+                GoStmt::IfTypeAssert { subj, then, .. } => {
+                    has_tyvar(&subj.ty) || expr(subj) || stmts(then)
+                }
+                GoStmt::VarDecl(..)
+                | GoStmt::Continue
+                | GoStmt::Return(None)
+                | GoStmt::Comment(_) => false,
+            })
+        }
+        stmts(body)
+    }
+
     /// Like `goty`, but resolves nominal names in `module`'s scope. Used to lower
     /// a CALLEE's declared param/result types (which live in the callee's module,
     /// not the caller's) so a cross-module `Msg`/`Model` resolves to the callee's
@@ -2892,7 +3232,7 @@ impl<'a> Ctx<'a> {
     fn expr_ty(&mut self, e: ExprId) -> GoTy {
         if let Some(shape) = self.numeric.expressions.get(&e) {
             if let Some(ty) = self.types.expr(e) {
-                return self.goty(&shape.apply(&ty));
+                return self.goty_own(&shape.apply(&ty));
             }
         }
         match self.types.expr_ref(e) {
@@ -2912,6 +3252,16 @@ impl<'a> Ctx<'a> {
                 }
             }
             return gt.clone();
+        }
+        if self.generic.is_some() {
+            // A generic def's own variables are its type parameters: map the
+            // type with them, past the shared memos (B2).
+            let t = self.types.get_ref(r);
+            let gt = self.goty_own(&t);
+            let mut names = Vec::new();
+            collect_named(&gt, &mut names);
+            self.goty_memo.insert(r, (gt.clone(), names));
+            return gt;
         }
         let m = self.cur_module.clone();
         let gt = self
@@ -3150,7 +3500,7 @@ impl<'a> Ctx<'a> {
     fn local_ty(&mut self, l: LocalId) -> GoTy {
         if let Some(shape) = self.numeric.locals.get(&l) {
             if let Some(ty) = self.types.local(l) {
-                return self.goty(&shape.apply(&ty));
+                return self.goty_own(&shape.apply(&ty));
             }
         }
         match self.types.local_ref(l) {
@@ -3273,7 +3623,7 @@ impl<'a> Ctx<'a> {
         };
 
         for (i, p) in param_pats.iter().enumerate() {
-            let (pname, mut pty, binds) = self.bind_param(*p, sig_params.get(i).copied());
+            let (pname, mut pty, binds) = self.bind_param(*p, sig_params.get(i).copied(), Some(i));
             // Erase a genuinely row-polymorphic param to `any`, and re-register
             // the local so the body's reads (`r.age` → `rt.Field`) and updates
             // (`{ r | … }` → `rt.RecordUpdate`) take the reflective any-typed
@@ -3344,7 +3694,10 @@ impl<'a> Ctx<'a> {
         } else {
             None
         };
-        let declared_ret: Option<GoTy> = if result_row_poly {
+        let declared_ret: Option<GoTy> = if let Some(g) = self.generic {
+            // A generic def returns its generic signature's result.
+            Some(g.ret.clone())
+        } else if result_row_poly {
             // Row-polymorphic result: emit `any`, matching the reflective
             // `rt.RecordUpdate`/`rt.Field` body path (see the param loop above).
             Some(GoTy::Any)
@@ -3375,7 +3728,7 @@ impl<'a> Ctx<'a> {
                             None => self.goty_ref(r),
                             Some(shape) => {
                                 let t = self.types.get_ref(r);
-                                self.goty(&shape.apply(&t))
+                                self.goty_own(&shape.apply(&t))
                             }
                         };
                         (gt != GoTy::Any).then_some(gt)
@@ -3593,9 +3946,21 @@ impl<'a> Ctx<'a> {
 
         let mut all_params = hidden;
         all_params.extend(params);
+        // A generic def (#229): its type parameters, and the B3 check on the
+        // body it lowered to. A refused body is lowered erased instead (the
+        // verdict, `generic_verdict`).
+        let type_params = match self.generic {
+            Some(g) => {
+                if Self::generic_body_refused(&body) {
+                    self.generic_refused = true;
+                }
+                g.tparams.iter().map(|t| (t.clone(), GoTy::Any)).collect()
+            }
+            None => Vec::new(),
+        };
         vec![GoItem::Func(GoFuncDecl {
             name: go_name,
-            type_params: Vec::new(),
+            type_params,
             params: all_params,
             ret: ret_ty,
             body,
@@ -3610,6 +3975,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         p: PatId,
         sig_ty: Option<&ty::SigPart>,
+        index: Option<usize>,
     ) -> (String, GoTy, Vec<GoStmt>) {
         let m = self.cur_module.clone();
         match &self.body.pats[p] {
@@ -3617,7 +3983,7 @@ impl<'a> Ctx<'a> {
                 let id = *id;
                 let name = self.fresh_local_named(id, None);
                 let ty = match sig_ty {
-                    Some(t) => self.part_goty_in(t, &m),
+                    Some(t) => self.own_param_goty(index, t, &m),
                     None => self.local_ty(id),
                 };
                 self.local_tys.insert(id, ty.clone());
@@ -3625,7 +3991,7 @@ impl<'a> Ctx<'a> {
             }
             Pattern::Anything | Pattern::Unit => {
                 let ty = sig_ty
-                    .map(|t| self.part_goty_in(t, &m))
+                    .map(|t| self.own_param_goty(index, t, &m))
                     .unwrap_or(GoTy::Any);
                 ("_".to_string(), ty, vec![])
             }
@@ -3654,7 +4020,7 @@ impl<'a> Ctx<'a> {
                 // nominal Go type (`rt.SkyADT`, `pattern_nominal_ty`) so the param
                 // carries it. Restricted to a *Named* (ADT) result: tuples keep
                 // `any` (the #170 reflective path), records stay as-is.
-                let ty = match sig_ty.map(|t| self.part_goty_in(t, &m)) {
+                let ty = match sig_ty.map(|t| self.own_param_goty(index, t, &m)) {
                     Some(t) if t != GoTy::Any => t,
                     _ => match self.pattern_nominal_ty(&self.body.pats[p].clone()) {
                         Some(named @ GoTy::Named(..)) => named,
@@ -4013,7 +4379,7 @@ impl<'a> Ctx<'a> {
         let mut destructure: Vec<GoStmt> = Vec::new();
         let mut ptys: Vec<GoTy> = Vec::new();
         for (i, p) in params.iter().enumerate() {
-            let (pname, mut pty, binds) = self.bind_param(*p, None);
+            let (pname, mut pty, binds) = self.bind_param(*p, None, None);
             if *rp_params.get(i).unwrap_or(&false) {
                 pty = GoTy::Any;
                 if let Pattern::Var(id) = &self.body.pats[*p] {
@@ -4303,6 +4669,16 @@ impl<'a> Ctx<'a> {
         // must NOT skip when the SOURCE is `any` (the 02/07 mismatch class).
         if &x.ty == expected || *expected == GoTy::Any {
             return x;
+        }
+        // B3 (#229): in a generic def, any conversion between two different
+        // Go types of which one holds a type parameter (a narrowing, a
+        // container rebuild, or a `func_shape_eta` adapter from `func(T1) …`
+        // to `func(any) …`) refuses the generic emit: the def is lowered
+        // erased, which never needs it.
+        if self.generic.is_some()
+            && (generic_sig::has_tyvar(&x.ty) || generic_sig::has_tyvar(expected))
+        {
+            self.generic_refused = true;
         }
         // A func VALUE landing in a func SLOT of a different shape is not a
         // narrowing at all — it is an ADAPTATION, and it has a static answer.
@@ -5162,6 +5538,15 @@ impl<'a> Ctx<'a> {
                         let ref_ty = match (real_params, real_ret) {
                             (Some(ps), Some(r)) => GoTy::Func(ps, Box::new(r)),
                             _ => actual.clone(),
+                        };
+                        // A generic def (#229) has no bare value form: name its
+                        // `any` instantiation, whose signature is exactly the
+                        // erased slots `ref_ty` is built from (`generic_sig`, B1).
+                        let go = match self.generic_sigs.get(&d) {
+                            Some(sig) if self.generic_verdict(d) => {
+                                format!("{go}[{}]", vec!["any"; sig.tparams.len()].join(", "))
+                            }
+                            _ => go,
                         };
                         GoExpr::new(GoExprKind::Ident(go), ref_ty)
                     }
@@ -6581,6 +6966,34 @@ impl<'a> Ctx<'a> {
             Some((_, _, slots, ret)) => (Some(slots.clone()), ret.clone()),
             None => (param_gtys, ret_goty),
         };
+        // A generic def (#229, doc 14 R12, lever §5.5) called directly: the
+        // type arguments come from the arguments' own Go types (B4), and the
+        // arguments are lowered at the instantiated slots, so a typed list
+        // passes as it is instead of as a rebuilt `[]any`.
+        let generic_call: Option<(String, Vec<GoTy>)> = match (&self.body.exprs[callee], &hof_plan)
+        {
+            (Expr::Var(Res::Def(d)), None) if self.generic_verdict(*d) => {
+                let d = *d;
+                let targs = self.generic_call_targs(d, &args);
+                self.defs
+                    .get(&d)
+                    .map(|e| (top_go_name(&e.module_name, &e.name), targs))
+            }
+            _ => None,
+        };
+        let (param_gtys, ret_goty) = match (&self.body.exprs[callee], &generic_call) {
+            (Expr::Var(Res::Def(d)), Some((_, targs))) => {
+                let sig = &self.generic_sigs[d];
+                let ps = sig
+                    .params
+                    .iter()
+                    .map(|p| generic_sig::instantiate(p, &sig.tparams, targs))
+                    .collect();
+                let ret = generic_sig::instantiate(&sig.ret, &sig.tparams, targs);
+                (Some(ps), ret)
+            }
+            _ => (param_gtys, ret_goty),
+        };
         // Higher-order list-combinator closure: `List.map (\x -> …) xs`,
         // `List.foldl (\x acc -> …) z xs`. When arg 0 is a lambda and the LAST arg
         // is list-shaped, the closure's element param IS the list's element type.
@@ -6624,6 +7037,18 @@ impl<'a> Ctx<'a> {
                 None
             };
         let c = self.lower_expr(callee, &GoTy::Any);
+        // The instantiation `F[targs]` as a value: the callee of a partial or
+        // an over-application (an exact one becomes a `GenericCall` below).
+        let c = match (&generic_call, &param_gtys) {
+            (Some((go, targs)), Some(ps)) => GoExpr::new(
+                GoExprKind::Ident(format!(
+                    "{go}[{}]",
+                    targs.iter().map(render_goty).collect::<Vec<_>>().join(", ")
+                )),
+                GoTy::Func(ps.clone(), Box::new(ret_goty.clone())),
+            ),
+            _ => c,
+        };
         // A non-`Def` callee (a typed Go func *value* — e.g. the checkbox cfg's
         // `OnChange func(bool) any` struct field) carries its param types in its
         // own lowered Go func type. Derive the arg-coercion targets from it so an
@@ -6758,6 +7183,10 @@ impl<'a> Ctx<'a> {
             // site that mentions them.
             self.register_used(&targs);
             return GoExpr::new(GoExprKind::GenericCall(sym.to_string(), targs, largs), ret);
+        }
+        if let Some((go, targs)) = generic_call {
+            self.register_used(&targs);
+            return GoExpr::new(GoExprKind::GenericCall(go, targs, largs), ret_goty);
         }
         GoExpr::new(GoExprKind::Call(Box::new(c), largs), ret_goty)
     }
@@ -7488,7 +7917,7 @@ impl<'a> Ctx<'a> {
         if args.len() == 1 && go == "rt.List_reverseAny" {
             let xs = Self::kernel_to_kernel(self.lower_expr(args[0], &GoTy::Any));
             if let GoTy::Slice(e) = &xs.ty {
-                if provable(e) {
+                if self.slice_elem_ok(e) {
                     let elem = (**e).clone();
                     let ret = xs.ty.clone();
                     let call = GoExpr::new(
@@ -7639,7 +8068,7 @@ impl<'a> Ctx<'a> {
             let k = self.lower_expr(args[0], &GoTy::Any);
             let xs = Self::kernel_to_kernel(self.lower_expr(args[1], &GoTy::Any));
             if let (GoTy::Bare(Prim::Int), GoTy::Slice(e)) = (&k.ty, &xs.ty) {
-                if provable(e) {
+                if self.slice_elem_ok(e) {
                     let elem = (**e).clone();
                     let ret = xs.ty.clone();
                     let typed = if go == "rt.List_take" {
@@ -7661,7 +8090,7 @@ impl<'a> Ctx<'a> {
             if let Some((typed, ret)) = list_unary_prim_twin(go) {
                 let xs = self.lower_expr(args[0], &GoTy::Any);
                 if let GoTy::Slice(e) = &xs.ty {
-                    if provable(e) {
+                    if self.slice_elem_ok(e) {
                         let elem = (**e).clone();
                         let call = GoExpr::new(
                             GoExprKind::GenericCall(typed.to_string(), vec![elem], vec![xs]),
@@ -7674,6 +8103,42 @@ impl<'a> Ctx<'a> {
                 // already lowered above rather than lowered a second time.
                 let wxs = self.widen(xs);
                 return self.kernel_call_lowered(go, vec![wxs], actual);
+            }
+        }
+        // `Task.map f t` / `Task.sequence ts` over proven Go types: the typed
+        // twins `rt.Task_mapT[E, A, B]` / `rt.Task_sequenceT[E, A]`
+        // (`runtime-go/rt/rt.go`), see `task_map_plan` / `task_sequence_plan`.
+        // Unproven: the erased call, as before.
+        if args.len() == 2 && go == "rt.Task_map" {
+            if let Some((targs, slots, ret)) = self.task_map_plan(args) {
+                let f = self.lower_expr(args[0], &slots[0]);
+                let t = self.lower_expr(args[1], &slots[1]);
+                if f.ty == slots[0] && t.ty == slots[1] {
+                    self.register_used(&targs);
+                    let call = GoExpr::new(
+                        GoExprKind::GenericCall("rt.Task_mapT".into(), targs, vec![f, t]),
+                        ret,
+                    );
+                    return self.coerce_if_needed(call, actual);
+                }
+                let wf = self.widen(f);
+                let wt = self.widen(Self::kernel_to_kernel(t));
+                return self.kernel_call_lowered(go, vec![wf, wt], actual);
+            }
+        }
+        if args.len() == 1 && go == "rt.Task_sequence" {
+            if let Some((targs, slot, ret)) = self.task_sequence_plan(args[0]) {
+                let ts = self.lower_expr(args[0], &slot);
+                if ts.ty == slot {
+                    self.register_used(&targs);
+                    let call = GoExpr::new(
+                        GoExprKind::GenericCall("rt.Task_sequenceT".into(), targs, vec![ts]),
+                        ret,
+                    );
+                    return self.coerce_if_needed(call, actual);
+                }
+                let wts = self.widen(ts);
+                return self.kernel_call_lowered(go, vec![wts], actual);
             }
         }
         let lowered: Vec<GoExpr> = args
@@ -7752,14 +8217,16 @@ impl<'a> Ctx<'a> {
     /// generalised to a kernel-to-kernel edge, floor check §1: the slot is `any`,
     /// so no narrowing is required at all. Only an R5 narrowing of a DIRECT
     /// kernel call is dropped; a narrowing of any other value (a user def, a
-    /// literal, an FFI return) is kept.
+    /// literal, an FFI return) is kept. The `rt.`-call test decides that, not
+    /// the reason: a direct kernel call narrowed by `coerce_if_needed` (R1)
+    /// carries `FfiReturn`, and dropping it is the same edge.
     fn kernel_to_kernel(e: GoExpr) -> GoExpr {
         let (kind, ty) = e.into_parts();
         match kind {
             GoExprKind::Coerce {
                 inner,
                 from: GoTy::Any,
-                reason: CoerceReason::FfiReturn,
+                reason: CoerceReason::KernelReturn | CoerceReason::FfiReturn,
                 ..
             } if matches!(&inner.kind, GoExprKind::Call(f, _)
                 if matches!(&f.kind, GoExprKind::Ident(n) if n.starts_with("rt.")))
@@ -8100,7 +8567,7 @@ impl<'a> Ctx<'a> {
                     return None;
                 };
                 let b = self.probe_goty(args[1]);
-                if !provable(&a) || !provable(&b) {
+                if !self.proven(&a) || !self.proven(&b) {
                     return None;
                 }
                 let want_cb = GoTy::Func(vec![a.clone(), b.clone()], Box::new(b.clone()));
@@ -8132,7 +8599,7 @@ impl<'a> Ctx<'a> {
                 let Ok(a) = self.probe_goty(args[1]).into_slice() else {
                     return None;
                 };
-                if !provable(&a) {
+                if !self.proven(&a) {
                     return None;
                 }
                 let want_cb = GoTy::Func(vec![a.clone()], Box::new(GoTy::Bare(Prim::Bool)));
@@ -8185,7 +8652,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let (e, a) = (ta[0].clone(), ta[1].clone());
-        if !provable(&e) || !provable(&a) || matches!(a, GoTy::Func(..)) {
+        if !self.proven(&e) || !self.proven(&a) || matches!(a, GoTy::Func(..)) {
             return None;
         }
         Some((vec![e, a.clone()], vec![a.clone(), r.clone()], a))
@@ -8240,8 +8707,9 @@ impl<'a> Ctx<'a> {
         // still known at emit time (doc 14 §1). `E`, a type parameter and an
         // anonymous struct stay refused. Any other callback keeps `provable`.
         let lambda = matches!(&self.body.exprs[args[0]], Expr::Lambda { .. });
-        let proven = |t: &GoTy| provable(t) || (lambda && provable_or_any(t));
-        if !prefix.iter().all(provable) || !proven(&a) || matches!(a, GoTy::Func(..)) {
+        let own = self.own_tparams().to_vec();
+        let proven = |t: &GoTy| provable(t, &own) || (lambda && provable_or_any(t, &own));
+        if !prefix.iter().all(|t| provable(t, &own)) || !proven(&a) || matches!(a, GoTy::Func(..)) {
             return None;
         }
         let (ps, r) = closure::split_function_type(&self.probe_goty(args[0]), 1)?;
@@ -8293,7 +8761,7 @@ impl<'a> Ctx<'a> {
         let GoTy::Named(n, ta) = &r else {
             return None;
         };
-        if n != "rt.SkyResult" || ta.len() != 2 || !provable(&r) {
+        if n != "rt.SkyResult" || ta.len() != 2 || !self.proven(&r) {
             return None;
         }
         let (e, a) = (ta[0].clone(), ta[1].clone());
@@ -8301,7 +8769,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let (ps, f) = closure::split_function_type(&self.probe_goty(args[0]), 1)?;
-        if ps != vec![e.clone()] || !provable(&f) || matches!(f, GoTy::Func(..)) {
+        if ps != vec![e.clone()] || !self.proven(&f) || matches!(f, GoTy::Func(..)) {
             return None;
         }
         if !self.monad_callback_reaches_slot(args[0], &[e.clone()], &f) {
@@ -8310,6 +8778,93 @@ impl<'a> Ctx<'a> {
         let out = GoTy::Named("rt.SkyResult".into(), vec![f.clone(), a.clone()]);
         let cb = GoTy::Func(vec![e.clone()], Box::new(f.clone()));
         Some((vec![e, f, a], vec![cb, r], out))
+    }
+
+    /// `Task.map f t` whose task and callback lower to proven Go types: the
+    /// typed generic `rt.Task_mapT[E, A, B]` (`rt.go`), with `f` lowered at
+    /// `func(A) B` and `t` at `rt.SkyTask[E, A]`.
+    ///
+    /// Doc 14: origin R5 (`rt.Task_map` is `func(any, any) any`, so the call
+    /// site narrows its result, `kernel_call_lowered`) and, for the callback,
+    /// R2: a typed callback in the erased `any` slot gets an eta wrapper that
+    /// narrows its argument (`eta_narrow`, an `rt.As*` / `rt.Coerce` per
+    /// call). Lever §5.3, a typed kernel entry point. Floor check (§1): `E`
+    /// and `A` are read off the Go type the task lowers to, `B` off the
+    /// callback's, and `provable` refuses `any`, a type parameter and an
+    /// anonymous struct, so every shape is known at emit time. A lambda
+    /// callback may bind an `any`-represented value (as `and_then_plan`). A
+    /// func payload and a kernel callback keep the erased call. The result is a `rt.SkyTask`,
+    /// whose narrowing between instantiations is a phantom pointer copy
+    /// (`TaskCoerceT`), so no cost moves into a rebuild. Semantics:
+    /// `runtime-go/rt/task_twins_test.go`. Gate: `coerce-floor` and
+    /// `project/tests/task_typed_emit.rs`.
+    fn task_map_plan(&mut self, args: &[ExprId]) -> Option<(Vec<GoTy>, Vec<GoTy>, GoTy)> {
+        if args.len() != 2 {
+            return None;
+        }
+        let t = self.probe_goty(args[1]);
+        let GoTy::Named(n, ta) = &t else {
+            return None;
+        };
+        if n != "rt.SkyTask" || ta.len() != 2 {
+            return None;
+        }
+        let (e, a) = (ta[0].clone(), ta[1].clone());
+        let lambda = matches!(&self.body.exprs[args[0]], Expr::Lambda { .. });
+        // A kernel callback (`Task.map String.fromInt t`) stays erased: in the
+        // erased slot it is the bare `rt.String_fromInt` and narrows nothing at
+        // the call site, where a typed slot gives it an eta wrapper with an
+        // `rt.AsString` per call (measured: one more `narrow` token). The twin
+        // would move the cost, not remove it.
+        let kernel_cb = match &self.body.exprs[args[0]] {
+            Expr::Var(Res::Kernel { .. }) => true,
+            Expr::Var(Res::Def(d)) => self.kernel_alias.contains_key(d),
+            _ => false,
+        };
+        let own = self.own_tparams().to_vec();
+        let proven = |t: &GoTy| provable(t, &own) || (lambda && provable_or_any(t, &own));
+        if kernel_cb || !self.proven(&e) || !proven(&a) || matches!(a, GoTy::Func(..)) {
+            return None;
+        }
+        let (ps, b) = closure::split_function_type(&self.probe_goty(args[0]), 1)?;
+        if ps != vec![a.clone()] || !proven(&b) || matches!(b, GoTy::Func(..)) {
+            return None;
+        }
+        if !self.monad_callback_reaches_slot(args[0], &[a.clone()], &b) {
+            return None;
+        }
+        let cb = GoTy::Func(vec![a.clone()], Box::new(b.clone()));
+        let ret = GoTy::Named("rt.SkyTask".into(), vec![e.clone(), b.clone()]);
+        Some((vec![e, a, b], vec![cb, t], ret))
+    }
+
+    /// `Task.sequence ts` over a proven `[]rt.SkyTask[E, A]`: the typed
+    /// generic `rt.Task_sequenceT[E, A]` (`rt.go`), which returns
+    /// `rt.SkyTask[E, []A]`. Doc 14: origin R5 (`rt.Task_sequence` returns
+    /// `any`), lever §5.3. Floor check (§1): `E` and `A` are read off the Go
+    /// type the list lowers to and `provable` refuses `any`, a type parameter
+    /// and an anonymous struct. A func payload keeps the erased call.
+    /// Semantics: `runtime-go/rt/task_twins_test.go`.
+    fn task_sequence_plan(&mut self, list: ExprId) -> Option<(Vec<GoTy>, GoTy, GoTy)> {
+        let ts = self.probe_goty(list);
+        let GoTy::Slice(el) = &ts else {
+            return None;
+        };
+        let GoTy::Named(n, ta) = &**el else {
+            return None;
+        };
+        if n != "rt.SkyTask" || ta.len() != 2 || !self.proven(el) {
+            return None;
+        }
+        let (e, a) = (ta[0].clone(), ta[1].clone());
+        if matches!(a, GoTy::Func(..)) {
+            return None;
+        }
+        let ret = GoTy::Named(
+            "rt.SkyTask".into(),
+            vec![e.clone(), GoTy::Slice(Box::new(a.clone()))],
+        );
+        Some((vec![e, a], ts, ret))
     }
 
     /// Keep the declarations of the named types in `targs` past the
@@ -8349,7 +8904,17 @@ impl<'a> Ctx<'a> {
         let Ok((f_ps, f_r)) = f.ty.clone().into_func() else {
             return erased(self, f, xs);
         };
-        if !provable(&elem) {
+        // #230: an element type that holds `any` (`[]any`, the list of an
+        // erased def, doc 14 R12) is still the list's exact Go type. The typed
+        // twin instantiated at it is exact when the callback already takes
+        // that very type, so nothing is narrowed per element; the result slice
+        // is then built at the callback's own result type, and the call site
+        // no longer narrows the erased `[]any` back (R5).
+        let elem_param = match hof {
+            ListHof::IndexedMap => f_ps.get(1),
+            _ => f_ps.first(),
+        };
+        if !self.proven(&elem) && !(self.proven_or_any(&elem) && elem_param == Some(&elem)) {
             return erased(self, f, xs);
         }
         // A KERNEL referenced as a VALUE is the one node whose `GoTy` does not
@@ -8380,7 +8945,7 @@ impl<'a> Ctx<'a> {
         // against what the helper's Go signature actually produces.
         let (want_cb, targs, out) = match hof {
             ListHof::Map => {
-                if f_ps.len() != 1 || !provable(&f_r) {
+                if f_ps.len() != 1 || !self.proven(&f_r) {
                     return erased(self, f, xs);
                 }
                 let b = f_r.clone();
@@ -8423,7 +8988,7 @@ impl<'a> Ctx<'a> {
                 if f_ps.len() != 1
                     || n != "rt.SkyMaybe"
                     || margs.len() != 1
-                    || !(provable(&margs[0]) || margs[0] == GoTy::Any)
+                    || !(self.proven(&margs[0]) || margs[0] == GoTy::Any)
                 {
                     return erased(self, f, xs);
                 }
@@ -8438,7 +9003,7 @@ impl<'a> Ctx<'a> {
                 // `Int -> a -> b`, spine-collapsed to a 2-ary Go func. The index
                 // param is `int` in the typed shape; today it arrives `any` and
                 // the body re-narrows it with `rt.AsInt`.
-                if f_ps.len() != 2 || !provable(&f_r) {
+                if f_ps.len() != 2 || !self.proven(&f_r) {
                     return erased(self, f, xs);
                 }
                 let b = f_r.clone();
@@ -8508,14 +9073,14 @@ impl<'a> Ctx<'a> {
         let mut elems: Vec<GoTy> = Vec::with_capacity(lists.len());
         for l in &lists {
             match l.ty.clone().into_slice() {
-                Ok(e) if provable(&e) => elems.push(e),
+                Ok(e) if self.proven(&e) => elems.push(e),
                 _ => return erased(self, f, lists),
             }
         }
         let Ok((f_ps, f_r)) = f.ty.clone().into_func() else {
             return erased(self, f, lists);
         };
-        if f_ps.len() != lists.len() || !provable(&f_r) {
+        if f_ps.len() != lists.len() || !self.proven(&f_r) {
             return erased(self, f, lists);
         }
         // A kernel referenced as a value types as its inferred Sky shape, not
@@ -8558,6 +9123,14 @@ impl<'a> Ctx<'a> {
             ),
             GoTy::Any,
         );
+        // `rt.Ffi_call` / `Ffi_callPure` / `Ffi_callTask` (the stdlib's own
+        // `Sky.Ffi` calls) return whatever the Go function returns: a genuine
+        // Go FFI return (doc 14 R4, floor), not a kernel return (R5).
+        let reason = if go.starts_with("rt.Ffi_") {
+            CoerceReason::FfiReturn
+        } else {
+            CoerceReason::KernelReturn
+        };
         if *actual == GoTy::Any {
             call
         } else {
@@ -8566,7 +9139,7 @@ impl<'a> Ctx<'a> {
                     inner: Box::new(call),
                     from: GoTy::Any,
                     to: actual.clone(),
-                    reason: CoerceReason::FfiReturn,
+                    reason,
                 },
                 actual.clone(),
             )
@@ -8787,7 +9360,7 @@ impl<'a> Ctx<'a> {
                 // already fast-paths that pair without reflect, so re-pointing it
                 // would add a call site and buy nothing.
                 if let (GoTy::Slice(le), GoTy::Slice(re)) = (&l.ty, &r.ty) {
-                    if le == re && provable(le) {
+                    if le == re && self.proven(le) {
                         let elem = (**le).clone();
                         let out = GoTy::Slice(Box::new(elem.clone()));
                         let call = GoExpr::new(
@@ -8839,7 +9412,7 @@ impl<'a> Ctx<'a> {
                         Some(l.clone())
                     } else if t == GoTy::Any {
                         Some(self.widen(l.clone()))
-                    } else if l.ty == GoTy::Any && provable(&t) {
+                    } else if l.ty == GoTy::Any && self.proven(&t) {
                         Some(self.coerce_if_needed(l.clone(), &t))
                     } else {
                         None
@@ -10141,14 +10714,37 @@ impl<'a> Ctx<'a> {
                     .collect();
             }
         }
+        // The declared field types are over the record's OWN type variables;
+        // the field `_u.F` has the type of the BASE'S instantiation
+        // (`Holder_R[T1]` in a generic def, `Holder_R[int]` at `Holder Int`).
+        // Map each record parameter to the base's type argument, as a record
+        // literal does (`lower_record`), so a field mentioning a parameter is
+        // written at its instantiated type, never at the erased one (#229: a
+        // `struct{ Held Wiring_R[any] }` assigned to a `Wiring_R[T1]` field
+        // failed `go build`).
+        let inst: HashMap<Name, GoTy> = match &uty {
+            GoTy::Named(n, args) if !args.is_empty() => self
+                .env
+                .record_params
+                .get(n)
+                .map(|params| params.iter().cloned().zip(args.iter().cloned()).collect())
+                .unwrap_or_default(),
+            _ => HashMap::new(),
+        };
         let mut stmts = vec![GoStmt::Short("_u".into(), b)];
         let uref = GoExpr::new(GoExprKind::Ident("_u".into()), uty.clone());
         for (n, v) in fields {
             let cap = capitalize(n.as_str());
-            let expected = field_tys
-                .get(&cap)
-                .map(|t| self.goty(t))
-                .unwrap_or(GoTy::Any);
+            let expected = match field_tys.get(&cap) {
+                Some(t) if !inst.is_empty() => {
+                    let m = self.cur_module.clone();
+                    let gt = sky_ty_to_go_params(t, self.env, Some(&m), &inst);
+                    self.register_used(std::slice::from_ref(&gt));
+                    gt
+                }
+                Some(t) => self.goty(t),
+                None => GoTy::Any,
+            };
             let lowered = self.lower_expr(*v, &expected);
             stmts.push(GoStmt::AssignField(uref.clone(), cap, lowered));
         }
@@ -12295,6 +12891,28 @@ fn kernel_typed_return_twin(go: &str, nargs: usize) -> Option<TypedTwin> {
             vec![None],
             GoTy::Named(CANVAS_FONT_GO.into(), vec![]),
         ),
+        // #230: the largest kernel-return families of the coerce-floor census
+        // (docs/coverage/coerce-floor-reasons.tsv) with one result type and
+        // no typed-parameter twin: erased-argument twins that assert it
+        // (runtime-go/rt/kernel_twins.go, TestErasedArgumentTwinsMatchErased).
+        // `Basics_errorToStringT` is the pre-existing twin, the same body.
+        ("rt.Char_toCode", 1) => twin("rt.Char_toCodeAnyT", vec![None], int()),
+        ("rt.Basics_errorToString", 1) => twin("rt.Basics_errorToStringT", vec![None], str_()),
+        ("rt.Encoding_base64Encode", 1) => twin("rt.Encoding_base64EncodeAnyT", vec![None], str_()),
+        ("rt.Bytes_length", 1) => twin("rt.Bytes_lengthT", vec![None], int()),
+        ("rt.String_padLeft", 3) => twin("rt.String_padLeftT", vec![None, None, None], str_()),
+        ("rt.String_padRight", 3) => twin("rt.String_padRightT", vec![None, None, None], str_()),
+        ("rt.String_repeat", 2) => twin("rt.String_repeatT", vec![None, None], str_()),
+        ("rt.Crypto_hmacSha256", 2) => twin("rt.Crypto_hmacSha256T", vec![None, None], str_()),
+        ("rt.Crypto_constantTimeEqual", 2) => {
+            twin("rt.Crypto_constantTimeEqualT", vec![None, None], bool_())
+        }
+        ("rt.Time_format", 2) => twin("rt.Time_formatT", vec![None, None], str_()),
+        ("rt.Db_snakeName", 1) => twin("rt.Db_snakeNameT", vec![None], str_()),
+        ("rt.Db_dialect", 1) => twin("rt.Db_dialectT", vec![None], str_()),
+        ("rt.Db_storeProblem", 2) => twin("rt.Db_storeProblemT", vec![None, None], str_()),
+        ("rt.Codec_autoSchema", 2) => twin("rt.Codec_autoSchemaT", vec![None, None], str_()),
+        ("rt.Codec_colTypeKind", 1) => twin("rt.Codec_colTypeKindT", vec![None], str_()),
         _ => None,
     }
 }
@@ -12320,6 +12938,13 @@ fn kernel_typed_return_alt(go: &str, nargs: usize) -> Option<TypedTwin> {
             ret: GoTy::Bare(Prim::Str),
         })
     };
+    let erased = |symbol: &'static str, n: usize, ret: GoTy| {
+        Some(TypedTwin {
+            symbol,
+            params: vec![None; n],
+            ret,
+        })
+    };
     match (go, nargs) {
         ("rt.Math_min", 2) => twin("rt.Math_minFloatT", float()),
         ("rt.Math_max", 2) => twin("rt.Math_maxFloatT", float()),
@@ -12327,6 +12952,13 @@ fn kernel_typed_return_alt(go: &str, nargs: usize) -> Option<TypedTwin> {
         ("rt.String_right", 2) => erased2("rt.String_rightT"),
         ("rt.String_dropLeft", 2) => erased2("rt.String_dropLeftT"),
         ("rt.String_dropRight", 2) => erased2("rt.String_dropRightT"),
+        // #230: the erased-argument form of a twin whose primary takes typed
+        // parameters, for a call whose argument lowers to `any`.
+        ("rt.String_fromInt", 1) => erased("rt.String_fromIntAnyT", 1, GoTy::Bare(Prim::Str)),
+        ("rt.String_join", 2) => erased("rt.String_joinAnyT", 2, GoTy::Bare(Prim::Str)),
+        ("rt.Math_round", 1) => erased("rt.Math_roundAnyT", 1, GoTy::Bare(Prim::Int)),
+        ("rt.Basics_modBy", 2) => erased("rt.Basics_modByAnyT", 2, GoTy::Bare(Prim::Int)),
+        ("rt.Basics_not", 1) => erased("rt.Basics_notAnyT", 1, GoTy::Bare(Prim::Bool)),
         _ => None,
     }
 }
@@ -12406,32 +13038,47 @@ impl ListHof {
 ///
 /// Recursive, because a `Named`'s type arguments and a `Slice`'s element are
 /// just as capable of being erased as the outer type is.
-fn provable(t: &GoTy) -> bool {
+///
+/// `own` lists the type parameters of the generic def being lowered (#229):
+/// inside its body they are in scope, so a twin may name them
+/// (`rt.List_lengthT[T1]`). Everywhere else it is empty.
+fn provable(t: &GoTy, own: &[String]) -> bool {
     // One level per level of the tree it walks: grow the stack on demand.
     base::ensure_stack(|| match t {
-        GoTy::Any | GoTy::TyVar(_) | GoTy::Struct(_) => false,
+        GoTy::TyVar(n) => own.contains(n),
+        GoTy::Any | GoTy::Struct(_) => false,
         GoTy::Bare(_) | GoTy::Unit => true,
-        GoTy::Slice(e) => provable(e),
-        GoTy::Map(k, v) => provable(k) && provable(v),
-        GoTy::Tuple(es) => es.iter().all(provable),
-        GoTy::Named(_, args) => args.iter().all(provable),
-        GoTy::Func(ps, r) => ps.iter().all(provable) && provable(r),
+        GoTy::Slice(e) => provable(e, own),
+        GoTy::Map(k, v) => provable(k, own) && provable(v, own),
+        GoTy::Tuple(es) => es.iter().all(|e| provable(e, own)),
+        GoTy::Named(_, args) => args.iter().all(|a| provable(a, own)),
+        GoTy::Func(ps, r) => ps.iter().all(|p| provable(p, own)) && provable(r, own),
     })
+}
+
+/// The element type of a list a STRUCTURAL list twin (`reverse`, `take`,
+/// `drop`, `length`, `isEmpty`) may be instantiated at: the twin only moves
+/// or counts elements, so any Go type the list really has is exact, `any`
+/// included (`[]any`, #230). A type parameter and an anonymous struct are
+/// still refused (`provable_or_any`).
+fn slice_elem_exact(e: &GoTy, own: &[String]) -> bool {
+    provable_or_any(e, own)
 }
 
 /// `provable`, with `any` accepted at any depth: the Go type of a value whose
 /// Sky type is `any`-represented (`Json.Encode.Value`). A type parameter and
 /// an anonymous struct are still refused. Used only where the consumer is a
 /// lambda lowered at the same slot (`and_then_plan`).
-fn provable_or_any(t: &GoTy) -> bool {
+fn provable_or_any(t: &GoTy, own: &[String]) -> bool {
     base::ensure_stack(|| match t {
+        GoTy::TyVar(n) => own.contains(n),
         GoTy::Any | GoTy::Bare(_) | GoTy::Unit => true,
-        GoTy::TyVar(_) | GoTy::Struct(_) => false,
-        GoTy::Slice(e) => provable_or_any(e),
-        GoTy::Map(k, v) => provable_or_any(k) && provable_or_any(v),
-        GoTy::Tuple(es) => es.iter().all(provable_or_any),
-        GoTy::Named(_, args) => args.iter().all(provable_or_any),
-        GoTy::Func(ps, r) => ps.iter().all(provable_or_any) && provable_or_any(r),
+        GoTy::Struct(_) => false,
+        GoTy::Slice(e) => provable_or_any(e, own),
+        GoTy::Map(k, v) => provable_or_any(k, own) && provable_or_any(v, own),
+        GoTy::Tuple(es) => es.iter().all(|e| provable_or_any(e, own)),
+        GoTy::Named(_, args) => args.iter().all(|a| provable_or_any(a, own)),
+        GoTy::Func(ps, r) => ps.iter().all(|p| provable_or_any(p, own)) && provable_or_any(r, own),
     })
 }
 

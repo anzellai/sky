@@ -21,11 +21,19 @@ package console_app
 import (
 	"bufio"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base32"
+	"encoding/binary"
+	"fmt"
+	"html"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -39,7 +47,18 @@ import (
 var (
 	consoleHostOnce sync.Once
 	consoleHostURL  string
+	// consoleAuditDir holds the shared host's audit file. The host lives for
+	// the whole package run, so TestMain removes it after every test.
+	consoleAuditDir string
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if consoleAuditDir != "" {
+		os.RemoveAll(consoleAuditDir)
+	}
+	os.Exit(code)
+}
 
 // consoleHost starts ONE host server with the embedded console mounted the
 // way an app mounts it (a sub-app mount can happen once per process).
@@ -50,6 +69,13 @@ func consoleHost(t *testing.T) string {
 		os.Setenv("SKY_CONSOLE_AUTH", "token")
 		os.Setenv("SKY_CONSOLE_TOKEN", "console-live-data-test-token-0123456789")
 		os.Unsetenv("SKY_CONSOLE_INTERNAL_TOKEN")
+		// The token sign-in takes the optional second factor (#412), and the
+		// console writes an audit event per sign-in: into a temporary file.
+		os.Setenv("SKY_CONSOLE_TOTP_SECRET", consoleTestTotpSecret)
+		if dir, err := os.MkdirTemp("", "sky-console-audit-"); err == nil {
+			consoleAuditDir = dir
+			os.Setenv("SKY_AUDIT_PATH", filepath.Join(dir, "audit.jsonl"))
+		}
 		rt.SetProductionMode(true)
 		rt.ResetConsoleAuthStateForTesting()
 		telemetry.ResetDefault()
@@ -139,9 +165,24 @@ func TestConsoleSSE_PushesLiveHeaderAfterLogin(t *testing.T) {
 	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	// The first step: the token. With the TOTP secret set, the code is next.
 	resp, err := client.PostForm(base+"/_sky/console/_login", url.Values{"token": {os.Getenv("SKY_CONSOLE_TOKEN")}})
 	if err != nil {
 		t.Fatalf("login: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	m := regexp.MustCompile(`name="pending" value="([^"]+)"`).FindSubmatch(body)
+	if resp.StatusCode != http.StatusOK || m == nil {
+		t.Fatalf("login: status %d and no code form, want 200 with the code form", resp.StatusCode)
+	}
+	// The second step: the code, with the pending token the first step signed.
+	resp, err = client.PostForm(base+"/_sky/console/_login", url.Values{
+		"pending": {html.UnescapeString(string(m[1]))},
+		"code":    {consoleTestTotpCode(t, time.Now())},
+	})
+	if err != nil {
+		t.Fatalf("login code: %v", err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
@@ -190,4 +231,25 @@ func TestConsoleSSE_PushesLiveHeaderAfterLogin(t *testing.T) {
 		tail = tail[len(tail)-600:]
 	}
 	t.Fatalf("no frame carried the live header (\"prod · uptime N\") within 12 s; last data: %s", tail)
+}
+
+// consoleTestTotpSecret is the console's TOTP secret in these tests (base32).
+const consoleTestTotpSecret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+// consoleTestTotpCode is the RFC 6238 code (HMAC-SHA-1, 30 s, 6 digits) an
+// authenticator app shows for consoleTestTotpSecret at now.
+func consoleTestTotpCode(t *testing.T, now time.Time) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(consoleTestTotpSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(now.Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	off := sum[len(sum)-1] & 0x0f
+	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
+	return fmt.Sprintf("%06d", v%1000000)
 }

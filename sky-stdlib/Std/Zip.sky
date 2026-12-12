@@ -42,6 +42,7 @@
 -- **Where it runs.** On the server (and in a CLI). A Sky.Spa app reads and
 -- writes archives in its backend: the split sends every `Std.Zip` call to the
 -- server.
+-- @stability stable
 module Std.Zip exposing
     ( Entry
     , EntryInfo

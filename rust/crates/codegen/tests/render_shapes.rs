@@ -169,6 +169,22 @@ fn renders_coerce_slice_via_aslistt() {
     assert_eq!(render_expr(&e), "/* FFI return */ rt.AsListT[int](xs)");
 }
 
+/// A runtime kernel's result narrowing names its own origin (doc 14 R5, #230),
+/// so the census counts it apart from a Go FFI return.
+#[test]
+fn kernel_return_coerce_names_its_reason() {
+    let e = GoExpr::new(
+        GoExprKind::Coerce {
+            inner: Box::new(ident("k")),
+            from: GoTy::Any,
+            to: GoTy::Bare(Prim::Str),
+            reason: CoerceReason::KernelReturn,
+        },
+        GoTy::Bare(Prim::Str),
+    );
+    assert_eq!(render_expr(&e), "/* kernel return */ rt.AsString(k)");
+}
+
 #[test]
 fn renders_coerce_dict_via_asmapt() {
     // The #166 Std.Db shape: a Dict-valued field narrows via rt.AsMapT[V]

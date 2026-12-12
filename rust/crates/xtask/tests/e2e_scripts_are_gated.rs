@@ -13,6 +13,8 @@
 //!   slow gate ends as a harness verdict, not a cancelled job (G-18).
 //! - The release job signs a build-provenance attestation for every published
 //!   asset, and holds the permissions that needs (F-9).
+//! - The release job signs every asset with cosign keyless signing, and checks
+//!   every signature (and its falsifiers) before it publishes (#409, #408).
 
 #[path = "support/yaml.rs"]
 mod yaml;
@@ -285,6 +287,119 @@ fn the_release_job_attests_the_published_assets() {
         .and_then(|p| p.as_str())
         .unwrap_or("");
     assert_eq!(subject, "release/*", "every published asset is attested");
+}
+
+/// #409: after the attestations and before the publish, the release job
+/// signs every asset with the pinned cosign (keyless: the job's OIDC token,
+/// no stored key), then checks every signature against the release identity,
+/// runs the checkers `sky upgrade` and install.sh use, and the falsifiers.
+#[test]
+fn the_release_job_signs_and_verifies_every_asset() {
+    let doc = release();
+    let job = doc
+        .get("jobs")
+        .and_then(|j| j.get("release"))
+        .expect("release job");
+    assert_eq!(
+        job.pointer("/permissions/id-token")
+            .and_then(|x| x.as_str()),
+        Some("write"),
+        "keyless signing needs the job's OIDC token"
+    );
+    let steps = job.get("steps").and_then(|s| s.as_array()).expect("steps");
+    let run_pos = |needle: &str| {
+        steps
+            .iter()
+            .position(|s| {
+                s.get("run")
+                    .and_then(|r| r.as_str())
+                    .is_some_and(|r| r.contains(needle))
+            })
+            .unwrap_or_else(|| panic!("no release step runs `{needle}`"))
+    };
+    let uses_pos = |prefix: &str| {
+        steps
+            .iter()
+            .rposition(|s| {
+                s.get("uses")
+                    .and_then(|u| u.as_str())
+                    .is_some_and(|u| u.starts_with(prefix))
+            })
+            .unwrap_or_else(|| panic!("no release step uses `{prefix}`"))
+    };
+    let sums = run_pos("> checksums.txt");
+    let attest = uses_pos("actions/attest-");
+    let sign = run_pos("scripts/ci/release-signatures.sh sign release");
+    let verify = run_pos("scripts/ci/release-signatures.sh verify release \"$GITHUB_REF_NAME\"");
+    let publish = uses_pos("softprops/action-gh-release@");
+    assert!(
+        sums < attest && attest < sign && sign < verify && verify < publish,
+        "checksums, attestations, sign, verify, publish (got {sums} {attest} {sign} {verify} {publish})"
+    );
+    for s in &steps[sign..=verify] {
+        assert!(
+            s.get("continue-on-error").is_none(),
+            "a signing step may not continue on error"
+        );
+    }
+
+    // The script: cosign keyless with the pinned signing config, a bundle per
+    // asset, verify-blob with the exact identity and issuer, the users'
+    // checkers, and each falsifier.
+    let script = std::fs::read_to_string(root().join("scripts/ci/release-signatures.sh"))
+        .expect("read scripts/ci/release-signatures.sh");
+    for want in [
+        "supply-chain.sh\" tools cosign",
+        "sign-blob --yes",
+        "--signing-config \"$ROOT/.github/sigstore/signing-config.json\"",
+        "--bundle \"$f.sigstore.json\"",
+        "verify-blob --bundle",
+        "--certificate-identity",
+        "--certificate-oidc-issuer \"$ISSUER\"",
+        "ISSUER=\"https://token.actions.githubusercontent.com\"",
+        "REPO_URL/.github/workflows/release.yml@refs/tags/",
+        "__verify-release-signature",
+        "verify_bundle_openssl",
+        "falsifier: cosign accepted a tampered archive",
+        "falsifier: sky accepted a tampered checksums.txt",
+        "falsifier: install.sh accepted a tampered checksums.txt",
+        "falsifier: cosign accepted the identity of another tag",
+    ] {
+        assert!(script.contains(want), "release-signatures.sh lost `{want}`");
+    }
+    assert!(
+        !script.contains("--key"),
+        "signing is keyless: no stored key"
+    );
+
+    // cosign is pinned by version and SHA-256 for the runner.
+    let pins = std::fs::read_to_string(root().join("scripts/ci/supply-chain.sh")).unwrap();
+    assert!(
+        pins.lines().any(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            f.len() == 6
+                && f[0] == "cosign"
+                && f[2] == "linux-x64"
+                && f[4].len() == 64
+                && f[4].chars().all(|c| c.is_ascii_hexdigit())
+        }),
+        "supply-chain.sh pins cosign for linux-x64 by SHA-256"
+    );
+
+    // The signing config names the Rekor v1 log only: the bundle keeps the
+    // signed entry timestamp that `sky upgrade` and install.sh check.
+    let cfg: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root().join(".github/sigstore/signing-config.json")).unwrap(),
+    )
+    .unwrap();
+    let logs = cfg["rekorTlogUrls"].as_array().expect("rekorTlogUrls");
+    assert!(
+        !logs.is_empty()
+            && logs
+                .iter()
+                .all(|l| l["majorApiVersion"] == 1 && l["url"] == "https://rekor.sigstore.dev"),
+        "the signing config must name the Rekor v1 log only: {logs:?}"
+    );
 }
 
 /// Every `scripts/*-e2e.sh` runs in EXACTLY ONE release gate job.
