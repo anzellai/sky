@@ -138,15 +138,14 @@ build. Do not write an `on…` attribute or `srcdoc`: Sky does not write them.
 Bind events with `Std.Html.Events` / `Ui.on…`. See AGENTS.md "Production gate".
 In production every shared secret (`SKY_CONSOLE_TOKEN`, `SKY_ADMIN_TOKEN`,
 `SKY_CONSOLE_HUB_TOKEN`, …) must be 32 bytes or more (`openssl rand -hex 32`),
-or the app refuses to start. A PostgreSQL or Redis host that is not loopback
-needs verified TLS in production (`sslmode=verify-full`, `rediss://`), or the
-app refuses to start; `Sky.Config.withDatabaseTls` / `withRedisTls` set the
-policy in code.
+or the app refuses to start. The connection URL decides TLS to PostgreSQL and
+Redis (`sslmode=verify-full`, `rediss://` to require verified TLS). In
+production a remote URL with no `sslmode` that is not verified TLS gets a
+start-up warning.
 
 The rule is code first: a `withX` builder sets a security value, and an
 environment variable is a fallback that may only lower a limit or turn a check
 on. A weaker setting (`Csp.off`, `Hsts.off`, `Sky.Config.withCsrf False`,
-`Sky.Config.withDatabaseTls Config.TlsNotRequired`,
 `Http.allowPrivate`, `crossSitePost`, a higher limit) is code only. Do not
 tell the user to set an env var to switch a check off: it is ignored.
 

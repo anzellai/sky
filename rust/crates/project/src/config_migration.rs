@@ -314,23 +314,6 @@ pub const MIGRATIONS: &[MigrationEntry] = &[
         detail: "|> Sky.Config.withTelemetryClientIp Sky.Config.IpFull",
         kind: MigrationKind::BornInCode,
     },
-    // Born in code (v0.34.0, #415): the verified-TLS policy for PostgreSQL
-    // and Redis. No sky.toml key; code first, the env may only require TLS
-    // (runtime-go/rt/data_tls.go).
-    MigrationEntry {
-        from: None,
-        env: "DB_TLS",
-        builder: "Sky.Config.withDatabaseTls",
-        detail: "|> Sky.Config.withDatabaseTls Sky.Config.TlsAlways",
-        kind: MigrationKind::BornInCode,
-    },
-    MigrationEntry {
-        from: None,
-        env: "REDIS_TLS",
-        builder: "Sky.Config.withRedisTls",
-        detail: "|> Sky.Config.withRedisTls Sky.Config.TlsAlways",
-        kind: MigrationKind::BornInCode,
-    },
 ];
 
 /// Look up the migration row for a legacy `(section, key)`, if any.

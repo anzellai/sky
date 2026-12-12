@@ -1268,51 +1268,46 @@ Three-layer precedence (highest wins): process env → `.env` file → `sky.toml
 
 ### TLS to PostgreSQL
 
-Every network path to PostgreSQL can be held to **verified TLS**: encrypted,
-with the server certificate checked against a trusted root and against the
-host name (`sslmode=verify-full`). The policy covers `Db.connect`, the
-PostgreSQL session store, the `Std.Jobs` queue, and the analytics and
-telemetry stores. Set it in code:
+The connection URL decides the transport, as in libpq. There is no builder
+and no environment switch, and Sky never refuses a connection because of TLS.
+One codebase runs on a laptop, on a docker-compose network, behind a service
+mesh, and against a managed database over the internet. The rule covers
+`Db.connect`, the PostgreSQL session store, the `Std.Jobs` queue, and the
+analytics and telemetry stores.
 
-```elm
-config : Config.Config
-config =
-    Config.default
-        |> Config.withDatabaseTls Config.TlsAlways
-```
+In production (`ENV` set to a value other than `dev` / `development` /
+`local`), for a host that is not loopback, Sky reports a connection that is
+not verified TLS:
 
-| Policy | When verified TLS is required |
-|---|---|
-| `TlsInProduction` (the default) | In production (`ENV` set to a value other than `dev` / `development` / `local`), for a host that is not loopback |
-| `TlsAlways` | For every TCP host, in every mode, loopback included |
-| `TlsNotRequired` | Never. The connection string decides. Only for a server on a private network you trust |
+| The URL | The connection | The report |
+|---|---|---|
+| No `sslmode` | libpq's default, `prefer` | Sky opens one probe connection. Plaintext, or TLS with no certificate check, gives one WARN at start and a warning line in the start-up report |
+| `sslmode=disable`, `allow`, `prefer` or `require` | As written | One INFO line and a note, "declared: sslmode=…" |
+| `sslmode=verify-ca` or `verify-full` | As written, with the system trust roots or `sslrootcert=` | None |
 
-When TLS is required:
+A unix-socket connection (the embedded cluster, `host=/var/run/postgresql`), a
+loopback host, and every host outside production get no report. A report names
+the host and port, never the URL, so a password never reaches a log.
 
-- A connection string with no `sslmode` gets `sslmode=verify-full`.
-- A connection string that asks for less (`sslmode=disable`, `allow`,
-  `prefer`, `require` or `verify-ca`) is refused. The error names the host,
-  the mode, and the two fixes.
-- A server that does not offer TLS is refused, and so is a certificate that
-  does not verify.
-- A unix-socket connection (the embedded cluster, `host=/var/run/postgresql`)
-  is not a network path and is never refused.
-
-A server certificate from a private CA (Cloud SQL, a self-managed cluster)
-needs the CA in the connection string:
+To require verified TLS, write it in the URL. A server certificate from a
+private CA (Cloud SQL, a self-managed cluster) needs the CA:
 
 ```
+DATABASE_URL=postgres://app@db.example.com/app?sslmode=verify-full
 DATABASE_URL=postgres://app@db.internal:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem
 ```
 
-The app checks `DATABASE_URL` and `SKY_DB_PATH` when it starts, and refuses to
-start when the policy refuses them. A session store or a jobs queue that the
-policy refuses also stops the start, in every mode (there is no memory
-fallback). `Db.connect` with another string returns `Err`.
+A certificate that does not verify, or a server that does not offer TLS,
+then fails the connection. `Db.connect` returns `Err`, and the message names
+the host and the fix (`sslrootcert=<ca file>`, or an explicit `sslmode`).
 
-The operator may only make the policy stricter: `SKY_DB_TLS=verify-full`
-requires verified TLS for every TCP host, and any other value is ignored with
-a warning. Only the code can allow plaintext.
+Behind a service mesh (Linkerd, Istio) or on a docker-compose network, the
+app's own connection is plaintext by design. Declare it, and the warning
+becomes an INFO note:
+
+```
+DATABASE_URL=postgres://app@db:5432/app?sslmode=disable
+```
 
 ## Patterns
 
@@ -1371,7 +1366,7 @@ See [the effect boundary](../../AGENTS.md#language-essentials) for the full chea
 
 - **Connection pooling is on by default, and sized by Sky rather than inherited.** `Db.open` returns a `*sql.DB`, and `Db.connect` configures it: SQLite is pinned to one connection by its global writer lock, and PostgreSQL gets a bounded pool whose size depends on whether the runtime detects a VM or request-billed serverless — because the number that matters is how many *instances* hold a pool, not how many the app opens. Override per-deployment with `[database] maxOpenConns` / `maxIdleConns` / `connMaxLifetime` / `connMaxIdleTime`; see [`sky.toml`](../sky-toml.md#connection-pool-postgresql). Before v0.20.3 the PostgreSQL pool was unconfigured — `MaxOpenConns = 0`, meaning unlimited backends against a server whose own `max_connections` default is 100.
 - **Set explicit timeouts** for production. The default driver timeouts are generous; tighten via the connection URL (`?statement_timeout=5s` for Postgres).
-- **Use verified TLS to a remote database.** In production a non-loopback PostgreSQL host needs `sslmode=verify-full` (the default policy adds it when the string names no `sslmode`). See [TLS to PostgreSQL](#tls-to-postgresql).
+- **Say in the URL what TLS you want.** For a remote database write `sslmode=verify-full` (with `sslrootcert=` for a private CA), or declare a weaker mode such as `sslmode=disable` behind a service mesh. In production a URL with no `sslmode` that ends up without verified TLS gets a start-up warning. See [TLS to PostgreSQL](#tls-to-postgresql).
 - **Never embed secrets in `sky.toml`.** Use `DATABASE_URL` from the environment in production; keep `sky.toml` for local-dev defaults only.
 - **Index columns you query**. The `findOneByField` / `findManyByField` / `findByConditions` helpers don't add indexes — that's still a deliberate schema decision.
 - **Use `Db.migrate` for schema changes**. Versioned, forward-only, checksum-tracked — see the [Schema migrations](#schema-migrations) section below. Wire `sky db status` into CI as a drift gate; run `sky db migrate` ahead of cutover so a bad migration blocks a deploy rather than crash-looping the app.

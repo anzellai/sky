@@ -48,10 +48,9 @@
 --
 -- The exception is a setting that weakens a security default: `withCsrf
 -- False`, `withTelemetryUrl`, `withTelemetryClientIp`,
--- `withTelemetryQueryKeys`, `withTelemetryTrustRemoteSampling`,
--- `withDatabaseTls` and `withRedisTls`. There the code value is the one that
--- counts, and the operator's environment may only narrow it or turn security
--- back on (`withTelemetryTrustRemoteSampling` has no environment variable).
+-- `withTelemetryQueryKeys` and `withTelemetryTrustRemoteSampling`. There the
+-- code value is the one that counts, and the operator's environment may only
+-- narrow it or turn security back on (the last has no environment variable).
 -- @stability stable
 module Sky.Config exposing
     ( Config
@@ -81,9 +80,6 @@ module Sky.Config exposing
     , withTelemetryClientIp
     , withTelemetryTrustRemoteSampling
     , withLiveBroker
-    , Tls(..)
-    , withDatabaseTls
-    , withRedisTls
     )
 
 import Sky.Ffi as Ffi
@@ -197,26 +193,6 @@ type TelemetryUrl
 type TelemetryClientIp
     = IpAnonymised
     | IpFull
-
--- | Whether the connections to PostgreSQL or Redis must use verified TLS:
--- encrypted, with the server certificate checked against a trusted root and
--- the host name (PostgreSQL `sslmode=verify-full`, Redis `rediss://`). See
--- [`withDatabaseTls`] and [`withRedisTls`].
---
---   * `TlsInProduction` — required in production (`ENV` set to a value other
---     than `dev` / `development` / `local`) for a host that is not loopback.
---     The default.
---   * `TlsAlways` — required for every TCP host, in every mode, loopback
---     included.
---   * `TlsNotRequired` — the runtime requires nothing, and the connection
---     string decides. Use it only for a server on a private network you trust.
---
--- A unix-socket connection (the embedded PostgreSQL cluster) is not a network
--- path and is never refused.
-type Tls
-    = TlsInProduction
-    | TlsAlways
-    | TlsNotRequired
 
 
 -- | The empty config — every setting takes its runtime default. An app that
@@ -396,44 +372,6 @@ withLiveBroker url cfg =
     setLiveBroker url cfg
 
 
--- | Require verified TLS on the connections to PostgreSQL: `Std.Db`
--- (`Db.connect`), the PostgreSQL session store, the `Std.Jobs` queue and the
--- analytics and telemetry stores (`SKY_DB_TLS`).
---
---     Config.default |> Config.withDatabaseTls Config.TlsAlways
---
--- The default is `TlsInProduction`. When TLS is required, a connection string
--- with no `sslmode` gets `sslmode=verify-full`, and one that asks for less
--- (`disable`, `allow`, `prefer`, `require`, `verify-ca`) is refused. Name a
--- private CA with `sslrootcert=/path/to/ca.pem` in the string. The app refuses
--- to start when the configured database is refused, or when the server does
--- not offer TLS.
---
--- Code first: an operator `SKY_DB_TLS=verify-full` requires TLS for every
--- TCP host, and any other operator value is ignored. Only the code can allow
--- plaintext (`TlsNotRequired`). See `docs/skydb/overview.md`, "TLS to
--- PostgreSQL".
-withDatabaseTls : Tls -> Config -> Config
-withDatabaseTls policy cfg =
-    setDatabaseTls (tlsValue policy) cfg
-
-
--- | Require verified TLS on the connections to Redis: the Redis session store
--- and the cross-instance broker (`SKY_REDIS_TLS`).
---
---     Config.default |> Config.withRedisTls Config.TlsAlways
---
--- The default is `TlsInProduction`. When TLS is required, the address must be
--- a `rediss://` URL with certificate checks on: `redis://`, a bare
--- `host:port` and `skip_verify=true` are refused, and so is a server that
--- does not offer TLS. Name a private CA with `?sslrootcert=/path/to/ca.pem`.
--- Code first, as `withDatabaseTls`: an operator `SKY_REDIS_TLS=verify-full`
--- may only require TLS. See `docs/skylive/architecture.md`.
-withRedisTls : Tls -> Config -> Config
-withRedisTls policy cfg =
-    setRedisTls (tlsValue policy) cfg
-
-
 -- The raw kernels take already-normalised strings, so the ADT → env-string
 -- mapping stays a total `case` in Sky (type-safe, robust to constructor
 -- reordering) rather than a fragile tag-index read in Go.
@@ -494,30 +432,6 @@ setTelemetrySynchronousCommit =
 setLiveBroker : String -> Config -> Config
 setLiveBroker =
     Ffi.kernel "Config_withLiveBroker"
-
-
-setDatabaseTls : String -> Config -> Config
-setDatabaseTls =
-    Ffi.kernel "Config_withDatabaseTls"
-
-
-setRedisTls : String -> Config -> Config
-setRedisTls =
-    Ffi.kernel "Config_withRedisTls"
-
-
-tlsValue : Tls -> String
-tlsValue policy =
-    case policy of
-
-        TlsInProduction ->
-            "production"
-
-        TlsAlways ->
-            "always"
-
-        TlsNotRequired ->
-            "off"
 
 
 -- Reduce a Capacity to a byte count (decimal units, pure arithmetic — no String

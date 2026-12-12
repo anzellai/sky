@@ -8,7 +8,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`sky upgrade --notes` previews without upgrading). To make a release surface a
 > **⚠ breaking-change / migration banner** on upgrade, give the relevant
 > subsection a heading containing the word **"Breaking"** or **"Migration"**
-> (e.g. `### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
+> (e.g. `- **The connection URL decides TLS to PostgreSQL and Redis, and the runtime
+  shows the result (#415).** One codebase runs on every host: a laptop, a
+  docker-compose network, a service mesh that adds mTLS between sidecars, or
+  a managed database over the internet. The runtime never refuses a
+  connection because of TLS. In production, for a host that is not loopback,
+  it reports a connection that is not verified TLS. A PostgreSQL URL with no
+  `sslmode` is probed once: plaintext, or TLS with no certificate check,
+  gives one WARN and a warning line in the start-up report. A declared choice
+  (`sslmode=disable`, `allow`, `prefer` or `require`, Redis `redis://` or
+  `skip_verify=true`) gives one INFO line and a note. `sslmode=verify-full` /
+  `verify-ca` and `rediss://` are verified and get no report. A report names
+  the host and port, never the URL. `sslrootcert=/path/ca.pem` names a private
+  CA for PostgreSQL and for Redis. A verified connection that fails names the
+  host and the fix in the URL. This covers `Db.connect`, the session stores,
+  the Redis broker, `Std.Jobs`, analytics and telemetry. See
+  `docs/migration/v0.34.md`.
+
+### ⚠ Breaking changes`, `### Migration`). Keep migration steps concrete
 > and copy-pasteable — this is the text a user sees the moment they upgrade.
 >
 > **A patch carries no breaking change.** The release workflow refuses a patch
@@ -55,20 +72,6 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `withConsoleOidc` and `withConsoleOperators` are in `Std.App`, `Std.Live`
   and `Sky.Http.Server`. A program that exposes two of them with `(..)` and
   uses the bare name gets `[E1012]`: write `App.withConsoleOidc`.
-
-- **Verified TLS to a remote PostgreSQL or Redis in production (#415).** A
-  new policy, `Sky.Config.withDatabaseTls` / `Sky.Config.withRedisTls`
-  (`TlsInProduction` by default, `TlsAlways`, `TlsNotRequired`), covers every
-  network path to PostgreSQL (`Db.connect`, the session store, `Std.Jobs`,
-  analytics, telemetry) and to Redis (the session store, the broker). In
-  production a host that is not loopback needs verified TLS: a PostgreSQL
-  string with no `sslmode` gets `sslmode=verify-full`, a weaker `sslmode` is
-  refused, Redis needs `rediss://` with certificate checks on, and a server
-  that does not offer TLS is refused. The app refuses to start, and the
-  message names the builder and the fix. `sslrootcert=/path/ca.pem` names a
-  private CA for both. `SKY_DB_TLS=verify-full` / `SKY_REDIS_TLS=verify-full`
-  may only make the policy stricter. Tests run a real TLS PostgreSQL and a TLS
-  Redis with a throwaway CA. See `docs/migration/v0.34.md`.
 
 ### Added
 

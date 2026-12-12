@@ -1,56 +1,53 @@
 //go:build !js
 
-// data_tls.go — verified TLS on the network paths to PostgreSQL and Redis
-// (#415: PCI DSS 4.2, SOC 2 CC6.7 — encryption in transit on every network
-// path).
+// data_tls.go — TLS on the network paths to PostgreSQL and Redis (#415: PCI
+// DSS 4.2, SOC 2 CC6.7, encryption in transit on every network path).
 //
-// # The policy
+// # The connection URL decides, and the runtime shows the result
 //
-// One policy per kind of server, set in code with a builder and made stricter
-// (never weaker) by the operator:
+// There is no builder and no environment switch, and the runtime never
+// refuses a connection on TLS grounds. One codebase runs on every host: a
+// laptop, docker-compose, a Kubernetes cluster where a service mesh adds mTLS
+// between sidecars (the app itself reaches `db:5432` in plaintext), or a
+// managed database over the internet. The URL the operator gives says what
+// transport to use, as libpq and twelve-factor apps do. The runtime makes the
+// security state of each connection visible.
 //
-//	Sky.Config.withDatabaseTls  (SKY_DB_TLS)     PostgreSQL: Std.Db, the session
-//	                                             store, Std.Jobs, analytics,
-//	                                             telemetry
-//	Sky.Config.withRedisTls     (SKY_REDIS_TLS)  Redis: the session store and the
-//	                                             cross-instance broker
+// The rules (every connect site: Db.connect, the PostgreSQL and Redis session
+// stores, the Redis broker, the Std.Jobs queue, the analytics and telemetry
+// stores through dbshare):
 //
-// The values (the Sky constructors normalise to these strings):
+//   - A loopback host (localhost, 127.0.0.0/8, ::1), a unix socket and the
+//     embedded cluster, or any host outside production (productionFromEnv):
+//     the URL is used as written, and nothing is reported.
+//   - Production, a PostgreSQL host that is not loopback:
+//   - no sslmode (in the URL, else PGSSLMODE): connect as written (libpq's
+//     default, prefer). The runtime then opens one probe connection and
+//     finds out what the connection is. Plaintext, or TLS with no
+//     certificate check, gives one WARN and a posture finding (severity
+//     "warning"). The URL did not say what it wants, and the result is not
+//     verified TLS.
+//   - sslmode=disable, allow, prefer or require: a declared choice. One INFO
+//     line and an informational posture finding ("declared: <mode>").
+//   - sslmode=verify-ca or verify-full: as written (system roots, or the CA
+//     the URL names with sslrootcert=). Nothing is reported. A failed
+//     verification fails the connection, and the error names the host and
+//     the sslrootcert= fix (pgTlsFailure).
+//   - Production, a Redis host that is not loopback:
+//   - rediss://: TLS with the certificate and the host name verified (system
+//     roots, or the CA file the URL names with sslrootcert=). Nothing is
+//     reported.
+//   - rediss://…?skip_verify=true, redis:// or a bare host:port: a declared
+//     choice. One INFO line and an informational posture finding.
 //
-//	"production"  TlsInProduction (the default): verified TLS is required in
-//	              production for a host that is not loopback.
-//	"always"      TlsAlways: verified TLS is required for every TCP host, in
-//	              every mode, loopback included.
-//	"off"         TlsNotRequired: the runtime requires nothing; the connection
-//	              string decides. Code only.
-//
-// The operator's SKY_DB_TLS / SKY_REDIS_TLS may only make it stricter:
-// `verify-full` (or `always`) requires verified TLS for every TCP host. Any
-// other operator value is ignored with one warning: a weaker transport is a
-// decision the code records, as `withCsrf False` is (csrfOffInCode).
-//
-// A unix-socket connection (the embedded PostgreSQL cluster, `unix://` Redis)
-// is not a network path and is never refused.
-//
-// # What "verified TLS" is
-//
-// PostgreSQL: `sslmode=verify-full` — encrypted, the server certificate chains
-// to a trusted root (the system roots, or `sslrootcert=`), and its name matches
-// the host. A connection string that names no sslmode is upgraded to
-// verify-full. One that names a weaker mode (disable, allow, prefer, require,
-// verify-ca) is refused: the string asks for less than the policy, and only
-// the code may lower the policy.
-//
-// Redis: a `rediss://` URL with certificate verification on. `sslrootcert=` in
-// the URL names a private CA (the libpq name, so one spelling serves both).
-// `redis://`, a bare `host:port`, or `skip_verify=true` is refused.
-//
-// A server that does not offer TLS fails the handshake. That is a permanent
-// configuration error, not a transient outage, so the session store refuses
-// to start at once (no retries) and Db.connect returns Err.
+// A finding names the host and port only, never the URL: a URL can hold a
+// password. The posture findings go into the start-up report
+// (startup_warnings.go), which is where an operator reads the security state
+// of a running app, and dataTlsPosture returns them.
 package rt
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -69,122 +66,27 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// dataTlsTarget names one kind of server the policy covers.
-type dataTlsTarget struct {
-	env     func() string // the prefixed variable: SKY_DB_TLS / SKY_REDIS_TLS
-	builder string        // the Sky.Config builder that sets it
-	warned  *sync.Once
-}
-
-var (
-	dbTls = dataTlsTarget{
-		env:     func() string { return skyEnvName("DB_TLS") },
-		builder: "Sky.Config.withDatabaseTls", warned: &sync.Once{},
-	}
-	redisTls = dataTlsTarget{
-		env:     func() string { return skyEnvName("REDIS_TLS") },
-		builder: "Sky.Config.withRedisTls", warned: &sync.Once{},
-	}
-)
-
-// The policy values the Sky constructors normalise to.
-const (
-	tlsPolicyInProduction = "production"
-	tlsPolicyAlways       = "always"
-	tlsPolicyOff          = "off"
-)
-
 func init() {
 	dbshare.PrepareDSN = func(driver, dsn string) (string, error) {
-		if driver != "pgx" {
-			return dsn, nil
+		if driver == "pgx" {
+			pgReportTls(dsn)
 		}
-		return pgEnforceTls(dsn)
+		return dsn, nil
 	}
 }
 
-// dataTlsError is a refusal by the policy: permanent, never retried.
+// dataTlsError is a verified connection that failed (the certificate is not
+// trusted, the server does not offer TLS): configuration, not an outage, so
+// no retry changes it.
 type dataTlsError struct{ msg string }
 
 func (e *dataTlsError) Error() string { return e.msg }
 
-// isDataTlsError reports whether err (or an error it wraps) is a refusal by
-// the TLS policy.
+// isDataTlsError reports whether err (or an error it wraps) is a failed
+// verified connection.
 func isDataTlsError(err error) bool {
 	var te *dataTlsError
 	return errors.As(err, &te)
-}
-
-// operatorStrict reports whether the operator's own variable asks for
-// verified TLS everywhere. A value the program set itself (a builder) is not
-// the operator's.
-func (t dataTlsTarget) operatorStrict() bool {
-	StackGuard()
-
-	name := t.env()
-	v, ok := procenv.Lookup(name)
-	if !ok {
-		return false
-	}
-	if _, own := procenv.SourceOf(name); own {
-		return false
-	}
-	v = strings.ToLower(strings.TrimSpace(v))
-	switch v {
-	case "":
-		return false
-	case "verify-full":
-		return true
-	}
-	t.warned.Do(func() {
-		logEmit(logLevelWarn, "warn",
-			name+"="+v+" is ignored: the environment may only require verified TLS ("+
-				name+"=verify-full). A weaker transport is set in code only ("+t.builder+")",
-			nil)
-	})
-	return false
-}
-
-// codePolicy is the value the builder recorded, else the default.
-func (t dataTlsTarget) codePolicy() string {
-	StackGuard()
-
-	if v, ok := procenv.AppliedValue(t.env()); ok {
-		switch v {
-		case tlsPolicyAlways, tlsPolicyOff, tlsPolicyInProduction:
-			return v
-		}
-	}
-	return tlsPolicyInProduction
-}
-
-// requirement says whether verified TLS is required for a connection to
-// hosts, and why (for the error). hosts are the TCP hosts the connection may
-// reach; a unix socket is left out by the caller.
-func (t dataTlsTarget) requirement(hosts []string) (bool, string) {
-	StackGuard()
-
-	if len(hosts) == 0 {
-		return false, ""
-	}
-	if t.operatorStrict() {
-		return true, t.env() + "=verify-full"
-	}
-	switch t.codePolicy() {
-	case tlsPolicyAlways:
-		return true, t.builder + " TlsAlways"
-	case tlsPolicyOff:
-		return false, ""
-	}
-	if !productionFromEnv() {
-		return false, ""
-	}
-	for _, h := range hosts {
-		if !isLoopbackHost(h) {
-			return true, "production, and " + h + " is not a loopback host"
-		}
-	}
-	return false, ""
 }
 
 // isLoopbackHost: localhost or a loopback address.
@@ -195,6 +97,73 @@ func isLoopbackHost(h string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// ── Posture findings ────────────────────────────────────────────────────────
+
+// dataTlsSeverity is how loud a finding is.
+type dataTlsSeverity string
+
+const (
+	// dataTlsWarning: the URL did not say what it wants, and the connection
+	// is not verified TLS.
+	dataTlsWarning dataTlsSeverity = "warning"
+	// dataTlsInfo: the URL declares a transport below verified TLS.
+	dataTlsInfo dataTlsSeverity = "info"
+)
+
+// dataTlsFindingRec is one posture finding about a data connection.
+type dataTlsFindingRec struct {
+	Severity dataTlsSeverity
+	Kind     string // "PostgreSQL" or "Redis"
+	Where    string // host:port, never a URL
+	State    string
+}
+
+var (
+	dataTlsMu       sync.Mutex
+	dataTlsFindings []dataTlsFindingRec
+	// dataTlsSeen holds the servers already reported or probed, so a pool
+	// that reconnects, or a second consumer of one database, does not repeat
+	// the report.
+	dataTlsSeen = map[string]bool{}
+)
+
+// dataTlsClaim records that kind+where is being reported, and says whether
+// it was the first claim.
+func dataTlsClaim(kind, where string) bool {
+	dataTlsMu.Lock()
+	defer dataTlsMu.Unlock()
+	key := kind + "\x00" + where
+	if dataTlsSeen[key] {
+		return false
+	}
+	dataTlsSeen[key] = true
+	return true
+}
+
+// dataTlsRecord logs a finding (WARN or INFO) and adds it to the posture and
+// to the start-up report.
+func dataTlsRecord(f dataTlsFindingRec, fix string) {
+	StackGuard()
+	dataTlsMu.Lock()
+	dataTlsFindings = append(dataTlsFindings, f)
+	dataTlsMu.Unlock()
+	line := fmt.Sprintf("%s at %s: %s. %s", f.Kind, f.Where, f.State, fix)
+	if f.Severity == dataTlsWarning {
+		logEmit(logLevelWarn, "warn", line, nil)
+		addStartupWarning(line)
+		return
+	}
+	logEmit(logLevelInfo, "info", line, nil)
+	addStartupNote(line)
+}
+
+// dataTlsPosture returns the posture findings recorded so far.
+func dataTlsPosture() []dataTlsFindingRec {
+	dataTlsMu.Lock()
+	defer dataTlsMu.Unlock()
+	return append([]dataTlsFindingRec(nil), dataTlsFindings...)
 }
 
 // ── PostgreSQL ──────────────────────────────────────────────────────────────
@@ -230,151 +199,239 @@ func pgDsnSslmode(dsn string) (string, bool) {
 	return strings.Trim(fields[0], "'"), true
 }
 
-// pgWithVerifyFull appends sslmode=verify-full to a connection string that
-// names no sslmode.
-func pgWithVerifyFull(dsn string) string {
-	low := strings.ToLower(strings.TrimSpace(dsn))
-	if strings.HasPrefix(low, "postgres://") || strings.HasPrefix(low, "postgresql://") {
-		if strings.Contains(dsn, "?") {
-			return dsn + "&sslmode=verify-full"
-		}
-		return dsn + "?sslmode=verify-full"
-	}
-	return strings.TrimSpace(dsn) + " sslmode=verify-full"
-}
-
-// pgTcpHosts returns the TCP hosts a parsed config may reach (the main host
-// and every fallback), leaving out unix sockets.
+// pgTcpHosts returns the TCP hosts (host:port) a parsed config may reach: the
+// main host and every fallback, leaving out unix sockets.
 func pgTcpHosts(cfg *pgconn.Config) []string {
 	StackGuard()
 
 	var hosts []string
-	add := func(h string) {
+	add := func(h string, port uint16) {
 		if h == "" || strings.HasPrefix(h, "/") {
 			return
 		}
+		hp := net.JoinHostPort(h, fmt.Sprint(port))
 		for _, x := range hosts {
-			if x == h {
+			if x == hp {
 				return
 			}
 		}
-		hosts = append(hosts, h)
+		hosts = append(hosts, hp)
 	}
-	add(cfg.Host)
+	add(cfg.Host, cfg.Port)
 	for _, f := range cfg.Fallbacks {
-		add(f.Host)
+		add(f.Host, f.Port)
 	}
 	return hosts
 }
 
-// pgVerified reports whether every path of a parsed config uses TLS with the
-// certificate and the host name verified (sslmode=verify-full).
-func pgVerified(cfg *pgconn.Config) bool {
-	StackGuard()
-
-	ok := func(c *tls.Config, host string) bool {
-		if strings.HasPrefix(host, "/") {
-			return true
+// pgRemoteHosts is the subset of pgTcpHosts that is not loopback.
+func pgRemoteHosts(cfg *pgconn.Config) []string {
+	var out []string
+	for _, hp := range pgTcpHosts(cfg) {
+		h, _, err := net.SplitHostPort(hp)
+		if err != nil {
+			h = hp
 		}
-		return c != nil && !c.InsecureSkipVerify && c.ServerName != ""
-	}
-	if !ok(cfg.TLSConfig, cfg.Host) {
-		return false
-	}
-	for _, f := range cfg.Fallbacks {
-		if !ok(f.TLSConfig, f.Host) {
-			return false
+		if !isLoopbackHost(h) {
+			out = append(out, hp)
 		}
 	}
-	return true
+	return out
 }
 
-// pgEnforceTls applies the PostgreSQL TLS policy to a connection string. It
-// returns the string to open (upgraded to sslmode=verify-full when it named
-// no sslmode and the policy requires TLS), or a *dataTlsError when the policy
-// requires verified TLS and the string asks for less. A string pgconn cannot
-// parse is returned unchanged: opening it reports the parse error.
-func pgEnforceTls(dsn string) (string, error) {
+// pgTlsClass is what a PostgreSQL connection string says about TLS.
+type pgTlsClass int
+
+const (
+	pgTlsSilent     pgTlsClass = iota // dev, loopback, unix socket, or verified TLS
+	pgTlsDeclared                     // an explicit mode below verify-ca
+	pgTlsUndeclared                   // no mode: libpq's prefer
+)
+
+// pgClassify applies the rules to a connection string. It returns the class,
+// the remote hosts (host:port) and the mode as written. Pure apart from the
+// production switch and PGSSLMODE, so the rules are testable without a server.
+func pgClassify(dsn string) (pgTlsClass, string, string) {
 	StackGuard()
+	if !productionFromEnv() {
+		return pgTlsSilent, "", ""
+	}
 	cfg, err := pgconn.ParseConfig(dsn)
 	if err != nil {
-		return dsn, nil
+		return pgTlsSilent, "", ""
 	}
-	hosts := pgTcpHosts(cfg)
-	required, why := dbTls.requirement(hosts)
-	if !required {
-		return dsn, nil
+	remote := pgRemoteHosts(cfg)
+	if len(remote) == 0 {
+		return pgTlsSilent, "", ""
 	}
+	where := strings.Join(remote, ",")
 	mode, named := pgDsnSslmode(dsn)
-	out := dsn
 	if !named {
-		out = pgWithVerifyFull(dsn)
-		if cfg, err = pgconn.ParseConfig(out); err != nil {
-			return dsn, nil
+		// libpq reads PGSSLMODE when the string names no sslmode: an
+		// operator who sets it has declared a mode.
+		if env := strings.TrimSpace(os.Getenv("PGSSLMODE")); env != "" {
+			mode, named = env, true
 		}
 	}
-	if pgVerified(cfg) {
-		return out, nil
+	if !named {
+		// pgx turns sslrootcert=system into verify-full by itself.
+		if cfg.TLSConfig != nil && !cfg.TLSConfig.InsecureSkipVerify {
+			return pgTlsSilent, where, ""
+		}
+		return pgTlsUndeclared, where, ""
 	}
-	if mode == "" {
-		mode = "a mode below verify-full"
-	} else {
-		mode = "sslmode=" + mode
+	switch strings.ToLower(mode) {
+	case "verify-full", "verify-ca":
+		return pgTlsSilent, where, mode
 	}
-	return dsn, &dataTlsError{msg: fmt.Sprintf(
-		"PostgreSQL at %s: verified TLS is required (%s), but the connection string asks for %s. "+
-			"Fix: use sslmode=verify-full in the connection string (add sslrootcert=/path/to/ca.pem "+
-			"when the server certificate comes from a private CA). For a database on a private "+
-			"network you trust, allow plaintext in code: %s TlsNotRequired",
-		strings.Join(hosts, ","), why, mode, dbTls.builder)}
+	return pgTlsDeclared, where, mode
 }
 
-// pgTlsNotOffered reports a connection error that says the server does not
-// offer TLS (pgconn's answer to an SSLRequest the server declined).
-func pgTlsNotOffered(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "server refused TLS connection")
-}
-
-// pgTlsNotOfferedError is the refusal for a server that does not offer TLS
-// when the policy requires it.
-func pgTlsNotOfferedError(dsn string, err error) error {
-	host := "the server"
-	if cfg, perr := pgconn.ParseConfig(dsn); perr == nil {
-		host = strings.Join(pgTcpHosts(cfg), ",")
+// pgReportTls reports a production connection string to a remote PostgreSQL
+// that is not verified TLS, once per server. A declared mode is reported at
+// once (INFO). An undeclared one is probed in the background (pgProbeTls) and
+// then reported (WARN). It never changes the string and never refuses it.
+func pgReportTls(dsn string) {
+	StackGuard()
+	class, where, mode := pgClassify(dsn)
+	switch class {
+	case pgTlsDeclared:
+		if dataTlsClaim("PostgreSQL", where) {
+			dataTlsRecord(dataTlsFindingRec{
+				Severity: dataTlsInfo, Kind: "PostgreSQL", Where: where,
+				State: "declared: sslmode=" + mode,
+			}, "Use sslmode=verify-full to require verified TLS")
+		}
+	case pgTlsUndeclared:
+		if dataTlsClaim("PostgreSQL", where) {
+			dataTlsAsync(func() { pgProbeAndReport(dsn, where) })
+		}
 	}
-	return &dataTlsError{msg: fmt.Sprintf(
-		"PostgreSQL at %s does not offer TLS, and this connection requires it (%s). "+
-			"Fix: turn TLS on in the server (ssl = on, with a certificate for this host name), "+
-			"or, for a database on a private network you trust, allow plaintext in code: "+
-			"%s TlsNotRequired",
-		host, redactSecretsInDSN(err.Error()), dbTls.builder)}
 }
 
-// checkDatabaseTlsAtStartup applies the PostgreSQL policy to the database the
-// app is configured with (DATABASE_URL, else <PREFIX>_DB_PATH when it is a
-// PostgreSQL string) before anything connects, so an app that the policy
-// refuses does not start. Called from MaybeStartEmbeddedPostgres, the first
-// runtime call of every generated main after ApplyConfig.
-func checkDatabaseTlsAtStartup() error {
+// dataTlsAsync runs the probe off the caller's path, so a connect is never
+// slowed by it. pgProbe is the probe. Both are variables for the tests.
+var (
+	dataTlsAsync = func(f func()) { go f() }
+	pgProbe      = pgProbeTls
+)
+
+// pgProbeAndReport finds out what an undeclared connection is, and reports
+// it unless it is verified TLS.
+func pgProbeAndReport(dsn, where string) {
+	StackGuard()
+	state, ok := pgProbe(dsn)
+	if !ok {
+		// The server is not reachable now. Report what the string allows:
+		// prefer never checks the certificate.
+		state = "the URL names no sslmode, so the connection is plaintext or TLS without a certificate check"
+	}
+	pgReportUndeclared(where, state)
+}
+
+// pgReportUndeclared records the WARN finding for an undeclared connection.
+func pgReportUndeclared(where, state string) {
+	dataTlsRecord(dataTlsFindingRec{
+		Severity: dataTlsWarning, Kind: "PostgreSQL", Where: where, State: state,
+	}, "Add sslmode=verify-full to the connection URL to require verified TLS "+
+		"(with sslrootcert=<ca file> for a private CA), or write sslmode=disable or "+
+		"sslmode=require to declare the choice (for example behind a service mesh)")
+}
+
+// pgProbeTls opens one connection as the string asks and says what it is:
+// "plaintext" or "TLS without a certificate check". ok is false when no
+// connection could be made. The connection is closed at once.
+func pgProbeTls(dsn string) (string, bool) {
+	StackGuard()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := pgconn.Connect(ctx, dsn)
+	if err != nil {
+		return "", false
+	}
+	defer conn.Close(context.Background())
+	if _, isTLS := conn.Conn().(*tls.Conn); isTLS {
+		return "TLS without a certificate check (the URL names no sslmode)", true
+	}
+	return "plaintext (the URL names no sslmode)", true
+}
+
+// pgDsnHosts names the TCP hosts of a connection string for a message, or
+// "the server" when the string does not parse or has none.
+func pgDsnHosts(dsn string) string {
+	if cfg, err := pgconn.ParseConfig(dsn); err == nil {
+		if hs := pgTcpHosts(cfg); len(hs) > 0 {
+			return strings.Join(hs, ",")
+		}
+	}
+	return "the server"
+}
+
+// pgTlsFailure turns a connection error that comes from TLS (the server does
+// not offer the TLS the URL asks for, or its certificate is not trusted) into
+// a *dataTlsError that names the host and the fix in the URL. Any other error
+// is returned as it is. dsn is the string as written (not a registered pgx
+// name) and is read only for its host names.
+func pgTlsFailure(dsn string, err error) error {
+	StackGuard()
+	if err == nil {
+		return nil
+	}
+	host := pgDsnHosts(dsn)
+	if strings.Contains(err.Error(), "server refused TLS connection") {
+		return &dataTlsError{msg: fmt.Sprintf(
+			"PostgreSQL at %s does not offer TLS, and the connection URL asks for it. "+
+				"Fix: turn TLS on in the server (ssl = on), or, for a private network you trust, "+
+				"write sslmode=disable in the connection URL",
+			host)}
+	}
+	if certNotTrusted(err) {
+		return &dataTlsError{msg: fmt.Sprintf(
+			"PostgreSQL at %s: the server certificate is not trusted (%s). "+
+				"Fix the connection URL: add sslrootcert=<ca file> for a private CA, "+
+				"or write the mode you intend, for example sslmode=require (encrypted, not verified)",
+			host, redactSecretsInDSN(err.Error()))}
+	}
+	return err
+}
+
+// certNotTrusted reports a TLS certificate check that failed: an unknown
+// authority, a name that does not match, an expired certificate.
+func certNotTrusted(err error) bool {
+	var cv *tls.CertificateVerificationError
+	var ua x509.UnknownAuthorityError
+	var hn x509.HostnameError
+	var ci x509.CertificateInvalidError
+	if errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &hn) || errors.As(err, &ci) {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "failed to verify certificate") || strings.Contains(s, "x509: ")
+}
+
+// reportDatabaseTlsAtStartup reports the database the app is configured with
+// (DATABASE_URL, else <PREFIX>_DB_PATH when it is a PostgreSQL string) before
+// anything connects, so the finding is in the log near the start. Called from
+// MaybeStartEmbeddedPostgres, the first runtime call of every generated main
+// after ApplyConfig. It never stops the start.
+func reportDatabaseTlsAtStartup() {
 	StackGuard()
 	for _, v := range []string{procenv.Getenv("DATABASE_URL"), skyGetenv("DB_PATH")} {
 		if v == "" {
 			continue
 		}
 		if driver, dsn := detectDriver(v); driver == "pgx" {
-			if _, err := pgEnforceTls(dsn); err != nil {
-				return err
-			}
+			pgReportTls(dsn)
 		}
 	}
-	return nil
 }
 
 // ── Redis ───────────────────────────────────────────────────────────────────
 
 // redisOptions parses a Redis URL or a bare host:port, loads a private CA
-// named by `sslrootcert=`, and applies the Redis TLS policy. The one parser
-// for the session store and the broker.
+// named by `sslrootcert=`, and reports a production connection to a server
+// that is not loopback without verified TLS. The one parser for the session
+// store and the broker. It never refuses a transport the URL declares.
 func redisOptions(addr string) (*redis.Options, error) {
 	StackGuard()
 	var opt *redis.Options
@@ -395,46 +452,49 @@ func redisOptions(addr string) (*redis.Options, error) {
 	}
 	if rootCert != "" {
 		if opt.TLSConfig == nil {
-			return nil, &dataTlsError{msg: "Redis: sslrootcert is set but the URL is not rediss://, so no TLS is used. Fix: use rediss://"}
+			return nil, &dataTlsError{msg: "Redis: sslrootcert is set but the URL is not rediss://, so no TLS is used. Fix: use rediss://, or remove sslrootcert"}
 		}
 		pem, err := os.ReadFile(rootCert)
 		if err != nil {
-			return nil, fmt.Errorf("redis: read sslrootcert: %w", err)
+			return nil, &dataTlsError{msg: fmt.Sprintf("Redis: cannot read the sslrootcert CA file: %v", err)}
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("redis: sslrootcert %s holds no PEM certificate", rootCert)
+			return nil, &dataTlsError{msg: fmt.Sprintf("Redis: sslrootcert %s holds no PEM certificate", rootCert)}
 		}
 		opt.TLSConfig.RootCAs = pool
 	}
-	if opt.Network == "unix" {
-		return opt, nil
+	redisReportTls(opt)
+	return opt, nil
+}
+
+// redisReportTls records the declared transport of a production Redis that is
+// not loopback, when it is not verified TLS (INFO, once per server).
+func redisReportTls(opt *redis.Options) {
+	if opt.Network == "unix" || !productionFromEnv() {
+		return
 	}
 	host, _, err := net.SplitHostPort(opt.Addr)
 	if err != nil {
 		host = opt.Addr
 	}
-	required, why := redisTls.requirement([]string{host})
-	if !required {
-		return opt, nil
+	if isLoopbackHost(host) {
+		return
 	}
-	if opt.TLSConfig == nil {
-		return nil, &dataTlsError{msg: fmt.Sprintf(
-			"Redis at %s: verified TLS is required (%s), but the address uses plaintext "+
-				"(redis:// or a bare host:port). Fix: use rediss://host:port (add "+
-				"?sslrootcert=/path/to/ca.pem when the server certificate comes from a private CA). "+
-				"For a Redis on a private network you trust, allow plaintext in code: "+
-				"%s TlsNotRequired",
-			host, why, redisTls.builder)}
+	state := ""
+	switch {
+	case opt.TLSConfig == nil:
+		state = "declared: plaintext (redis://)"
+	case opt.TLSConfig.InsecureSkipVerify:
+		state = "declared: TLS without a certificate check (skip_verify=true)"
+	default:
+		return
 	}
-	if opt.TLSConfig.InsecureSkipVerify {
-		return nil, &dataTlsError{msg: fmt.Sprintf(
-			"Redis at %s: verified TLS is required (%s), but the URL turns certificate "+
-				"verification off (skip_verify). Fix: remove skip_verify and name the CA with "+
-				"sslrootcert=/path/to/ca.pem, or allow it in code: %s TlsNotRequired",
-			host, why, redisTls.builder)}
+	if dataTlsClaim("Redis", opt.Addr) {
+		dataTlsRecord(dataTlsFindingRec{
+			Severity: dataTlsInfo, Kind: "Redis", Where: opt.Addr, State: state,
+		}, "Use rediss:// with certificate checks to require verified TLS")
 	}
-	return opt, nil
 }
 
 // redisSplitRootCert removes `sslrootcert=<path>` from a Redis URL (go-redis
@@ -455,27 +515,25 @@ func redisSplitRootCert(addr string) (string, string, error) {
 }
 
 // redisPingError explains a failed first ping over TLS: a server that does
-// not offer TLS on the port fails the handshake, which is a configuration
-// error, not an outage.
+// not offer TLS on the port, or whose certificate is not trusted, is a
+// configuration error, not an outage.
 func redisPingError(opt *redis.Options, err error) error {
 	if opt.TLSConfig == nil {
 		return fmt.Errorf("redis: ping: %w", err)
 	}
 	var rh tls.RecordHeaderError
-	var cv *tls.CertificateVerificationError
 	switch {
+	case certNotTrusted(err):
+		return &dataTlsError{msg: fmt.Sprintf(
+			"Redis at %s: the server certificate is not trusted (%v). Fix the URL: add "+
+				"sslrootcert=<ca file> for a private CA, or skip_verify=true (encrypted, not verified)",
+			opt.Addr, err)}
 	case errors.As(err, &rh),
 		strings.Contains(err.Error(), "first record does not look like a TLS handshake"),
 		redisSpeaksPlaintext(opt.Addr):
 		return &dataTlsError{msg: fmt.Sprintf(
 			"Redis at %s does not offer TLS on this port (%v). Fix: turn TLS on in the server, "+
-				"or connect to its TLS port; for a Redis on a private network you trust, use redis:// "+
-				"and allow plaintext in code: %s TlsNotRequired",
-			opt.Addr, err, redisTls.builder)}
-	case errors.As(err, &cv):
-		return &dataTlsError{msg: fmt.Sprintf(
-			"Redis at %s: the server certificate is not trusted (%v). Fix: name the CA with "+
-				"sslrootcert=/path/to/ca.pem in the URL, or use a certificate for this host name",
+				"or connect to its TLS port; for a private network you trust, write redis:// in the URL",
 			opt.Addr, err)}
 	}
 	return fmt.Errorf("redis: ping: %w", err)

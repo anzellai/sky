@@ -198,10 +198,10 @@ release. A new stdlib module states its tier, or `cargo test`
 fails.
 
 **Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
-In production a PostgreSQL or Redis host that is not loopback needs verified
-TLS (`sslmode=verify-full`, `rediss://`): a weaker connection string, or a
-server with no TLS, stops the start and names `Sky.Config.withDatabaseTls` /
-`withRedisTls` (`TlsNotRequired` allows plaintext in code).
+The connection URL decides TLS to PostgreSQL and Redis, and nothing is
+refused: in production a remote PostgreSQL URL with no `sslmode` whose
+connection is not verified TLS gets a start-up warning (write
+`sslmode=verify-full`, or declare `sslmode=disable` behind a service mesh).
 
 **Upgrading a v0.32 project?** `docs/migration/v0.33.md` lists every change.
 v0.33.0 is a security release with breaking changes. Among them: every
@@ -634,16 +634,15 @@ values) of the deploy environment file.
   `__Host-sky_sid` over HTTPS, and its value changes at sign-in), and
   cross-instance pub/sub (`store=redis` or
   `SKY_LIVE_BROKER_URL`). `memory` and `sqlite` are single-instance only.
-- TLS to the database and the store: in production, a PostgreSQL or Redis
-  host that is not loopback needs verified TLS (v0.34.0,
-  `Sky.Config.withDatabaseTls` / `withRedisTls`, default `TlsInProduction`). A
-  PostgreSQL string with no `sslmode` gets `sslmode=verify-full`, and a weaker
-  `sslmode` is refused. Redis needs `rediss://`. A private CA goes in
-  `sslrootcert=/path/ca.pem`. The app refuses to start when the configured
-  database or store is refused or does not offer TLS, and the message names
-  the builder. `TlsNotRequired` (code only) allows plaintext on a private
-  network you trust. `SKY_DB_TLS=verify-full` / `SKY_REDIS_TLS=verify-full`
-  may only require TLS everywhere. See `docs/migration/v0.34.md`.
+- TLS to the database and the store (v0.34.0): the connection URL decides,
+  and the runtime never refuses a connection because of TLS. To require
+  verified TLS write `sslmode=verify-full` (PostgreSQL) or `rediss://`
+  (Redis), with `sslrootcert=/path/ca.pem` for a private CA. Behind a service
+  mesh or on a private network, declare plaintext (`sslmode=disable`,
+  `redis://`). In production, for a host that is not loopback, a PostgreSQL
+  URL with no `sslmode` whose connection is not verified TLS gives one WARN
+  and a start-up warning. A declared weaker choice gives an INFO note. See
+  `docs/migration/v0.34.md`.
 - Bursts: by default a burst of `/_rpc/<Msg>` or `App.api` requests queues
   inside the process. Bound them with `App.withAdmission (Admission.policy |>
   Admission.withLimit Admission.Rpc 64)` (`Std.Admission`; a hook can also

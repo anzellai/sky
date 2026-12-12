@@ -4240,11 +4240,7 @@ pub fn config_matrix(ctx: &GateCtx) -> GateOutcome {
 /// `withTelemetryClientIp` add two migration-covered suffixes
 /// (`TELEMETRY_URL`, `TELEMETRY_CLIENT_IP`), +3 each: 12 suffixes + 6
 /// literals covered, 12 builder labels matched, 18 legacy keys classified.
-/// **66 since 2026-12-11** (measured by the gate): the #415 TLS builders
-/// `Sky.Config.withDatabaseTls` and `withRedisTls` add two migration-covered
-/// suffixes (`DB_TLS`, `REDIS_TLS`), +3 each: 14 suffixes + 6 literals
-/// covered, 14 builder labels matched, 18 legacy keys classified.
-pub const CONFIG_MIGRATION_EXPECTED: u64 = 66;
+pub const CONFIG_MIGRATION_EXPECTED: u64 = 60;
 
 /// `xtask config-migration`, run in-process. In-process for the same reason
 /// `config_surface` is: it recomputes the cross-language coverage from THIS

@@ -1216,24 +1216,27 @@ hub, the OTLP collector, a `Std.Ai.Store` endpoint, a serving engine) keep
 private addresses open, and the managed local AI engine client connects only to
 loopback.
 
-### TLS to PostgreSQL and Redis — `Sky.Config.withDatabaseTls` / `withRedisTls` *(v0.34.0+)*
+### TLS to PostgreSQL and Redis: the connection URL decides *(v0.34.0+)*
 
-Every network path to PostgreSQL (`Db.connect`, the session store, `Std.Jobs`,
-analytics, telemetry) and to Redis (the session store, the broker) can be held
-to verified TLS: encrypted, with the certificate and the host name checked.
+There is no builder and no environment switch. The URL of each connection
+(`DATABASE_URL`, `<PREFIX>_DB_PATH`, `<PREFIX>_LIVE_STORE_PATH`,
+`SKY_LIVE_BROKER_URL`, `<PREFIX>_JOBS_STORE_PATH`) says what transport to use,
+as libpq does, and the runtime never refuses a connection because of TLS. In
+production, for a host that is not loopback, it reports a connection that is
+not verified TLS:
 
-| Builder (first) | Environment | Default |
-|---|---|---|
-| `Sky.Config.withDatabaseTls` with `TlsInProduction`, `TlsAlways` or `TlsNotRequired` | `<PREFIX>_DB_TLS=verify-full` requires it for every TCP host. Any other value is ignored and logged once | `TlsInProduction`: required in production for a host that is not loopback |
-| `Sky.Config.withRedisTls` (same values) | `<PREFIX>_REDIS_TLS=verify-full`, as above | `TlsInProduction` |
+| URL says | Report |
+|---|---|
+| PostgreSQL with no `sslmode` (libpq's `prefer`) | One WARN at start and a warning line in the start-up report, when the connection is plaintext or TLS with no certificate check |
+| `sslmode=disable`, `allow`, `prefer` or `require` | One INFO line and a note: "declared: sslmode=…" |
+| `sslmode=verify-ca` or `verify-full` | None. A failed check fails the connection and names the `sslrootcert=` fix |
+| Redis `rediss://` | None. The certificate and the host name are checked |
+| `rediss://…?skip_verify=true`, `redis://`, a bare `host:port` | One INFO line and a note: a declared choice |
 
-When it is required, a PostgreSQL string with no `sslmode` gets
-`sslmode=verify-full`, and a weaker `sslmode` is refused. A Redis address must
-be `rediss://` (`redis://`, a bare `host:port` and `skip_verify=true` are
-refused). `sslrootcert=/path/to/ca.pem` names a private CA for both. A server
-that does not offer TLS is refused. The app refuses to start when the
-configured database or session store is refused. A unix socket is never
-refused. See [TLS to PostgreSQL](skydb/overview.md#tls-to-postgresql).
+`sslrootcert=/path/to/ca.pem` in the URL names a private CA, for PostgreSQL
+and for Redis. Without it the system trust roots are used. A unix socket, a
+loopback host and every host outside production get no report. See
+[TLS to PostgreSQL](skydb/overview.md#tls-to-postgresql).
 
 ### Bundle precompression — `SKY_PRECOMPRESS`
 
@@ -1391,7 +1394,6 @@ There are no `sky.toml` keys for these settings.
 | Variable | Since v0.33.0 |
 |---|---|
 | `<PREFIX>_CSP` | `strict` is accepted. `off`, `none`, `false`, `0` are ignored. `App.withCsp Csp.off` is the code way. |
-| `<PREFIX>_DB_TLS`, `<PREFIX>_REDIS_TLS` *(v0.34.0)* | `verify-full` requires verified TLS for every TCP host. Any other value is ignored. `Sky.Config.withDatabaseTls Config.TlsNotRequired` (and `withRedisTls`) is the code way to allow plaintext. |
 | `<PREFIX>_CSRF` | `on` turns CSRF on. `off` is ignored, and so is `[security] csrf` (with a build warning). `Sky.Config.withCsrf False` is the code way. |
 | `<PREFIX>_LIVE_FRAME_ANCESTORS` | Ignored. Use `App.withFrameAncestors`. |
 | `<PREFIX>_LIVE_SESSION_TRANSPORT` | Ignored. Use `App.withSessionTransport`. |
@@ -1481,8 +1483,7 @@ compile error, `[E1017]` (see
 that uses only `Info` or `Warn` needs no change.
 
 The full surface — `default`, `withLog`, `withDatabase`, `withSessions`,
-`withJobs`, `withCsrf`, `withTelemetry`, `withLiveBroker`, `withDatabaseTls`,
-`withRedisTls`, and the strategy
+`withJobs`, `withCsrf`, `withTelemetry`, `withLiveBroker`, and the strategy
 ADTs — is the live API: **`sky doc Sky.Config`** (generated from source, never
 drifts). The design
 of record is [config-architecture.md](tooling/config-architecture.md).

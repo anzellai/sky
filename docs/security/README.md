@@ -123,8 +123,8 @@ is ignored and logged).
 | `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
 | Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
 | Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `App.withPublicEgress` refuses them for the whole process (`Live.` / `Server.` too), `Http.publicOnly` for one request. `Http.allowPrivate` keeps them open for one request (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` (never turns off what the builder set) | allowed |
-| TLS to PostgreSQL (`Db.connect`, session store, `Std.Jobs`, analytics, telemetry) | `Sky.Config.withDatabaseTls` (`TlsInProduction`, `TlsAlways`, `TlsNotRequired`; the last is code only) | strengthen-only: `SKY_DB_TLS=verify-full`. Any other value ignored | production: verified TLS (`sslmode=verify-full`) for a host that is not loopback. A weaker `sslmode`, or a server with no TLS, stops the start. A unix socket is exempt |
-| TLS to Redis (session store, broker) | `Sky.Config.withRedisTls` (same values) | strengthen-only: `SKY_REDIS_TLS=verify-full` | production: `rediss://` with certificate checks for a host that is not loopback. `redis://`, `skip_verify`, or a server with no TLS stops the start |
+| TLS to PostgreSQL (`Db.connect`, session store, `Std.Jobs`, analytics, telemetry) | none: the connection URL decides (`sslmode=`, `sslrootcert=`) | none | never refused. Production, a host that is not loopback: a URL with no `sslmode` whose connection is not verified TLS gives a WARN and a start-up warning. A declared weaker `sslmode` gives an INFO note |
+| TLS to Redis (session store, broker) | none: the URL decides (`rediss://`, `sslrootcert=`, `skip_verify=true`) | none | never refused. `rediss://` checks the certificate and the host name. Production, a host that is not loopback: `redis://` or `skip_verify=true` gives an INFO note |
 | Credentials on a cross-origin redirect | none | none | `Authorization`, `Cookie`, `Proxy-Authorization` and `withBearer` / `withApiKey` headers dropped |
 
 ### Request limits

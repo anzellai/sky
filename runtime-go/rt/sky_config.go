@@ -240,11 +240,6 @@ var configKeyToEnvSuffix = map[string]string{
 	// (configCodeFirst).
 	"TelemetryUrl":      "TELEMETRY_URL",
 	"TelemetryClientIp": "TELEMETRY_CLIENT_IP",
-	// DB_TLS / REDIS_TLS: the verified-TLS policy for PostgreSQL and Redis
-	// (data_tls.go, #415). No sky.toml key; code first (configCodeFirst): the
-	// operator may only require TLS, never lower the code value.
-	"DbTls":    "DB_TLS",
-	"RedisTls": "REDIS_TLS",
 }
 
 // configCodeFirst names the settings whose weakening value is code only
@@ -259,8 +254,6 @@ var configCodeFirst = map[string]bool{
 	"TelemetryQueryKeys": true,
 	"TelemetryUrl":       true,
 	"TelemetryClientIp":  true,
-	"DbTls":              true,
-	"RedisTls":           true,
 }
 
 // configKeyToLiteralEnv maps a Sky.Config map key to a LITERAL env var name
@@ -302,8 +295,6 @@ var configKeyToBuilder = map[string]string{
 	"TelemetryQueryKeys": "Sky.Config.withTelemetryQueryKeys",
 	"TelemetryUrl":       "Sky.Config.withTelemetryUrl",
 	"TelemetryClientIp":  "Sky.Config.withTelemetryClientIp",
-	"DbTls":              "Sky.Config.withDatabaseTls",
-	"RedisTls":           "Sky.Config.withRedisTls",
 }
 
 // legacyMigrationNotices lists the legacy `sky.toml` runtime settings that
@@ -536,19 +527,4 @@ func Config_withTelemetryTrustRemoteSampling(cfg any) any {
 // above.
 func Config_withTelemetryClientIp(mode, cfg any) any {
 	return configSetStr(cfg, "TelemetryClientIp", mode)
-}
-
-// Config_withDatabaseTls sets the verified-TLS policy for PostgreSQL (the
-// `<PREFIX>_DB_TLS` suffix): "production" (the default), "always" or "off".
-// Backs `Sky.Config.withDatabaseTls`. Code first: an operator value may only
-// require TLS (data_tls.go).
-func Config_withDatabaseTls(policy, cfg any) any {
-	return configSetStr(cfg, "DbTls", policy)
-}
-
-// Config_withRedisTls sets the verified-TLS policy for Redis (the
-// `<PREFIX>_REDIS_TLS` suffix), as Config_withDatabaseTls does for
-// PostgreSQL. Backs `Sky.Config.withRedisTls`.
-func Config_withRedisTls(policy, cfg any) any {
-	return configSetStr(cfg, "RedisTls", policy)
 }

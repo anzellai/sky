@@ -394,7 +394,7 @@
       "tier": "T1"
     },
     "config-migration": {
-      "expected_assertions": 66,
+      "expected_assertions": 60,
       "falsifier_mutation": "config-migration.drop-a-builder-label",
       "falsifier_proven": true,
       "summary": "the legacy→withX migration table covers every Sky.Config env target and every legacy key it names is one the compiler accepts",
@@ -1158,7 +1158,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3589,
+    "stdlib_entries": 3586,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -21493,7 +21493,7 @@
     "symbols_unreferenced_generous": {
       "by_module": {
         "Sky.Config": {
-          "count": 23,
+          "count": 20,
           "symbols": [
             "Capacity",
             "JobStore",
@@ -21502,13 +21502,10 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
-            "Tls",
             "withCsrf",
-            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
-            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -23108,13 +23105,13 @@
           ]
         }
       },
-      "count": 1015,
-      "pct_of_denominator": 28.3
+      "count": 1012,
+      "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
       "by_module": {
         "Sky.Config": {
-          "count": 25,
+          "count": 22,
           "symbols": [
             "Capacity",
             "Database",
@@ -23125,13 +23122,10 @@
             "Telemetry",
             "TelemetryClientIp",
             "TelemetryUrl",
-            "Tls",
             "withCsrf",
-            "withDatabaseTls",
             "withJobs",
             "withLiveBroker",
             "withLog",
-            "withRedisTls",
             "withTelemetry",
             "withTelemetryAggregationWindow",
             "withTelemetryClientIp",
@@ -24875,8 +24869,8 @@
           ]
         }
       },
-      "count": 1136,
-      "pct_of_denominator": 31.7
+      "count": 1133,
+      "pct_of_denominator": 31.6
     }
   },
   "units": [

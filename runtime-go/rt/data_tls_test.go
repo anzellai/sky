@@ -2,11 +2,14 @@
 
 package rt
 
-// data_tls_test.go — the TLS policy for PostgreSQL and Redis (#415). The
-// policy unit tests run everywhere. The live tests at the end run a real
-// PostgreSQL with TLS (PostgreSQL binaries required, as for every live
-// PostgreSQL gate) and an in-process TLS Redis (miniredis), each with a
-// throwaway CA made in the test.
+// data_tls_test.go — the connection URL decides TLS for PostgreSQL and Redis
+// (#415). The runtime never refuses a connection on TLS grounds. In
+// production, for a server that is not loopback, it reports a connection that
+// is not verified TLS: a WARN when the URL did not say what it wants, an INFO
+// when the URL declares the choice. The unit tests run everywhere. The live
+// tests at the end run a real PostgreSQL with TLS (PostgreSQL binaries
+// required, as for every live PostgreSQL gate) and an in-process TLS Redis
+// (miniredis), each with a throwaway CA made in the test.
 
 import (
 	"crypto/ecdsa"
@@ -17,6 +20,7 @@ import (
 	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -27,192 +31,384 @@ import (
 	"testing"
 	"time"
 
+	"sky-app/rt/dbshare"
+	"sky-app/rt/telemetry"
+
 	"github.com/alicebob/miniredis/v2"
 )
 
-// tlsPolicyEnv clears the TLS policy and the production switch for one test.
-func tlsPolicyEnv(t *testing.T) {
+const tlsTestPassword = "s3cret-pw-415"
+
+// tlsTestEnv clears the production switch, PGSSLMODE and the recorded
+// findings for one test. prod turns production on.
+func tlsTestEnv(t *testing.T, prod bool) {
 	t.Helper()
-	resetEnvFor(t, "DB_TLS")
-	resetEnvFor(t, "REDIS_TLS")
 	resetEnvFor(t, "ENV")
 	t.Setenv("ENV", "")
+	t.Setenv("PGSSLMODE", "")
+	t.Setenv("PGSSLROOTCERT", "")
+	if prod {
+		t.Setenv("ENV", "production")
+	}
+	resetDataTls := func() {
+		dataTlsMu.Lock()
+		dataTlsFindings = nil
+		dataTlsSeen = map[string]bool{}
+		dataTlsMu.Unlock()
+		startupWarningsMu.Lock()
+		startupWarnings = nil
+		startupWarningsMu.Unlock()
+	}
+	resetDataTls()
+	t.Cleanup(resetDataTls)
+	// The probe runs in the test's own goroutine, and reaches no server:
+	// a finding never lands in the next test.
+	oldAsync, oldProbe := dataTlsAsync, pgProbe
+	dataTlsAsync = func(f func()) { f() }
+	pgProbe = func(string) (string, bool) { return "", false }
+	t.Cleanup(func() { dataTlsAsync, pgProbe = oldAsync, oldProbe })
 }
 
-func mustRefuse(t *testing.T, err error, wants ...string) {
+// tlsLogs returns the log entries emitted since the call.
+func tlsLogs(t *testing.T) func() []telemetry.LogEntry {
 	t.Helper()
-	if err == nil {
-		t.Fatal("expected a refusal, got none")
+	start := time.Now()
+	return func() []telemetry.LogEntry {
+		var out []telemetry.LogEntry
+		for _, e := range telemetry.Default().RecentLogs(100000) {
+			if !e.TS.Before(start) {
+				out = append(out, e)
+			}
+		}
+		return out
 	}
-	if !isDataTlsError(err) {
-		t.Fatalf("refusal must be a TLS policy error, got %T: %v", err, err)
+}
+
+func onlyFinding(t *testing.T) dataTlsFindingRec {
+	t.Helper()
+	fs := dataTlsPosture()
+	if len(fs) != 1 {
+		t.Fatalf("want exactly one posture finding, got %+v", fs)
 	}
-	for _, w := range wants {
-		if !strings.Contains(err.Error(), w) {
-			t.Fatalf("refusal must name %q; got: %v", w, err)
+	return fs[0]
+}
+
+func noFinding(t *testing.T, what string) {
+	t.Helper()
+	if fs := dataTlsPosture(); len(fs) != 0 {
+		t.Fatalf("%s: want no posture finding, got %+v", what, fs)
+	}
+	if ls := startupWarningLines(); len(ls) != 0 {
+		t.Fatalf("%s: want no start-up report line, got %q", what, ls)
+	}
+}
+
+func noPasswordIn(t *testing.T, logs []telemetry.LogEntry) {
+	t.Helper()
+	for _, e := range logs {
+		if strings.Contains(e.Message, tlsTestPassword) {
+			t.Fatalf("a log line holds the password: %q", e.Message)
+		}
+	}
+	for _, l := range startupWarningLines() {
+		if strings.Contains(l, tlsTestPassword) {
+			t.Fatalf("a start-up report line holds the password: %q", l)
+		}
+	}
+	for _, f := range dataTlsPosture() {
+		if strings.Contains(f.Where+f.State, tlsTestPassword) {
+			t.Fatalf("a posture finding holds the password: %+v", f)
 		}
 	}
 }
 
-func TestDataTls_DevLeavesTheConnectionStringAlone(t *testing.T) {
-	tlsPolicyEnv(t)
-	dsn := "postgres://app@db.internal:5432/app?sslmode=disable"
-	got, err := pgEnforceTls(dsn)
-	if err != nil || got != dsn {
-		t.Fatalf("dev: got (%q, %v), want the string unchanged", got, err)
+func levelsOf(logs []telemetry.LogEntry, sub string) []string {
+	var out []string
+	for _, e := range logs {
+		if strings.Contains(e.Message, sub) {
+			out = append(out, e.Level)
+		}
 	}
+	return out
 }
 
-func TestDataTls_ProductionUpgradesANonLocalHostToVerifyFull(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
-	for in, want := range map[string]string{
-		"postgres://app@db.internal:5432/app":                "postgres://app@db.internal:5432/app?sslmode=verify-full",
-		"postgres://app@db.internal/app?connect_timeout=5":   "postgres://app@db.internal/app?connect_timeout=5&sslmode=verify-full",
-		"host=db.internal user=app dbname=app":               "host=db.internal user=app dbname=app sslmode=verify-full",
-		"postgres://app@db.internal/app?sslmode=verify-full": "postgres://app@db.internal/app?sslmode=verify-full",
+// ── PostgreSQL: the rules ───────────────────────────────────────────────────
+
+func TestDataTls_PostgresClassifyInProduction(t *testing.T) {
+	tlsTestEnv(t, true)
+	pw := "postgres://app:" + tlsTestPassword + "@db.internal:5432/app"
+	for _, c := range []struct {
+		dsn  string
+		want pgTlsClass
+	}{
+		{pw, pgTlsUndeclared},
+		{pw + "?connect_timeout=5", pgTlsUndeclared},
+		{"host=db.internal user=app dbname=app", pgTlsUndeclared},
+		{pw + "?sslmode=disable", pgTlsDeclared},
+		{pw + "?sslmode=allow", pgTlsDeclared},
+		{pw + "?sslmode=prefer", pgTlsDeclared},
+		{pw + "?sslmode=require", pgTlsDeclared},
+		{"host=db.internal user=app sslmode=require", pgTlsDeclared},
+		{pw + "?sslmode=verify-ca", pgTlsSilent},
+		{pw + "?sslmode=verify-full", pgTlsSilent},
+		{pw + "?sslrootcert=system", pgTlsSilent},
+		// Loopback and unix sockets are never reported.
+		{"postgres://app:" + tlsTestPassword + "@localhost/app?sslmode=disable", pgTlsSilent},
+		{"postgres://app@127.0.0.2/app", pgTlsSilent},
+		{"postgres://app@[::1]:5432/app", pgTlsSilent},
+		{"host=/tmp user=app dbname=app", pgTlsSilent},
 	} {
-		got, err := pgEnforceTls(in)
-		if err != nil || got != want {
-			t.Fatalf("%q: got (%q, %v), want %q", in, got, err, want)
+		if got, _, _ := pgClassify(c.dsn); got != c.want {
+			t.Errorf("%q: class %d, want %d", redactSecretsInDSN(c.dsn), got, c.want)
 		}
+	}
+	// PGSSLMODE is the mode a string with none falls back to: declared.
+	t.Setenv("PGSSLMODE", "require")
+	if got, _, mode := pgClassify(pw); got != pgTlsDeclared || mode != "require" {
+		t.Fatalf("PGSSLMODE=require: class %d mode %q, want declared require", got, mode)
 	}
 }
 
-func TestDataTls_ProductionRefusesAWeakerSslmode(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
-	for _, mode := range []string{"disable", "allow", "prefer", "require", "verify-ca"} {
-		_, err := pgEnforceTls("postgres://app:secretpw@db.internal/app?sslmode=" + mode)
-		mustRefuse(t, err, "Sky.Config.withDatabaseTls", "sslmode=verify-full", "sslmode="+mode, "db.internal")
-		if strings.Contains(err.Error(), "secretpw") {
-			t.Fatalf("the refusal must not print the password: %v", err)
-		}
-	}
-	_, err := pgEnforceTls("host=db.internal user=app sslmode=require")
-	mustRefuse(t, err, "sslmode=require")
-}
-
-func TestDataTls_ProductionExemptsLoopbackAndUnixSockets(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
+func TestDataTls_DevIsSilent(t *testing.T) {
+	tlsTestEnv(t, false)
+	logs := tlsLogs(t)
 	for _, dsn := range []string{
-		"postgres://app@localhost/app?sslmode=disable",
-		"postgres://app@127.0.0.1:5432/app?sslmode=disable",
-		"postgres://app@[::1]:5432/app?sslmode=disable",
-		"host=/tmp user=app dbname=app",
-		"postgres:///app?host=/var/run/postgresql",
+		"postgres://app@db.internal/app",
+		"postgres://app@db.internal/app?sslmode=disable",
+		"postgres://app@db.internal/app?sslmode=require",
 	} {
-		got, err := pgEnforceTls(dsn)
-		if err != nil || got != dsn {
-			t.Fatalf("%q: got (%q, %v), want it unchanged", dsn, got, err)
+		if got, _, _ := pgClassify(dsn); got != pgTlsSilent {
+			t.Fatalf("dev: %q class %d, want silent", dsn, got)
+		}
+		pgReportTls(dsn)
+	}
+	for _, addr := range []string{"redis://cache.internal:6379", "rediss://cache.internal:6379?skip_verify=true", "cache.internal:6379"} {
+		if _, err := redisOptions(addr); err != nil {
+			t.Fatalf("dev: %q: %v", addr, err)
+		}
+	}
+	noFinding(t, "dev")
+	if l := levelsOf(logs(), "at "); len(l) != 0 {
+		t.Fatalf("dev must log nothing about TLS, got %v", l)
+	}
+}
+
+func TestDataTls_LoopbackIsSilentInProduction(t *testing.T) {
+	tlsTestEnv(t, true)
+	for _, dsn := range []string{
+		"postgres://app@localhost/app",
+		"postgres://app@127.0.0.1/app?sslmode=disable",
+		"host=/var/run/postgresql user=app",
+	} {
+		pgReportTls(dsn)
+	}
+	for _, addr := range []string{"redis://localhost:6379", "127.0.0.1:6379", "unix:///tmp/redis.sock"} {
+		if _, err := redisOptions(addr); err != nil {
+			t.Fatalf("%q: %v", addr, err)
+		}
+	}
+	noFinding(t, "loopback")
+}
+
+func TestDataTls_NeverRewritesOrRefuses(t *testing.T) {
+	for _, prod := range []bool{false, true} {
+		tlsTestEnv(t, prod)
+		for _, dsn := range []string{
+			"postgres://app@db.internal/app",
+			"postgres://app@db.internal/app?sslmode=disable",
+			"postgres://app@db.internal/app?sslmode=allow",
+			"postgres://app@db.internal/app?sslmode=prefer",
+			"postgres://app@db.internal/app?sslmode=require",
+			"postgres://app@db.internal/app?sslmode=verify-ca",
+			"postgres://app@db.internal/app?sslmode=verify-full",
+			"host=db.internal user=app",
+		} {
+			got, err := dbshare.PrepareDSN("pgx", dsn)
+			if err != nil || got != dsn {
+				t.Fatalf("prod=%v %q: got (%q, %v), want the string unchanged", prod, dsn, got, err)
+			}
+		}
+		for _, addr := range []string{
+			"redis://cache.internal:6379",
+			"cache.internal:6379",
+			"rediss://cache.internal:6379",
+			"rediss://cache.internal:6379?skip_verify=true",
+		} {
+			if _, err := redisOptions(addr); err != nil {
+				t.Fatalf("prod=%v %q refused: %v", prod, addr, err)
+			}
 		}
 	}
 }
 
-func TestDataTls_CodeMayAllowPlaintextInProduction(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
-	ApplyConfig(Config_withDatabaseTls("off", Config_withRedisTls("off", Config_default())))
-	dsn := "postgres://app@db.internal/app?sslmode=disable"
-	if got, err := pgEnforceTls(dsn); err != nil || got != dsn {
-		t.Fatalf("TlsNotRequired: got (%q, %v), want the string unchanged", got, err)
-	}
-	if _, err := redisOptions("redis://cache.internal:6379/0"); err != nil {
-		t.Fatalf("TlsNotRequired: redis:// must be allowed, got %v", err)
+func TestDataTls_PostgresDeclaredModeIsInfo(t *testing.T) {
+	for _, mode := range []string{"disable", "allow", "prefer", "require"} {
+		t.Run(mode, func(t *testing.T) {
+			tlsTestEnv(t, true)
+			logs := tlsLogs(t)
+			pgReportTls("postgres://app:" + tlsTestPassword + "@db.internal:5432/app?sslmode=" + mode)
+			f := onlyFinding(t)
+			if f.Severity != dataTlsInfo || f.Kind != "PostgreSQL" || f.Where != "db.internal:5432" ||
+				f.State != "declared: sslmode="+mode {
+				t.Fatalf("finding: %+v", f)
+			}
+			got := logs()
+			if l := levelsOf(got, "db.internal:5432"); len(l) != 1 || l[0] != "info" {
+				t.Fatalf("a declared mode logs one INFO line and no WARN, got levels %v", l)
+			}
+			if ls := startupWarningLines(); len(ls) != 1 || !strings.HasPrefix(ls[0], "  note ") {
+				t.Fatalf("start-up report: want one note line, got %q", ls)
+			}
+			noPasswordIn(t, got)
+			// The same server is reported once.
+			pgReportTls("postgres://app:" + tlsTestPassword + "@db.internal:5432/app?sslmode=" + mode)
+			onlyFinding(t)
+		})
 	}
 }
 
-func TestDataTls_OperatorMayOnlyStrengthen(t *testing.T) {
-	tlsPolicyEnv(t)
-	// Dev, loopback: the operator asks for verified TLS everywhere.
-	_ = os.Setenv(skyEnvName("DB_TLS"), "verify-full")
-	got, err := pgEnforceTls("postgres://app@localhost/app")
-	if err != nil || !strings.HasSuffix(got, "sslmode=verify-full") {
-		t.Fatalf("SKY_DB_TLS=verify-full: got (%q, %v)", got, err)
-	}
-	_, err = pgEnforceTls("postgres://app@localhost/app?sslmode=disable")
-	mustRefuse(t, err, "SKY_DB_TLS=verify-full")
+func TestDataTls_PostgresVerifiedModeIsSilent(t *testing.T) {
+	tlsTestEnv(t, true)
+	pgReportTls("postgres://app@db.internal/app?sslmode=verify-full")
+	pgReportTls("postgres://app@db2.internal/app?sslmode=verify-ca")
+	time.Sleep(50 * time.Millisecond)
+	noFinding(t, "verify-full / verify-ca")
+}
 
-	// Only the one documented spelling counts: another value is ignored, so
-	// a loopback plaintext DSN in development stays allowed.
-	for _, v := range []string{"always", "on", "true", "1", "verify_full"} {
-		_ = os.Setenv(skyEnvName("DB_TLS"), v)
-		if _, err := pgEnforceTls("postgres://app@localhost/app?sslmode=disable"); err != nil {
-			t.Fatalf("SKY_DB_TLS=%s must be ignored (only verify-full counts), got %v", v, err)
+func TestDataTls_PostgresUndeclaredUnverifiedWarns(t *testing.T) {
+	tlsTestEnv(t, true)
+	logs := tlsLogs(t)
+	// The probe (stubbed by tlsTestEnv) cannot reach this server, so the
+	// finding states what the URL allows.
+	dsn := "postgres://app:" + tlsTestPassword + "@db.invalid:5432/app"
+	if got, where, _ := pgClassify(dsn); got != pgTlsUndeclared || where != "db.invalid:5432" {
+		t.Fatalf("class %d where %q", got, where)
+	}
+	pgReportTls(dsn)
+	f := onlyFinding(t)
+	if f.Severity != dataTlsWarning || f.Where != "db.invalid:5432" || !strings.Contains(f.State, "no sslmode") {
+		t.Fatalf("finding: %+v", f)
+	}
+	got := logs()
+	l := levelsOf(got, "db.invalid:5432")
+	if len(l) != 1 || l[0] != "warn" {
+		t.Fatalf("an undeclared unverified connection logs one WARN, got %v", l)
+	}
+	for _, e := range got {
+		if strings.Contains(e.Message, "db.invalid") {
+			for _, w := range []string{"sslmode=verify-full", "sslrootcert=", "sslmode=disable"} {
+				if !strings.Contains(e.Message, w) {
+					t.Fatalf("the WARN must give the fix %q: %q", w, e.Message)
+				}
+			}
 		}
 	}
-
-	// The operator cannot weaken the code value, nor the production default.
-	_ = os.Setenv(skyEnvName("DB_TLS"), "off")
-	t.Setenv("ENV", "production")
-	_, err = pgEnforceTls("postgres://app@db.internal/app?sslmode=disable")
-	mustRefuse(t, err, "Sky.Config.withDatabaseTls")
-	ApplyConfig(Config_withDatabaseTls("always", Config_default()))
-	_, err = pgEnforceTls("postgres://app@localhost/app?sslmode=disable")
-	mustRefuse(t, err, "TlsAlways")
+	if ls := startupWarningLines(); len(ls) != 1 || !strings.HasPrefix(ls[0], "  warning ") {
+		t.Fatalf("start-up report: want one warning line, got %q", ls)
+	}
+	noPasswordIn(t, got)
 }
 
-func TestDataTls_CodeAlwaysRequiresItForLoopbackInDev(t *testing.T) {
-	tlsPolicyEnv(t)
-	ApplyConfig(Config_withDatabaseTls("always", Config_withRedisTls("always", Config_default())))
-	got, err := pgEnforceTls("postgres://app@localhost/app")
-	if err != nil || !strings.HasSuffix(got, "?sslmode=verify-full") {
-		t.Fatalf("TlsAlways: got (%q, %v)", got, err)
-	}
-	_, err = redisOptions("localhost:6379")
-	mustRefuse(t, err, "Sky.Config.withRedisTls", "rediss://")
-	// A unix socket is not a network path.
-	if _, err := redisOptions("unix:///tmp/redis.sock"); err != nil {
-		t.Fatalf("a unix socket is never refused, got %v", err)
+func TestDataTls_PostgresUndeclaredStatesWhatTheProbeFound(t *testing.T) {
+	tlsTestEnv(t, true)
+	pgProbe = func(string) (string, bool) { return "plaintext (the URL names no sslmode)", true }
+	pgReportTls("postgres://app@db.internal/app")
+	if f := onlyFinding(t); f.Severity != dataTlsWarning || !strings.HasPrefix(f.State, "plaintext") {
+		t.Fatalf("finding: %+v", f)
 	}
 }
 
-func TestDataTls_RedisInProduction(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
-	_, err := redisOptions("redis://:pw@cache.internal:6379/0")
-	mustRefuse(t, err, "Sky.Config.withRedisTls", "rediss://", "cache.internal")
-	_, err = redisOptions("cache.internal:6379")
-	mustRefuse(t, err, "rediss://")
-	_, err = redisOptions("rediss://cache.internal:6379/0?skip_verify=true")
-	mustRefuse(t, err, "skip_verify")
-	opt, err := redisOptions("rediss://cache.internal:6379/0")
-	if err != nil || opt.TLSConfig == nil || opt.TLSConfig.InsecureSkipVerify {
-		t.Fatalf("rediss:// must pass with verification on: (%v, %v)", opt, err)
+func TestDataTls_StartupReportsTheConfiguredDatabase(t *testing.T) {
+	tlsTestEnv(t, true)
+	t.Setenv("DATABASE_URL", "postgres://app:"+tlsTestPassword+"@db.internal/app?sslmode=disable")
+	reportDatabaseTlsAtStartup()
+	if f := onlyFinding(t); f.Severity != dataTlsInfo {
+		t.Fatalf("finding: %+v", f)
 	}
-	if _, err := redisOptions("localhost:6379"); err != nil {
-		t.Fatalf("a loopback Redis is not a network path to protect: %v", err)
+	noPasswordIn(t, nil)
+}
+
+func TestDataTls_PostgresFailureNamesHostAndFix(t *testing.T) {
+	dsn := "postgres://app:" + tlsTestPassword + "@db.internal:5432/app?sslmode=verify-full"
+	err := pgTlsFailure(dsn, fmt.Errorf("failed to connect: tls: failed to verify certificate: x509: certificate signed by unknown authority"))
+	if !isDataTlsError(err) {
+		t.Fatalf("an untrusted certificate is a TLS error, got %T", err)
+	}
+	for _, w := range []string{"db.internal:5432", "not trusted", "sslrootcert=<ca file>", "sslmode=require"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Fatalf("the error must name %q: %v", w, err)
+		}
+	}
+	if strings.Contains(err.Error(), tlsTestPassword) {
+		t.Fatalf("the error holds the password: %v", err)
+	}
+	err = pgTlsFailure(dsn, errors.New("server refused TLS connection"))
+	if !isDataTlsError(err) || !strings.Contains(err.Error(), "does not offer TLS") || !strings.Contains(err.Error(), "sslmode=disable") {
+		t.Fatalf("no TLS on the server: %v", err)
+	}
+	other := errors.New("connection refused")
+	if got := pgTlsFailure(dsn, other); got != other {
+		t.Fatalf("a non-TLS error passes through, got %v", got)
 	}
 }
 
-func TestDataTls_StartupCheckRefusesTheConfiguredDatabase(t *testing.T) {
-	tlsPolicyEnv(t)
-	t.Setenv("ENV", "production")
-	t.Setenv("DATABASE_URL", "postgres://app@db.internal/app?sslmode=disable")
-	mustRefuse(t, checkDatabaseTlsAtStartup(), "Sky.Config.withDatabaseTls")
-	t.Setenv("DATABASE_URL", "postgres://app@db.internal/app")
-	if err := checkDatabaseTlsAtStartup(); err != nil {
-		t.Fatalf("a DSN with no sslmode is upgraded, not refused: %v", err)
+// ── Redis: the rules ────────────────────────────────────────────────────────
+
+func TestDataTls_RedisDeclaredChoicesAreInfo(t *testing.T) {
+	for _, c := range []struct{ addr, state string }{
+		{"redis://:" + tlsTestPassword + "@cache.internal:6379/0", "declared: plaintext (redis://)"},
+		{"cache.internal:6379", "declared: plaintext (redis://)"},
+		{"rediss://:" + tlsTestPassword + "@cache.internal:6379/0?skip_verify=true", "declared: TLS without a certificate check (skip_verify=true)"},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			tlsTestEnv(t, true)
+			logs := tlsLogs(t)
+			if _, err := redisOptions(c.addr); err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			f := onlyFinding(t)
+			if f.Severity != dataTlsInfo || f.Kind != "Redis" || f.Where != "cache.internal:6379" || f.State != c.state {
+				t.Fatalf("finding: %+v", f)
+			}
+			got := logs()
+			if l := levelsOf(got, "cache.internal:6379"); len(l) != 1 || l[0] != "info" {
+				t.Fatalf("a declared choice logs one INFO and no WARN, got %v", l)
+			}
+			noPasswordIn(t, got)
+		})
 	}
 }
 
-func TestDataTls_SessionStoreRefusalIsFatalWithoutRetries(t *testing.T) {
-	tlsPolicyEnv(t)
-	ApplyConfig(Config_withRedisTls("always", Config_default()))
-	var fatalMsg string
-	oldFatalf, oldSleep := storeFatalf, storeSleep
-	slept := 0
-	storeFatalf = func(format string, args ...any) { fatalMsg = fmt.Sprintf(format, args...) }
-	storeSleep = func(time.Duration) { slept++ }
-	t.Cleanup(func() { storeFatalf, storeSleep = oldFatalf, oldSleep })
-	// Dev mode: an explicit requirement still refuses to start.
-	_ = chooseStore("redis", "redis://127.0.0.1:1", time.Minute, 0)
-	if !strings.Contains(fatalMsg, "Sky.Config.withRedisTls") {
-		t.Fatalf("the store must refuse to start naming the builder; got %q", fatalMsg)
+func TestDataTls_RedissIsVerifiedAndSilent(t *testing.T) {
+	tlsTestEnv(t, true)
+	opt, err := redisOptions("rediss://cache.internal:6380/0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if slept != 0 {
-		t.Fatalf("a policy refusal is not retried; slept %d times", slept)
+	if opt.TLSConfig == nil || opt.TLSConfig.InsecureSkipVerify || opt.TLSConfig.ServerName != "cache.internal" {
+		t.Fatalf("rediss:// must verify the certificate and the host name: %+v", opt.TLSConfig)
+	}
+	noFinding(t, "rediss://")
+}
+
+func TestDataTls_RedisCaFromTheUrl(t *testing.T) {
+	tlsTestEnv(t, true)
+	pki := newTestPKI(t)
+	opt, err := redisOptions("rediss://cache.internal:6380/0?sslrootcert=" + pki.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opt.TLSConfig == nil || opt.TLSConfig.RootCAs == nil || opt.TLSConfig.InsecureSkipVerify {
+		t.Fatalf("sslrootcert= must set the trust roots: %+v", opt.TLSConfig)
+	}
+	noFinding(t, "rediss:// with a CA")
+	// A CA with a plaintext scheme is a mistake in the URL, said at once.
+	if _, err := redisOptions("redis://cache.internal:6379/0?sslrootcert=" + pki.caFile); !isDataTlsError(err) ||
+		!strings.Contains(err.Error(), "rediss://") {
+		t.Fatalf("sslrootcert with redis://: %v", err)
+	}
+	if _, err := redisOptions("rediss://cache.internal:6380/0?sslrootcert=/no/such/ca.pem"); !isDataTlsError(err) {
+		t.Fatalf("a missing CA file: %v", err)
 	}
 }
 
@@ -339,15 +535,13 @@ func connectResult(t *testing.T, dsn string) SkyResult[any, any] {
 	return got
 }
 
-func TestLiveDataTls_PostgresVerifyFull(t *testing.T) {
-	tlsPolicyEnv(t)
+func TestLiveDataTls_Postgres(t *testing.T) {
+	tlsTestEnv(t, false)
 	pki := newTestPKI(t)
 	port, admin := tlsPostgres(t, pki)
-	_ = os.Setenv(skyEnvName("DB_TLS"), "verify-full")
 
-	// 1. Verified TLS: the string names no sslmode, so it is upgraded to
-	// verify-full; the private CA comes from sslrootcert.
-	dsn := fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslrootcert=%s", port, pki.caFile)
+	// 1. verify-full with the private CA from the URL: verified TLS.
+	dsn := fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=verify-full&sslrootcert=%s", port, pki.caFile)
 	got := connectResult(t, dsn)
 	if got.Tag != 0 {
 		t.Fatalf("Db.connect over verified TLS: %v", got.ErrValue)
@@ -357,30 +551,37 @@ func TestLiveDataTls_PostgresVerifyFull(t *testing.T) {
 	if err := db.conn.QueryRow(`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`).Scan(&ssl); err != nil || !ssl {
 		t.Fatalf("the connection must use TLS: ssl=%v err=%v", ssl, err)
 	}
-
-	// The session store's pool goes through the same policy.
-	store, err := newPostgresStore(fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslrootcert=%s&application_name=tls-store", port, pki.caFile), time.Minute, 0)
+	store, err := newPostgresStore(fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=verify-full&sslrootcert=%s&application_name=tls-store", port, pki.caFile), time.Minute, 0)
 	if err != nil {
 		t.Fatalf("session store over verified TLS: %v", err)
 	}
 	_ = store.Close()
 
-	// 2. An untrusted certificate (no sslrootcert, system roots only) fails.
-	bad := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?application_name=untrusted", port))
-	if bad.Tag == 0 {
-		if err := bad.OkValue.(*SkyDb).conn.Ping(); err == nil {
-			t.Fatal("a certificate from an unknown CA must not verify")
+	// 2. verify-full with no CA (system roots only): the certificate is not
+	// trusted, and the error names the host and the sslrootcert= fix.
+	bad := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=verify-full&application_name=untrusted", port))
+	if bad.Tag == 0 || !strings.Contains(fmt.Sprint(bad.ErrValue), "sslrootcert=") ||
+		!strings.Contains(fmt.Sprint(bad.ErrValue), fmt.Sprintf("localhost:%d", port)) {
+		t.Fatalf("an untrusted certificate must fail naming the host and sslrootcert=; got %+v", bad)
+	}
+	_, err = newPostgresStore(fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=verify-full&application_name=untrusted-store", port), time.Minute, 0)
+	if !isDataTlsError(err) || !strings.Contains(err.Error(), "sslrootcert=") {
+		t.Fatalf("session store, untrusted certificate: %v", err)
+	}
+
+	// 3. sslmode=disable and no sslmode both connect: no refusal.
+	for _, q := range []string{"sslmode=disable&application_name=plain", "application_name=nomode"} {
+		r := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?%s", port, q))
+		if r.Tag != 0 {
+			t.Fatalf("%s must connect: %v", q, r.ErrValue)
 		}
 	}
 
-	// 3. A string that asks for less is refused before any connection.
-	weak := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=disable", port))
-	if weak.Tag == 0 || !strings.Contains(fmt.Sprint(weak.ErrValue), "Sky.Config.withDatabaseTls") {
-		t.Fatalf("sslmode=disable must be refused naming the builder; got %+v", weak)
+	// 4. The probe tells TLS from plaintext for a URL with no sslmode.
+	nomode := fmt.Sprintf("postgres://sky@localhost:%d/postgres?application_name=probe", port)
+	if state, ok := pgProbeTls(nomode); !ok || !strings.HasPrefix(state, "TLS without a certificate check") {
+		t.Fatalf("probe over TLS: %q %v", state, ok)
 	}
-
-	// 4. The server stops offering TLS: Db.connect refuses (not a transient
-	// outage to self-heal from) and the session store refuses to start.
 	adm, err := sql.Open("pgx", admin)
 	if err != nil {
 		t.Fatal(err)
@@ -392,19 +593,19 @@ func TestLiveDataTls_PostgresVerifyFull(t *testing.T) {
 		}
 	}
 	time.Sleep(500 * time.Millisecond)
-	off := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslrootcert=%s&application_name=no-tls", port, pki.caFile))
-	if off.Tag == 0 || !strings.Contains(fmt.Sprint(off.ErrValue), "does not offer TLS") {
-		t.Fatalf("a server without TLS must be refused; got %+v", off)
+	if state, ok := pgProbeTls(nomode); !ok || !strings.HasPrefix(state, "plaintext") {
+		t.Fatalf("probe over plaintext: %q %v", state, ok)
 	}
-	_, err = newPostgresStore(fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslrootcert=%s&application_name=no-tls-store", port, pki.caFile), time.Minute, 0)
-	mustRefuse(t, err, "does not offer TLS", "Sky.Config.withDatabaseTls")
+	// verify-full against a server with no TLS fails naming the fix.
+	off := connectResult(t, fmt.Sprintf("postgres://sky@localhost:%d/postgres?sslmode=verify-full&sslrootcert=%s&application_name=no-tls", port, pki.caFile))
+	if off.Tag == 0 || !strings.Contains(fmt.Sprint(off.ErrValue), "does not offer TLS") {
+		t.Fatalf("a server without TLS must fail naming it; got %+v", off)
+	}
 }
 
-func TestLiveDataTls_RedisVerified(t *testing.T) {
-	tlsPolicyEnv(t)
+func TestLiveDataTls_Redis(t *testing.T) {
+	tlsTestEnv(t, false)
 	pki := newTestPKI(t)
-	ApplyConfig(Config_withRedisTls("always", Config_default()))
-
 	mr, err := miniredis.RunTLS(&tls.Config{Certificates: []tls.Certificate{pki.pair}})
 	if err != nil {
 		t.Fatalf("miniredis TLS: %v", err)
@@ -412,7 +613,7 @@ func TestLiveDataTls_RedisVerified(t *testing.T) {
 	defer mr.Close()
 	_, port, _ := net.SplitHostPort(mr.Addr())
 
-	// 1. Verified TLS with the private CA: the store connects and works.
+	// 1. Verified TLS with the private CA: the store and the broker work.
 	url := fmt.Sprintf("rediss://localhost:%s/0?sslrootcert=%s", port, pki.caFile)
 	s, err := newRedisStore(url, time.Minute, 0)
 	if err != nil {
@@ -422,24 +623,36 @@ func TestLiveDataTls_RedisVerified(t *testing.T) {
 		t.Fatalf("ping over TLS: %v", err)
 	}
 	_ = s.Close()
-	// The broker shares the parser.
 	c, err := dialRedis(url)
 	if err != nil {
 		t.Fatalf("broker over verified TLS: %v", err)
 	}
 	_ = c.Close()
 
-	// 2. An untrusted certificate is refused.
+	// 2. An untrusted certificate fails, naming the sslrootcert= fix.
 	_, err = newRedisStore(fmt.Sprintf("rediss://localhost:%s/0", port), time.Minute, 0)
-	mustRefuse(t, err, "not trusted")
+	if !isDataTlsError(err) || !strings.Contains(err.Error(), "not trusted") || !strings.Contains(err.Error(), "sslrootcert=") {
+		t.Fatalf("untrusted certificate: %v", err)
+	}
 
-	// 3. A plaintext address is refused by the policy, before any dial.
-	_, err = newRedisStore(fmt.Sprintf("redis://localhost:%s/0", port), time.Minute, 0)
-	mustRefuse(t, err, "Sky.Config.withRedisTls")
+	// 3. skip_verify=true is a declared choice: it connects.
+	s, err = newRedisStore(fmt.Sprintf("rediss://localhost:%s/0?skip_verify=true", port), time.Minute, 0)
+	if err != nil {
+		t.Fatalf("skip_verify must connect: %v", err)
+	}
+	_ = s.Close()
 
-	// 4. A server that does not offer TLS fails the handshake: refused.
+	// 4. A server that does not offer TLS fails the handshake, named.
 	plain := miniredis.RunT(t)
 	_, pport, _ := net.SplitHostPort(plain.Addr())
 	_, err = newRedisStore(fmt.Sprintf("rediss://localhost:%s/0?sslrootcert=%s", pport, pki.caFile), time.Minute, 0)
-	mustRefuse(t, err, "does not offer TLS", "Sky.Config.withRedisTls")
+	if !isDataTlsError(err) || !strings.Contains(err.Error(), "does not offer TLS") {
+		t.Fatalf("plaintext server: %v", err)
+	}
+	// And redis:// to it connects: plaintext is declared.
+	s, err = newRedisStore(fmt.Sprintf("redis://localhost:%s/0", pport), time.Minute, 0)
+	if err != nil {
+		t.Fatalf("redis:// must connect: %v", err)
+	}
+	_ = s.Close()
 }

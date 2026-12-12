@@ -1469,10 +1469,7 @@ func newPostgresStore(connStr string, ttl, idleEvict time.Duration) (*postgresSt
 		// Release THIS consumer's reference, not the pool: another consumer
 		// may already be serving requests through it.
 		handle.Close()
-		if pgTlsNotOffered(err) {
-			return nil, pgTlsNotOfferedError(connStr, err)
-		}
-		return nil, err
+		return nil, pgTlsFailure(connStr, err)
 	}
 	if _, err := db.Exec(qPostgresCreateAliases); err != nil {
 		handle.Close()
@@ -2252,8 +2249,9 @@ func connectStoreWithRetry(kind string, mk func() (SessionStore, error)) (Sessio
 			return store, nil
 		}
 		if isDataTlsError(err) {
-			// A refusal by the TLS policy is configuration, not an outage:
-			// no retry changes it.
+			// A failed verified connection (the certificate is not trusted,
+			// the server does not offer TLS) is configuration, not an
+			// outage: no retry changes it.
 			return nil, err
 		}
 		last = err
@@ -2273,14 +2271,6 @@ func connectStoreWithRetry(kind string, mk func() (SessionStore, error)) (Sessio
 // unreachable after retries. Production → FATAL (refuse to start). Dev → loud
 // WARN + memory fallback so a DB-less `sky run` still works.
 func failDurableStore(kind string, err error, ttl time.Duration, fatal func(string, ...any)) SessionStore {
-	if isDataTlsError(err) {
-		// Verified TLS is required and this store does not have it: refuse
-		// to start in every mode, since the requirement was asked for (in
-		// production by default, else by the builder or the operator), and a
-		// memory fallback would hide it (#415).
-		fatal("[sky.live] FATAL: session store %q refused: %v", kind, err)
-		return newMemoryStore(ttl)
-	}
 	if productionFromEnv() {
 		fatal("[sky.live] FATAL: session store %q is configured but unreachable "+
 			"after %d attempts (%v). Refusing to start with a silent in-memory fallback in "+

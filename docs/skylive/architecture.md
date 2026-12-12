@@ -406,7 +406,6 @@ fan-out pauses" is consistent with the rest of the tier.
 |---|---|
 | `SKY_LIVE_STORE=redis` + `SKY_LIVE_STORE_PATH=<url>` | Shared session store AND (by default) the cross-instance broker. The scalable-by-default path: deploy multi-instance ⇒ sessions must be shared ⇒ pub/sub crosses instances with no extra config. |
 | `SKY_LIVE_BROKER_URL=<redis-url>` | Run a Redis broker even when sessions are NOT on Redis (e.g. Postgres sessions + Redis pub/sub). The broker is app-scoped, so the two are legitimately decoupled. |
-| `SKY_REDIS_TLS=verify-full` | Require verified TLS (`rediss://`) to the Redis store and broker for every TCP host. `Sky.Config.withRedisTls` sets the policy in code; the default requires it in production for a host that is not loopback. |
 | `SKY_LIVE_BROKER=inprocess` | Escape hatch — force the in-process registry back on a single-instance Redis deploy or when debugging. |
 
 A native Postgres `LISTEN/NOTIFY` broker (zero-config cross-instance for
@@ -618,18 +617,18 @@ Implementations:
 - `redisStore` — multi-instance via shared Redis.
 - `postgresStore` — shared SQL backend.
 
-**TLS to the store (v0.34.0).** The PostgreSQL and Redis stores, and the Redis
-broker, connect through the verified-TLS policy (`runtime-go/rt/data_tls.go`):
-`Sky.Config.withDatabaseTls` for PostgreSQL and `Sky.Config.withRedisTls` for
-Redis, each `TlsInProduction` by default (required in production for a host
-that is not loopback), `TlsAlways`, or `TlsNotRequired` (code only). The
-operator's `SKY_DB_TLS=verify-full` / `SKY_REDIS_TLS=verify-full` may only
-require it. When it is required, Redis needs a `rediss://` URL with
-certificate checks on (`?sslrootcert=/path/to/ca.pem` names a private CA), and
-PostgreSQL needs `sslmode=verify-full` (added when the string names no
-`sslmode`). A store the policy refuses, or a server that does not offer TLS,
-stops the start in every mode: no retries and no memory fallback, because no
-retry changes a configuration. A unix socket is never refused.
+**TLS to the store (v0.34.0).** The connection URL decides
+(`runtime-go/rt/data_tls.go`), and the runtime never refuses a store because
+of TLS. Redis `rediss://` checks the certificate and the host name
+(`?sslrootcert=/path/to/ca.pem` names a private CA). PostgreSQL follows
+`sslmode` (`verify-full` to require verified TLS). In production, for a host
+that is not loopback, a PostgreSQL URL with no `sslmode` whose connection is
+not verified TLS gives one WARN and a start-up warning. A declared weaker
+choice (`redis://`, `skip_verify=true`, `sslmode=disable` behind a service
+mesh) gives one INFO note. A verified connection that fails (a certificate
+that does not verify, a server with no TLS) is configuration, not an outage:
+the store does not retry it, and the message names the host and the fix in
+the URL.
 
 Sessions are serialised with **`encoding/gob`**, not JSON (`encodeSession` /
 `decodeSession` in `live_store.go`). The persisted `storableSession` carries the

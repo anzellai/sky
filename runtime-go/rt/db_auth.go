@@ -301,14 +301,12 @@ func Db_connect(path any) any {
 			return Ok[any, any](existing)
 		}
 		driver, dsn := detectDriver(p)
+		written := dsn
 		if driver == "pgx" {
-			// Verified TLS on the network path (#415): upgrade a string that
-			// names no sslmode, refuse one that asks for less than the policy.
-			enforced, tlsErr := pgEnforceTls(dsn)
-			if tlsErr != nil {
-				return Err[any, any](ErrInvalidInput("db.connect: " + tlsErr.Error()))
-			}
-			dsn = enforced
+			// TLS on the network path (#415): the URL decides; a production
+			// connection to a remote server that is not verified TLS is
+			// reported (data_tls.go), never refused.
+			pgReportTls(dsn)
 		}
 		readOnly := dbReadOnly()
 		if readOnly && driver == "sqlite" {
@@ -340,12 +338,12 @@ func Db_connect(path any) any {
 		if err != nil {
 			return Err[any, any](ErrIo("db connect: " + redactSecretsInDSN(err.Error())))
 		}
-		if err := conn.Ping(); pgTlsNotOffered(err) {
-			// The server does not offer the TLS this connection requires: a
-			// configuration error that no retry fixes, so it is not the
-			// transient boot race below.
+		if err := conn.Ping(); driver == "pgx" && isDataTlsError(pgTlsFailure(written, err)) {
+			// The TLS the URL asks for failed (the server does not offer it,
+			// or its certificate is not trusted): a configuration error that
+			// no retry fixes, so it is not the transient boot race below.
 			_ = conn.Close()
-			return Err[any, any](ErrInvalidInput("db.connect: " + pgTlsNotOfferedError(dsn, err).Error()))
+			return Err[any, any](ErrInvalidInput("db.connect: " + pgTlsFailure(written, err).Error()))
 		} else if err != nil {
 			// Do NOT freeze the memoised `db` handle to Err on a transient
 			// failure. `database/sql` is a self-healing lazy pool that (re)dials
