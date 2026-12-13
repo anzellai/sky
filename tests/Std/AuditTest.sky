@@ -188,6 +188,9 @@ boundedSinks =
                 [ boundedDb
                 , boundedDb ++ "-wal"
                 , boundedDb ++ "-shm"
+                , foreverDb
+                , foreverDb ++ "-wal"
+                , foreverDb ++ "-shm"
                 , filePath ++ ".1"
                 , filePath ++ ".2"
                 ]
@@ -197,13 +200,24 @@ boundedSinks =
                 |> Audit.withSink (Audit.store db |> Audit.withRetention 30)
                 |> Audit.open
         _ <- Audit.record log (sample 1)
+        -- One database keeps one retention: keepForever gets its own.
+        other <- Db.open "sqlite" foreverDb
         forever <-
-            Audit.config (Audit.store db |> Audit.keepForever) |> Audit.open
+            Audit.config (Audit.store other |> Audit.keepForever) |> Audit.open
         _ <- Audit.record forever (sample 2)
         fromFile <- Audit.verify (Audit.jsonLines filePath)
         fromStore <- Audit.verify (Audit.store db)
+        fromForever <- Audit.verify (Audit.store other)
     in
-        Task.succeed ( isIntact 1 fromFile, isIntact 2 fromStore )
+        Task.succeed
+            ( isIntact 1 fromFile
+            , isIntact 1 fromStore && isIntact 1 fromForever
+            )
+
+
+foreverDb : String
+foreverDb =
+    "/tmp/sky-audit-test/forever.db"
 
 
 boundedDb : String

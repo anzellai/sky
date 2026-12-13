@@ -62,7 +62,12 @@ not valid UTF-8 is made valid before the event is hashed.
   checkpoint, so the rows that stay still verify, and a changed checkpoint
   or a row cut after it is found. `Audit.withRetention days` keeps another
   number of days and `Audit.keepForever` deletes nothing;
-  `SKY_AUDIT_RETENTION_DAYS` applies when the code sets neither.
+  `SKY_AUDIT_RETENTION_DAYS` applies when the code sets neither. One table
+  has one pruner and one checkpoint, so every store log on one database must
+  have the same retention and key (`Audit.open` refuses another with
+  `InvalidSetting`). A role that may not create `sky_audit_checkpoint` prunes
+  nothing (pruning without a checkpoint would break `verify`) and the log
+  says once how to create it.
 - `Audit.jsonLines path` appends one JSON object per line to a file (mode
   0600, directories 0700). The file is synced before the event counts as
   written. One process writes one file. It rotates at 64 MB and keeps 5
@@ -73,7 +78,9 @@ not valid UTF-8 is made valid before the event is hashed.
   other limits; `SKY_AUDIT_MAX_MB` and `SKY_AUDIT_KEEP` apply when the code
   sets none. When the file is removed, the next write opens the path again
   and starts a new chain there; when an outside rotator moves it to
-  `path.1`, the chain continues in the new file.
+  `path.1`, the chain continues in the new file. A rotation that fails (a
+  rename refused) is logged, the event is written to the current file, and
+  a later write tries again.
 
 A log can have several sinks (`Audit.withSink`). `record` returns when every
 sink has the event. Each sink keeps its own chain.
@@ -165,24 +172,41 @@ often as it likes. So a refused `console.signIn`, `auth.signIn`,
 `auth.passkey.signIn`, `auth.totp.verify` or `auth.recovery.use` that
 carries a client address is merged per account and address (an IPv6 client
 by its /64): the first in a minute is written at once, the rest are counted,
-and one event with the real actor and target and the details `count` and
+and one event with the account and target and the details `count` and
 `merged` is written when the minute ends. One address writes events for at
-most 5 accounts a minute; its refusals for further accounts are counted into
-one event with the actor `multiple`. A refusal with no client address
-(`Auth.login`, a second-factor check) is never merged, so a refusal for one
-account never hides in another account's event. A refused sign-in whose
-typed account id is not a well-formed email or `user:<id>` (a password typed
-into the email field, text with spaces, over 254 characters) is recorded as
-`sha256:` and 12 hex digits, never as the text. Sky Console page views, API
-reads and the console's own polling (`console.view`, `console.api.read`,
-`console.Tick`) are merged per session per five minutes. Merging happens
-before any sink, so it applies to stdout, a file and a table alike. The maps
-that count are bounded (4096 keys each; the least recently used key's count
-is written by a background task and the key dropped). A merged event counts
-as written only while the log's last write succeeded: after a failed write
-every audited action is refused until a write succeeds again. At a graceful
-shutdown the counts not yet written are written. Every action that changes
-something is written on its own.
+most 5 accounts a minute. Its refusals for further accounts are one event a
+minute with the actor `multiple` and the details `count`, `accounts` and
+`sample` (the first ten accounts). An account with more than 5 refusals
+inside that event gets its own merged event again, by name, so an attacked
+account cannot hide behind decoys. Sky Console page views, API reads and the
+console's own polling (`console.view`, `console.api.read`, `console.Tick`)
+are merged per session per five minutes. Merging happens before any sink,
+so it applies to stdout, a file and a table alike. The maps that count are
+bounded (4096 keys each; an evicted key's count is written by a background
+task).
+
+**Not merged.** A refusal with no client address is never merged: `Auth.login`
+(it takes no address), a TOTP or recovery code check and a passkey sign-in
+each write one event per refusal. An installed store grows at that rate, so
+pass the client address (`Auth.loginWith` with `Auth.fromClient`) where you
+can.
+
+**Account names.** A refused `auth.signIn` names the account as typed only
+when an account with that email exists. Any other typed text is recorded as
+`unknown:` and 16 hex digits: an HMAC-SHA256 of it under a random key of the
+process, so the same text gives the same tag within one process (repeats can
+be counted) and a password typed into the email field is not written. Tags
+differ after a restart.
+
+**Fail closed.** A merged event counts as written only when the last write
+for its key was confirmed and the log's last write succeeded. Until then
+every event is written, so when the sink cannot write, every audited action
+is refused until a write succeeds. A failed write puts its window and count
+back.
+
+**Shutdown.** At a graceful shutdown the audit hook stops all merging (every
+later event is written on its own) and writes the counts so far; the counts
+are written once more just before the stores close.
 
 **Tamper evidence.** Only `Audit.withKey` makes a chain tamper-evident
 against someone who can rewrite it: without a key the hashes are plain

@@ -1232,10 +1232,7 @@ func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]
 	}
 	target, source, reqID := consoleAuditPath(r), clientIPOf(r), RequestIDFromContext(r.Context())
 	l := auditLogFor(nil)
-	write, detail, rollback := auditMerged(l, action, outcome, actor, target, auditSessionKey(r, actor), source, detail,
-		func(a, t string, d [][2]string) {
-			auditEmitMerged(l, a, action, t, outcome, source, "", d)
-		})
+	write, detail, done := auditMerged(l, action, outcome, actor, target, auditSessionKey(r, actor), source, detail)
 	if !write {
 		return true
 	}
@@ -1244,11 +1241,12 @@ func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]
 		e = l.record(ev)
 	}
 	if e != nil {
-		rollback()
+		done(false)
 		logStructured("error", "console.audit", "event", "console.audit.failed", "action", action,
 			"error", fmt.Sprintf("%v", stackShallow(e)))
 		return false
 	}
+	done(true)
 	return true
 }
 

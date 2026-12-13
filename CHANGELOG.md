@@ -48,20 +48,32 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     `auth.passkey.signIn`, `auth.totp.verify`, `auth.recovery.use`) that
     carries a client address is merged per account and address (an IPv6
     client by its /64): one event a minute, the rest counted and written as
-    one event with the real actor and target and a `count` detail when the
+    one event with the account and target and a `count` detail when the
     minute ends. One address writes events for at most 5 accounts a minute;
-    the rest are one event with the actor `multiple`. A refusal with no
-    client address is never merged. A typed account id that is not a
-    well-formed email or `user:<id>` is recorded as `sha256:` and 12 hex
-    digits, so a password typed into the email field never reaches a sink.
-    Sky Console page views, API reads and the console's own polling are
-    merged per session per five minutes. Merging happens before any sink,
-    the counting maps are bounded LRUs (4096 keys) whose evicted counts a
-    background task writes, and the counts not yet written are written at a
-    graceful shutdown.
-  - Fail closed: a merged event counts as written only while the log's last
-    write succeeded, and a failed write rolls its window back, so after a
-    failed write every audited action is refused until a write succeeds.
+    its refusals for further accounts are one event a minute with the actor
+    `multiple` and the details `count`, `accounts` and `sample` (the first
+    ten accounts), and an account with more than 5 refusals in it gets its
+    own merged event again, by name. A refusal with no client address
+    (`Auth.login`, a TOTP, recovery or passkey check) is never merged. Sky
+    Console page views, API reads and the console's own polling are merged
+    per session per five minutes. Merging happens before any sink; the
+    counting maps are bounded (4096 keys) and a background task writes
+    evicted counts. After a graceful shutdown starts nothing is merged, and
+    the counts not yet written are written by the shutdown hook and again
+    just before the stores close.
+  - A refused `auth.signIn` names the account as typed only when an
+    account with that email exists. Other typed text is recorded as
+    `unknown:` and 16 hex digits of HMAC-SHA256 under a random key of the
+    process (the same text gives the same tag until a restart).
+  - Fail closed: a merged event counts as written only when the last write
+    for its key was confirmed and the log's last write succeeded, and a
+    failed write puts its window and count back, so when the sink cannot
+    write every audited action is refused until a write succeeds.
+  - A failed file rotation is logged and the event is written to the
+    current file; a later write tries again. Two store logs on one database
+    must have the same retention and key (`InvalidSetting` otherwise), and a
+    role that may not create `sky_audit_checkpoint` prunes nothing and says
+    once how to create it.
   - On PostgreSQL the checkpoint is looked up with `to_regclass`, so a role
     that may not CREATE (with the events table made by an owner) writes
     without aborting its transaction; `Audit.verify` reads the checkpoint and
@@ -69,8 +81,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     SQLite), so a prune during a verify cannot report a false break.
   - Audit lines on stdout and the app's log lines are written whole under
     one lock, so they never interleave on a pipe.
-  - `Audit.withRetention 0` and `Audit.withRotation` with 0 MB or 0 files
-    are refused with `InvalidInput` (`"audit"` / `"InvalidSetting"`).
+  - `Audit.withRetention` with 0 or fewer days and `Audit.withRotation`
+    with 0 or fewer MB or files are refused with `InvalidInput`
+    (`"audit"` / `"InvalidSetting"`).
   - Only `Audit.withKey` makes a chain tamper-evident against someone who
     can rewrite it; `docs/security/audit-log.md` says what an unkeyed
     checkpoint, the stdout chain and a rotated file set can and cannot show.

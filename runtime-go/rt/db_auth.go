@@ -3182,8 +3182,10 @@ func authLoginTask(db, email, password any, ip, rawIP string, attempts, windowSe
 			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds)
 		}, func(res any) auditFields {
 			_, id, _ := anyResultView(res)
-			return auditFields{actor: fmt.Sprintf("%v", stackShallow(capEmail)), target: authUserTarget(id),
-				outcome: auditOutcomeOf(res), source: rawIP}
+			em := fmt.Sprintf("%v", stackShallow(capEmail))
+			outcome := auditOutcomeOf(res)
+			return auditFields{actor: em, target: authUserTarget(id), outcome: outcome, source: rawIP,
+				exists: outcome == "success" || authAccountExists(capDb, em)}
 		})
 	}
 }

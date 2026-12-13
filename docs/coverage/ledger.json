@@ -858,7 +858,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1529,
+      "expected_assertions": 1530,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -1158,7 +1158,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3586,
+    "stdlib_entries": 3589,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -27182,8 +27182,8 @@
       "id": "tests/Std",
       "modules_imported": 59,
       "path": "tests/Std",
-      "refs_generous": 816,
-      "refs_qualified": 782,
+      "refs_generous": 819,
+      "refs_qualified": 785,
       "role": "SkySuite",
       "sky_files": 35,
       "sky_toml_sections": []

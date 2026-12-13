@@ -313,5 +313,8 @@ func drainAndRelease(budget time.Duration, closeListener func()) {
 		closeListener()
 	}
 	awaitShutdownHooks(budget)
+	// Events merged after the audit hook ran (a late request, another hook)
+	// are written before the stores close.
+	auditFlushMerged()
 	runResourceClosers()
 }

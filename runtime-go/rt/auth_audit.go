@@ -6,8 +6,9 @@ package rt
 //
 // Every sign-in (success, failure, refusal by a limit), sign-out,
 // registration, role change, revocation, lock-out and unlock writes one
-// event to the installed audit log (Audit.install), else to the hash-chained
-// table sky_audit_events in the same database. The queue place is reserved
+// event to the installed audit log (Audit.install), else to the process
+// default: stdout, or the SKY_AUDIT_PATH file (audit_bounds.go). A table is
+// written only when the installed log names one. The queue place is reserved
 // before the action runs, so back-pressure refuses the action rather than
 // drop its event, and the event is written before the Task answers.
 
@@ -65,4 +66,16 @@ func AuthK_signOut(db any, userId any, clientIp any) any {
 					source: AsString(capIp)}
 			})
 	}
+}
+
+// authAccountExists reports whether an account with this email exists. A
+// refused sign-in writes the typed id as text only then (auditLoginActor).
+func authAccountExists(capDb any, email string) bool {
+	d, ok := capDb.(*SkyDb)
+	if !ok || d == nil || d.conn == nil || strings.TrimSpace(email) == "" {
+		return false
+	}
+	var one int
+	err := d.conn.QueryRow("SELECT 1 FROM users WHERE email = "+d.placeholder(1), email).Scan(&one) // #nosec G202 -- a fixed statement and a dialect placeholder
+	return err == nil
 }

@@ -494,7 +494,13 @@ func (s *auditFileSink) write(evs []auditEvent) error {
 	}
 	if s.maxBytes > 0 && s.size > 0 && s.size+int64(buf.Len()) > s.maxBytes {
 		if err := s.rotate(); err != nil {
-			return err
+			// Keep writing to the file held (a little over the cap) and try
+			// again on a later write: a failed rotation must not refuse every
+			// audited action until a restart.
+			logStructured("warn", "audit.sink", "event", "audit.rotate_failed", "path", s.path, "error", err.Error())
+			if e := s.reopenIfMoved(); e != nil {
+				return e
+			}
 		}
 	}
 	n, err := s.f.WriteAt([]byte(buf.String()), s.size)
@@ -809,27 +815,25 @@ func auditAround(db *SkyDb, action string, run func() any, describe func(res any
 	if strings.TrimSpace(f.actor) == "" {
 		f.actor = "anonymous"
 	}
-	if auditSignInActions[action] && f.outcome != "success" {
-		f.actor = auditLoginActor(f.actor)
+	if action == "auth.signIn" && f.outcome != "success" {
+		f.actor = auditLoginActor(f.actor, f.exists)
 	}
-	write, detail, rollback := auditMerged(l, action, f.outcome, f.actor, f.target, "", f.source, f.detail,
-		func(actor, target string, d [][2]string) {
-			auditEmitMerged(l, actor, action, target, f.outcome, f.source, "", d)
-		})
+	write, detail, done := auditMerged(l, action, f.outcome, f.actor, f.target, "", f.source, f.detail)
 	if !write {
 		t.release()
 		return res
 	}
 	ev, e := newAuditEvent(f.actor, action, f.target, f.outcome, f.source, "", detail)
 	if e != nil {
-		rollback()
+		done(false)
 		t.release()
 		return Err[any, any](e)
 	}
 	if e := t.record(ev); e != nil {
-		rollback()
+		done(false)
 		return Err[any, any](e)
 	}
+	done(true)
 	return res
 }
 
@@ -850,6 +854,9 @@ func auditEmitMerged(l *auditLog, actor, action, target, outcome, source, reques
 type auditFields struct {
 	actor, target, outcome, source string
 	detail                         [][2]string
+	// exists: the actor names an existing account (a refused auth.signIn
+	// writes the typed id as text only then; auditLoginActor).
+	exists bool
 }
 
 // auditOutcomeOf maps a Task Result to an outcome: Ok is success, a
@@ -1095,10 +1102,12 @@ func Audit_newLog(queueArg any) any {
 	}
 }
 
-// Audit_addStore : Log -> Db -> Maybe Secret -> Int -> Task Error Log
-// (retention days: -2 not set, the default, SKY_AUDIT_RETENTION_DAYS else 400; -1
-// keepForever).
-func Audit_addStore(logArg, dbArg, keyArg, daysArg any) any {
+// Audit_addStore : Log -> Db -> Maybe Secret -> Int -> Int -> Task Error Log
+// (retention mode: 0 not set (SKY_AUDIT_RETENTION_DAYS, else 400 days),
+// 1 withRetention days, 2 keepForever; then the days). The mode keeps the
+// runtime's own "not set" and "forever" values out of reach of user code: a
+// withRetention of 0 or less is refused.
+func Audit_addStore(logArg, dbArg, keyArg, modeArg, daysArg any) any {
 	spaForgeKernel("Audit_addStore")
 	return func() any {
 		l, e := asAuditLog(logArg)
@@ -1113,16 +1122,22 @@ func Audit_addStore(logArg, dbArg, keyArg, daysArg any) any {
 		if e != nil {
 			return Err[any, any](e)
 		}
+		days := auditRetentionUnset
+		switch AsInt(modeArg) {
+		case 1:
+			days = AsInt(daysArg)
+			if days < 1 || days > 365*100 {
+				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
+					fmt.Sprintf("Audit.withRetention: keep 1 to %d days, not %d (keepForever keeps every row)", 365*100, days)))
+			}
+		case 2:
+			days = auditRetentionForever
+		}
 		if err := ensureAuditTable(d); err != nil {
 			var denied ddlDenied
 			if !errors.As(err, &denied) {
 				return Err[any, any](auditFailure(errKindUnavailable, "SinkFailed", "Audit.store: "+err.Error()))
 			}
-		}
-		days := AsInt(daysArg)
-		if days == 0 || days < -2 || days > 365*100 {
-			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
-				fmt.Sprintf("Audit.withRetention: keep 1 to %d days, not %d (keepForever keeps every row)", 365*100, days)))
 		}
 		if err := ensureAuditCheckpointTable(d); err != nil {
 			var denied ddlDenied
@@ -1131,16 +1146,18 @@ func Audit_addStore(logArg, dbArg, keyArg, daysArg any) any {
 			}
 		}
 		s := &auditStoreSink{db: &SkyDb{conn: d.conn, name: d.name, driver: d.driver}, key: key, retention: auditRetention(days)}
+		if err := auditRegisterStore(s); err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.store: "+err.Error()))
+		}
 		l.sinks = append(l.sinks, s)
-		startAuditPruner(s)
 		return Ok[any, any](boxAuditLog(l))
 	}
 }
 
-// Audit_addFile : Log -> String -> Maybe Secret -> Int -> Int -> Task Error Log
-// (rotation: the size cap in MB, -1 not set (the default); the rotated files kept, -1
-// the default; see auditFileLimits).
-func Audit_addFile(logArg, pathArg, keyArg, maxMbArg, keepArg any) any {
+// Audit_addFile : Log -> String -> Maybe Secret -> Bool -> Int -> Int -> Task Error Log
+// (rotation set in code, then the size cap in MB and the rotated files kept;
+// not set: SKY_AUDIT_MAX_MB / SKY_AUDIT_KEEP, else 64 MB and 5 files).
+func Audit_addFile(logArg, pathArg, keyArg, setArg, maxMbArg, keepArg any) any {
 	spaForgeKernel("Audit_addFile")
 	return func() any {
 		l, e := asAuditLog(logArg)
@@ -1151,10 +1168,13 @@ func Audit_addFile(logArg, pathArg, keyArg, maxMbArg, keepArg any) any {
 		if e != nil {
 			return Err[any, any](e)
 		}
-		maxMB, keep := AsInt(maxMbArg), AsInt(keepArg)
-		if maxMB == 0 || maxMB < -1 || maxMB > 1<<20 || keep == 0 || keep < -1 || keep > 1000 {
-			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
-				fmt.Sprintf("Audit.withRotation: the size cap is 1 MB or more and the kept files 1 to 1000, not %d MB and %d files", maxMB, keep)))
+		maxMB, keep := 0, 0
+		if AsBool(setArg) {
+			maxMB, keep = AsInt(maxMbArg), AsInt(keepArg)
+			if maxMB < 1 || maxMB > 1<<20 || keep < 1 || keep > 1000 {
+				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
+					fmt.Sprintf("Audit.withRotation: the size cap is 1 MB or more and the kept files 1 to 1000, not %d MB and %d files", maxMB, keep)))
+			}
 		}
 		maxBytes, keepN := auditFileLimits(maxMB, keep)
 		s, err := openAuditFileWith(AsString(pathArg), key, maxBytes, keepN)
