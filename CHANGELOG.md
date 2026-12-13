@@ -52,14 +52,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     minute ends. One address writes events for at most 5 accounts a minute;
     its refusals for further accounts are one event a minute with the actor
     `multiple` and the details `count`, `accounts` and `sample` (the first
-    ten accounts; `accounts` reads `>=64` past 64). Which account gets its
-    own merged event again, by name, is decided by a Count-Min sketch per
-    address (32 KiB, at most 64 addresses held), which never counts an
-    account low: an account refused more than 5 times in the minute is
-    always named, however many decoys share the address. At most 256
-    accounts per address per minute are named; past that the cap is logged
-    (`audit.promote_cap`). A refusal with no client address
-    (`Auth.login`, a TOTP, recovery or passkey check) is never merged. Sky
+    ten accounts; `accounts` reads `>=64` past 64). Std.Auth names every
+    account past 5 failures in its limit window: a refused `auth.signIn`
+    whose account has more than 5 failed sign-ins (Std.Auth's own count in
+    `sky_auth_attempts`, the one its limit check reads) is its own named
+    event, merged per account per minute, never part of `multiple`, however
+    many decoys or addresses an attacker uses. The Sky Console has no
+    account table and keeps only the per-address rule. A refusal with no
+    client address (`Auth.login`, a TOTP, recovery or passkey check) is not
+    merged by address. Sky
     Console page views, API reads and the console's own polling are merged
     per session per five minutes. Merging happens before any sink; the
     counting maps are bounded (4096 keys) and a background task writes

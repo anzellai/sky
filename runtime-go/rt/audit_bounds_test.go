@@ -173,8 +173,20 @@ func TestAuthRefusedSignInFloodIsMerged(t *testing.T) {
 			n++
 		}
 	}
-	if n != 1 {
-		t.Fatalf("40 refused sign-ins from one address in one window: want 1 event, got %d", n)
+	// One event for the first refusals (merged by address), one named event
+	// once the account passes auditNamedFailures (merged per account).
+	if n != 2 {
+		t.Fatalf("40 refused sign-ins of one account in one window: want 2 events, got %d", n)
+	}
+	auditFlushMerged()
+	total := 0
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" && m["actor"] == "ada@example.com" {
+			total += auditCountOf(t, m)
+		}
+	}
+	if total != 40 {
+		t.Fatalf("the events must account for all 40 refusals, by name: %d", total)
 	}
 }
 
@@ -657,30 +669,6 @@ func TestAuditOneAddressManyActorsIsBounded(t *testing.T) {
 	}
 }
 
-// An attacked account cannot hide behind decoys: once its refusals in the
-// merged event pass the limit, it gets its own event, by name.
-func TestAuditTargetedAccountIsNamedBehindDecoys(t *testing.T) {
-	buf := auditStdoutForTest(t)
-	clock := useFakeClock(t)
-	for i := 0; i < auditSignInActorsPerAddress; i++ {
-		consoleRefuse(fmt.Sprintf("decoy%d@example.com", i), "198.51.100.9")
-	}
-	for i := 0; i < 50; i++ {
-		consoleRefuse("target@example.com", "198.51.100.9")
-	}
-	clock.add(61 * time.Second)
-	auditFlushDue()
-	named := 0
-	for _, m := range buf.lines() {
-		if m["actor"] == "target@example.com" {
-			named += auditCountOf(t, m)
-		}
-	}
-	if named < 50-auditOverflowPromote {
-		t.Fatalf("the attacked account must be named with its refusals: %d of 50 named", named)
-	}
-}
-
 // A failed write puts its window and its earlier count back.
 func TestAuditUndoPutsTheCountBack(t *testing.T) {
 	clock := useFakeClock(t)
@@ -922,33 +910,6 @@ func TestAuditBrokenPathIsCached(t *testing.T) {
 	}
 }
 
-// The heavy-hitter table names an attacked account however many decoys come
-// first from one /64.
-func TestAuditTargetIsNamedPastManyDecoys(t *testing.T) {
-	buf := auditStdoutForTest(t)
-	clock := useFakeClock(t)
-	for i := 0; i < 1100; i++ {
-		consoleRefuse(fmt.Sprintf("decoy%d@example.com", i), fmt.Sprintf("[2001:db8:5:6::%x]", i+1))
-	}
-	for i := 0; i < 10; i++ {
-		consoleRefuse("target@example.com", "[2001:db8:5:6::ffff]")
-	}
-	clock.add(61 * time.Second)
-	auditFlushDue()
-	named := false
-	for _, m := range buf.lines() {
-		if m["actor"] == "target@example.com" {
-			named = true
-		}
-		if m["actor"] == "multiple" && !strings.HasPrefix(detailOf(m, "accounts"), ">=") {
-			t.Fatalf("past the table the account count is a lower bound: %v", m)
-		}
-	}
-	if !named {
-		t.Fatal("the attacked account must be named past 1100 decoys")
-	}
-}
-
 // An entry with a write in flight is never evicted, and an undo whose entry
 // is gone puts its count back in a new one.
 func TestAuditInFlightEntriesKeepTheirCount(t *testing.T) {
@@ -1077,50 +1038,6 @@ func TestAuditRotationVariablesAreBounded(t *testing.T) {
 	}
 }
 
-// All 64 slots of an address taken by decoys refused 6 times each: the
-// targeted account is still named.
-func TestAuditTargetIsNamedWhenDecoysFillTheTable(t *testing.T) {
-	buf := auditStdoutForTest(t)
-	clock := useFakeClock(t)
-	for d := 0; d < 64; d++ {
-		for i := 0; i < 6; i++ {
-			consoleRefuse(fmt.Sprintf("decoy%d@example.com", d), "198.51.100.30")
-		}
-	}
-	for i := 0; i < 6; i++ {
-		consoleRefuse("target@example.com", "198.51.100.30")
-	}
-	clock.add(61 * time.Second)
-	auditFlushDue()
-	for _, m := range buf.lines() {
-		if m["actor"] == "target@example.com" {
-			return
-		}
-	}
-	t.Fatal("the attacked account must be named when decoys fill the table")
-}
-
-// 100 refusals of one account among 6,400 single-use decoys from one
-// address: the account is named (a sketch never under-counts).
-func TestAuditTargetIsNamedAmongManySingleUseDecoys(t *testing.T) {
-	buf := auditStdoutForTest(t)
-	clock := useFakeClock(t)
-	for d := 0; d < 6400; d++ {
-		consoleRefuse(fmt.Sprintf("d%d@example.com", d), "198.51.100.31")
-	}
-	for i := 0; i < 100; i++ {
-		consoleRefuse("target@example.com", "198.51.100.31")
-	}
-	clock.add(61 * time.Second)
-	auditFlushDue()
-	for _, m := range buf.lines() {
-		if m["actor"] == "target@example.com" {
-			return
-		}
-	}
-	t.Fatal("the attacked account must be named among single-use decoys")
-}
-
 // During shutdown a merged write that fails is logged as not written at
 // once, never put back for a tick that will not come.
 func TestAuditFailedMergedWriteAtShutdownIsLogged(t *testing.T) {
@@ -1214,5 +1131,139 @@ func TestAuditRotationFillsAGapFromBelow(t *testing.T) {
 	files := auditRotatedFiles(path)
 	if len(files) != 6 {
 		t.Fatalf("every kept file is listed, gaps or not: %v", files)
+	}
+}
+
+// authRefuse is one refused Std.Auth sign-in as auditAround sees it: the
+// account (as typed), whether it exists, its failures in the limit window
+// (Std.Auth's own count) and the client address. No password hashing.
+func authRefuse(account string, exists bool, failures int, source string) {
+	auditAround(nil, "auth.signIn", func() any { return authInvalidCredentials() }, func(any) auditFields {
+		return auditFields{actor: account, outcome: "denied", source: source, exists: exists, failures: failures}
+	})
+}
+
+// namedIn reports whether an event names actor, and its total count.
+func namedIn(t *testing.T, buf *syncBuf, actor string) (bool, int) {
+	t.Helper()
+	found, total := false, 0
+	for _, m := range buf.lines() {
+		if m["actor"] == actor {
+			found = true
+			total += auditCountOf(t, m)
+		}
+	}
+	return found, total
+}
+
+// 256 decoys refused 6 times each from one address, then the targeted
+// account: Std.Auth's count names it, with no table or cap to fill.
+func TestAuditStdAuthNamesTheTargetPastManyDecoys(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for d := 0; d < 256; d++ {
+		for f := 1; f <= 6; f++ {
+			authRefuse(fmt.Sprintf("decoy%d@example.com", d), true, f, "198.51.100.40")
+		}
+	}
+	for f := 1; f <= 6; f++ {
+		authRefuse("target@example.com", true, f, "198.51.100.40")
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	if found, _ := namedIn(t, buf, "target@example.com"); !found {
+		t.Fatal("the attacked account must be named past 256 decoys")
+	}
+}
+
+// The targeted account refused from 70 rotating addresses (each also full of
+// decoys): its count is per account, not per address, so it is named.
+func TestAuditStdAuthNamesTheTargetAcrossManyAddresses(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for a := 0; a < 70; a++ {
+		addr := fmt.Sprintf("2001:db8:%x::1", a+1)
+		for d := 0; d < 6; d++ {
+			authRefuse(fmt.Sprintf("d%d-%d@example.com", a, d), true, 1, addr)
+		}
+		authRefuse("target@example.com", true, a+1, addr)
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	found, n := namedIn(t, buf, "target@example.com")
+	if !found || n < 70-auditNamedFailures {
+		t.Fatalf("the attacked account must be named with its refusals past the threshold: %v %d", found, n)
+	}
+}
+
+// A named refusal for an id that matches no account is still its tag, never
+// the typed text.
+func TestAuditNamedUnknownIdIsTagged(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	for f := 1; f <= 8; f++ {
+		auditAround(nil, "auth.signIn", func() any { return authInvalidCredentials() }, func(any) auditFields {
+			return auditFields{actor: "P@ssw0rd!", outcome: "denied", source: "192.0.2.9", exists: false, failures: f}
+		})
+	}
+	if strings.Contains(buf.b.String(), "P@ssw0rd!") {
+		t.Fatal("the typed text of an unknown id reached a written line")
+	}
+	if found, _ := namedIn(t, buf, auditAccountTag("P@ssw0rd!")); !found {
+		t.Fatal("the unknown id is named by its tag")
+	}
+}
+
+// End to end through Std.Auth: an existing account refused past the
+// threshold is named; the count comes from the limit check.
+func TestAuditStdAuthCountReachesTheEvent(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	d := auditOpenSqliteFile(t)
+	pw := Secret{v: "correct horse battery"}
+	mustOk(t, runTaskRes(t, Auth_register(d, "ada@example.com", pw)), "register")
+	for i := 0; i < 7; i++ {
+		_ = runTaskRes(t, AuthK_loginWith(d, "ada@example.com", Secret{v: "wrong password!"}, "192.0.2.60", 100, 900))
+	}
+	auditFlushMerged()
+	named := false
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" && m["actor"] == "ada@example.com" && m["source"] == "192.0.2.60" {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatal("the refusals of an existing account must be named")
+	}
+	if found, _ := namedIn(t, buf, "multiple"); found {
+		t.Fatal("an account past the threshold is never part of multiple")
+	}
+}
+
+// A retry whose new entry the full map drops at once reports false (the
+// caller logs the count), never a nil dereference.
+func TestAuditRetryOnAFullMapDoesNotPanic(t *testing.T) {
+	c := newAuditCoalescer(time.Minute, 1)
+	defer c.close()
+	c.admit("busy", func(int) {}) // a write in flight: never evicted
+	if c.retryFailed("new", 3, func(int) {}) {
+		t.Fatal("a retry with no room must report false so the count is logged")
+	}
+}
+
+// A path with glob characters lists its rotated files.
+func TestAuditRotatedFilesWithGlobCharacters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a[1]*?")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit[x].jsonl")
+	for _, p := range []string{path, path + ".1", path + ".2", path + ".tmp"} {
+		if err := os.WriteFile(p, []byte{}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := auditRotatedFiles(path)
+	want := []string{path + ".2", path + ".1", path}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("rotated files: %v, want %v", got, want)
 	}
 }

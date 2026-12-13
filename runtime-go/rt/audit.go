@@ -822,7 +822,8 @@ func auditAround(db *SkyDb, action string, run func() any, describe func(res any
 	if action == "auth.signIn" && f.outcome != "success" {
 		f.actor = auditLoginActor(f.actor, f.exists)
 	}
-	write, detail, done := auditMerged(l, action, f.outcome, f.actor, f.target, "", f.source, f.detail)
+	named := action == "auth.signIn" && f.outcome != "success" && f.failures > auditNamedFailures
+	write, detail, done := auditMerged(l, action, f.outcome, f.actor, f.target, "", f.source, named, f.detail)
 	if !write {
 		t.release()
 		return res
@@ -859,6 +860,10 @@ type auditFields struct {
 	// exists: the actor names an existing account (a refused auth.signIn
 	// writes the typed id as text only then; auditLoginActor).
 	exists bool
+	// failures: the account's failed sign-ins in the limit window, this one
+	// included (Std.Auth's own exact count). A refused auth.signIn past
+	// auditNamedFailures is its own named event (auditMerged).
+	failures int
 }
 
 // auditOutcomeOf maps a Task Result to an outcome: Ok is success, a

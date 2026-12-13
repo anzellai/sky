@@ -184,23 +184,30 @@ and one event with the account and target and the details `count` and
 most 5 accounts a minute. Its refusals for further accounts are one event a
 minute with the actor `multiple` and the details `count`, `accounts` and
 `sample` (the first ten accounts); `accounts` counts up to 64 and then
-reads `>=64`. Which account gets its own merged event again, by name, is
-decided by a Count-Min sketch per address (4 rows of 4096 counters, 32 KiB,
-held for at most 64 addresses at a time). A sketch never counts an account
-low, so an account refused more than 5 times in the minute is always named,
-however many decoys share the address; a decoy may be counted high and named
-too. At most 256 accounts per address per minute are named; refusals past
-that cap stay in the address's count and the cap is logged
-(`audit.promote_cap`, with the action, address and count). Sky Console page views, API reads and the
+reads `>=64`.
+
+**Named accounts.** What is guaranteed differs by where the refusal comes
+from. **Std.Auth names every account past 5 failures in its limit window.**
+A refused `auth.signIn` whose account has more than 5 failed sign-ins in
+Std.Auth's limit window (Std.Auth's own exact count in `sky_auth_attempts`,
+the count its limit check reads, shared by every replica) is its own named
+event, merged per account per minute: never part of `multiple`, and not
+subject to the per-address limit, however many decoys or addresses an
+attacker uses. **The Sky Console counts the rest.** It has no account table,
+so its refused sign-ins follow only the per-address rule above: up to 5
+accounts per address are named, and the others are counted in `multiple`
+with a sample. Sky Console page views, API reads and the
 console's own polling (`console.view`, `console.api.read`, `console.Tick`)
 are merged per session per five minutes. Merging happens before any sink,
 so it applies to stdout, a file and a table alike. The maps that count are
 bounded (4096 keys each; an evicted key's count is written by a background
 task).
 
-**Not merged.** A refusal with no client address is never merged: `Auth.login`
-(it takes no address), a TOTP or recovery code check and a passkey sign-in
-each write one event per refusal. An installed store grows at that rate, so
+**Not merged.** A refusal with no client address is not merged by address:
+`Auth.login` (it takes no address), a TOTP or recovery code check and a
+passkey sign-in each write one event per refusal, until a Std.Auth account
+passes 5 failures in its limit window (then its refusals are its named
+event, merged per account per minute). An installed store grows at that rate, so
 pass the client address (`Auth.loginWith` with `Auth.fromClient`) where you
 can.
 

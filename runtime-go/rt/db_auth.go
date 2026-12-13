@@ -3095,18 +3095,30 @@ func authAttemptKeys(email, ip string, lim authLimits) []authAttemptKey {
 
 // authAttemptsExceeded reports whether any key is at or over its limit.
 func authAttemptsExceeded(d *SkyDb, keys []authAttemptKey, lim authLimits, now time.Time) (bool, error) {
+	over, _, err := authAttemptsCounted(d, keys, lim, now)
+	return over, err
+}
+
+// authAttemptsCounted reports whether any key is at or over its limit, and
+// the failure count of the first key (a sign-in's email key: authAttemptKeys
+// puts it first, so it is always read, for a known and an unknown email).
+func authAttemptsCounted(d *SkyDb, keys []authAttemptKey, lim authLimits, now time.Time) (bool, int, error) {
 	since := now.Add(-lim.window).Unix()
 	q := fmt.Sprintf("SELECT COUNT(*) FROM sky_auth_attempts WHERE k = %s AND at > %s", d.placeholder(1), d.placeholder(2)) // #nosec G201 -- only dialect placeholders and fixed identifiers are formatted; values are bound parameters
-	for _, k := range keys {
+	first := 0
+	for i, k := range keys {
 		var n int
 		if err := d.conn.QueryRow(q, k.key, since).Scan(&n); err != nil {
-			return false, err
+			return false, first, err
+		}
+		if i == 0 {
+			first = n
 		}
 		if n >= k.limit {
-			return true, nil
+			return true, first, nil
 		}
 	}
-	return false, nil
+	return false, first, nil
 }
 
 // authLastPrune spaces out the deletion of expired attempt rows.
@@ -3178,20 +3190,29 @@ func authLoginTask(db, email, password any, ip, rawIP string, attempts, windowSe
 	return func() any {
 		StackGuard()
 
-		exists := false
+		var facts authLoginFacts
 		return authAudited(capDb, "auth.signIn", func() any {
-			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds, &exists)
+			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds, &facts)
 		}, func(res any) auditFields {
 			_, id, _ := anyResultView(res)
 			return auditFields{actor: fmt.Sprintf("%v", stackShallow(capEmail)), target: authUserTarget(id),
-				outcome: auditOutcomeOf(res), source: rawIP, exists: exists}
+				outcome: auditOutcomeOf(res), source: rawIP, exists: facts.exists, failures: facts.failures}
 		})
 	}
 }
 
-// exists is set when the email names an account (the audit event of a refusal
-// writes the typed id as text only then; auditLoginActor).
-func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSeconds int, exists *bool) any {
+// authLoginFacts is what a sign-in tells its audit event: whether the email
+// names an account (a refusal writes the typed id as text only then;
+// auditLoginActor), and the email's failed sign-ins in the limit window,
+// this one included (a refusal past auditNamedFailures is its own named
+// event). The count is the one the limit check reads, for a known and an
+// unknown email alike.
+type authLoginFacts struct {
+	exists   bool
+	failures int
+}
+
+func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSeconds int, facts *authLoginFacts) any {
 	{
 		return WithAuthSpan("login", func() any {
 			StackGuard()
@@ -3207,15 +3228,19 @@ func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSecond
 			lim := authResolveLimits(attempts, windowSeconds)
 			keys := authAttemptKeys(em, ip, lim)
 			now := time.Now()
-			if over, err := authAttemptsExceeded(d, keys, lim, now); err != nil {
+			over, emailFailures, err := authAttemptsCounted(d, keys, lim, now)
+			if err != nil {
 				return Err[any, any](ErrFfi("auth.login: " + err.Error()))
-			} else if over {
+			}
+			// A refusal from here on is one more failure for this email.
+			facts.failures = emailFailures + 1
+			if over {
 				// The limit refuses before the account is read: one lookup,
 				// the same for a known and an unknown email, so the audit
 				// event names an existing account by the same text as its
 				// other refusals (auditLoginActor).
 				var one int
-				*exists = d.conn.QueryRow(
+				facts.exists = d.conn.QueryRow(
 					fmt.Sprintf("SELECT 1 FROM users WHERE email = %s", d.placeholder(1)), em,
 				).Scan(&one) == nil
 				return authTooManyAttempts(lim)
@@ -3237,7 +3262,7 @@ func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSecond
 				authRecordFailure(d, keys, now)
 				return authInvalidCredentials()
 			}
-			*exists = true
+			facts.exists = true
 			matched, needsRehash := authPasswordVerify(pw, hash)
 			if !matched {
 				authRecordFailure(d, keys, now)

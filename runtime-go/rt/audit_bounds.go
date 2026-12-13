@@ -33,7 +33,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io"
 	"net/http"
 	"os"
@@ -260,10 +259,17 @@ func (s *auditFileSink) rotate() error {
 // list: every path.N that exists is listed, so verify reads them all (and
 // reports the events a gap lost).
 func auditRotatedFiles(path string) []string {
-	matches, _ := filepath.Glob(path + ".*")
+	// The directory is read and names matched by prefix (not a glob), so a
+	// path with [ * ? in it lists the right files.
+	prefix := filepath.Base(path) + "."
+	entries, _ := os.ReadDir(filepath.Dir(path))
 	var nums []int
-	for _, m := range matches {
-		if n, err := strconv.Atoi(strings.TrimPrefix(m, path+".")); err == nil && n >= 1 {
+	for _, de := range entries {
+		name := de.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		if n, err := strconv.Atoi(name[len(prefix):]); err == nil && n >= 1 {
 			nums = append(nums, n)
 		}
 	}
@@ -591,9 +597,14 @@ func startAuditPruner(s *auditStoreSink) {
 //     auditSignInActorsPerAddress accounts a minute; its refusals for further
 //     accounts are counted into one event with the actor "multiple", the
 //     details accounts and count, and a sample of the first ten accounts.
-//     An account with more than auditOverflowPromote of those refusals gets
-//     its own merged event again, so an attacked account is always named.
-//     A refusal with no client address is never merged.
+//     A refusal with no client address is never merged (one event each).
+//   - A refused Std.Auth sign-in (auth.signIn) whose account has more than
+//     auditNamedFailures failed sign-ins in Std.Auth's limit window (its own
+//     exact count, in sky_auth_attempts, shared by every replica) is its own
+//     named event, merged per account per minute: never part of
+//     "multiple", and not subject to the per-address limit. So Std.Auth
+//     names every account past the threshold; the console, which has no
+//     account table, keeps only the per-address rule.
 //   - A console page view, API read or poll (auditConsoleReads) by one
 //     session: key action | session, one event per five minutes.
 //
@@ -616,9 +627,11 @@ var (
 	// auditSignInActorsPerAddress: accounts one address writes refusal
 	// events for per window before the rest are merged into one.
 	auditSignInActorsPerAddress = 5
-	// auditOverflowPromote: refusals for one account inside the merged
-	// event after which that account gets its own event again.
-	auditOverflowPromote = 5
+	// auditNamedFailures: a refused auth.signIn whose account has more
+	// failed sign-ins than this in the limit window is its own named event.
+	auditNamedFailures = 5
+	// auditOverflowTable: accounts counted in an address's merged event.
+	auditOverflowTable = 64
 	// auditOverflowSample: accounts named in the merged event.
 	auditOverflowSample = 10
 	// auditMergeOff: shutdown has started; every event is written unmerged.
@@ -879,7 +892,11 @@ func (c *auditCoalescer) retryFailed(key string, n int, flush func(n int)) bool 
 	el, ok := c.m[key]
 	if !ok {
 		c.insertLocked(&auditMergeEntry{key: key, last: auditNow(), flush: flush})
-		el = c.m[key]
+		if el, ok = c.m[key]; !ok {
+			// The map was full of entries with writes in flight and dropped
+			// this one at once: the caller logs the count as not written.
+			return false
+		}
 	}
 	e := el.Value.(*auditMergeEntry)
 	e.failures++
@@ -961,16 +978,9 @@ func (r *auditRate) undo(key string) {
 
 // auditOverflow holds, per address and action, the refusals for accounts
 // past the per-address limit: one event per window with the count, the
-// number of accounts and a sample of them.
-//
-// Which account is promoted to its own named event is decided by a
-// Count-Min sketch per address (auditSketchDepth rows of auditSketchWidth
-// saturating counters, conservative update). A sketch never under-counts,
-// so an account refused more than auditOverflowPromote times in the window
-// is always promoted, however many decoys share the address; a decoy may be
-// over-counted and named too, which is the safe side. Promotions per
-// address per window are capped (auditPromoteCap); refusals past the cap
-// stay in the address's count and the cap is logged.
+// number of accounts (up to auditOverflowTable, then ">=") and a sample of
+// them. It names no account: a Std.Auth account past auditNamedFailures is
+// named by its own event before it reaches here (auditMerged).
 type auditOverflow struct {
 	mu     sync.Mutex
 	window time.Duration
@@ -982,104 +992,50 @@ type auditOverflow struct {
 }
 
 type auditOverflowEntry struct {
-	bucket          string
-	start           time.Time
-	count           int
-	failures        int
-	seen            map[string]struct{} // distinct accounts, up to auditOverflowTable
-	overflowed      bool                // more accounts than seen holds: "accounts" is a lower bound
-	sample          []string
-	sketch          *auditSketch
-	promoted        map[string]bool
-	promoteOverflow int
-	emit            func(sample []string, accounts string, count int)
-}
-
-// Count-Min sketch dimensions, the accounts counted per address, the cap on
-// promoted accounts per address per window, and the addresses held.
-const (
-	auditSketchDepth = 4
-	auditSketchWidth = 4096
-)
-
-var (
-	auditOverflowTable   = 64
-	auditPromoteCap      = 256
-	auditOverflowBuckets = 64
-	auditSketchSeeds     [auditSketchDepth]maphash.Seed
-	auditSketchSeedsOnce sync.Once
-)
-
-// auditSketch is a Count-Min sketch with saturating 16-bit counters
-// (32 KiB).
-type auditSketch [auditSketchDepth][auditSketchWidth]uint16
-
-// add counts n for id (conservative update) and returns its estimate,
-// which is never below id's true count.
-func (s *auditSketch) add(id string, n int) int {
-	StackGuard()
-
-	auditSketchSeedsOnce.Do(func() {
-		for i := range auditSketchSeeds {
-			auditSketchSeeds[i] = maphash.MakeSeed()
-		}
-	})
-	var idx [auditSketchDepth]int
-	est := -1
-	for r := 0; r < auditSketchDepth; r++ {
-		idx[r] = int(maphash.String(auditSketchSeeds[r], id) % auditSketchWidth)
-		if c := int(s[r][idx[r]]); est < 0 || c < est {
-			est = c
-		}
-	}
-	est += n
-	if est > 0xffff {
-		est = 0xffff
-	}
-	for r := 0; r < auditSketchDepth; r++ {
-		if int(s[r][idx[r]]) < est {
-			s[r][idx[r]] = uint16(est)
-		}
-	}
-	return est
+	bucket     string
+	start      time.Time
+	count      int
+	failures   int
+	seen       map[string]struct{}
+	overflowed bool
+	sample     []string
+	emit       func(sample []string, accounts string, count int)
 }
 
 func newAuditOverflow(window time.Duration, capacity int) *auditOverflow {
 	return &auditOverflow{window: window, cap: capacity, m: map[string]*list.Element{}, lru: list.New()}
 }
 
-// add counts n refusals for account from bucket and reports whether the
-// account is promoted: the caller then counts these refusals under the
-// account's own key (a named event).
-func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []string, accounts string, count int)) (promoted bool) {
-	StackGuard()
-	now := auditNow()
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	var e *auditOverflowEntry
+// entryLocked finds or makes bucket's entry, retiring an ended window.
+func (o *auditOverflow) entryLocked(bucket string, now time.Time) *auditOverflowEntry {
 	if el, ok := o.m[bucket]; ok {
 		o.lru.MoveToFront(el)
-		e = el.Value.(*auditOverflowEntry)
+		e := el.Value.(*auditOverflowEntry)
 		if now.Sub(e.start) >= o.window {
 			o.retireLocked(e)
-			o.resetLocked(e, now)
+			e.start, e.seen, e.sample, e.overflowed = now, map[string]struct{}{}, nil, false
 		}
-	} else {
-		e = &auditOverflowEntry{bucket: bucket}
-		o.resetLocked(e, now)
-		o.m[bucket] = o.lru.PushFront(e)
-		for o.lru.Len() > o.cap {
-			back := o.lru.Back()
-			o.lru.Remove(back)
-			old := back.Value.(*auditOverflowEntry)
-			delete(o.m, old.bucket)
-			o.retireLocked(old)
-		}
+		return e
 	}
+	e := &auditOverflowEntry{bucket: bucket, start: now, seen: map[string]struct{}{}}
+	o.m[bucket] = o.lru.PushFront(e)
+	for o.lru.Len() > o.cap {
+		back := o.lru.Back()
+		o.lru.Remove(back)
+		old := back.Value.(*auditOverflowEntry)
+		delete(o.m, old.bucket)
+		o.retireLocked(old)
+	}
+	return e
+}
+
+// add counts n refusals for account from bucket.
+func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []string, accounts string, count int)) {
+	StackGuard()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	e := o.entryLocked(bucket, auditNow())
 	e.emit = emit
-	if e.promoted[account] {
-		return true
-	}
 	if _, known := e.seen[account]; !known {
 		if len(e.sample) < auditOverflowSample {
 			e.sample = append(e.sample, account)
@@ -1090,41 +1046,18 @@ func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []st
 			e.overflowed = true
 		}
 	}
-	if e.sketch == nil {
-		e.sketch = new(auditSketch)
-	}
-	if e.sketch.add(account, n) > auditOverflowPromote {
-		if len(e.promoted) < auditPromoteCap {
-			e.promoted[account] = true
-			return true
-		}
-		e.promoteOverflow += n
-	}
 	e.count += n
 	o.startLocked()
-	return false
-}
-
-func (o *auditOverflow) resetLocked(e *auditOverflowEntry, now time.Time) {
-	e.start, e.count, e.overflowed, e.promoteOverflow = now, 0, false, 0
-	e.seen, e.sample, e.sketch, e.promoted = map[string]struct{}{}, nil, nil, map[string]bool{}
 }
 
 // retryFailed records a failed write of bucket's merged event. It puts the
 // count back for a later tick and reports true, or reports false once the
-// event has failed auditMergedRetries times, or shutdown has started (the
-// caller then logs the count as not written).
+// event has failed auditMergedRetries times in a row, or shutdown has
+// started (the caller then logs the count as not written).
 func (o *auditOverflow) retryFailed(bucket string, n int, emit func(sample []string, accounts string, count int)) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	el, ok := o.m[bucket]
-	if !ok {
-		e := &auditOverflowEntry{bucket: bucket}
-		o.resetLocked(e, auditNow())
-		el = o.lru.PushFront(e)
-		o.m[bucket] = el
-	}
-	e := el.Value.(*auditOverflowEntry)
+	e := o.entryLocked(bucket, auditNow())
 	e.failures++
 	if e.failures > auditMergedRetries || auditMergeOff.Load() {
 		e.failures = 0
@@ -1145,19 +1078,8 @@ func (o *auditOverflow) writeOK(bucket string) {
 	}
 }
 
-// retireLocked schedules the window's event (o.mu held), and logs the
-// refusals that passed the promotion cap.
+// retireLocked schedules the window's event (o.mu held).
 func (o *auditOverflow) retireLocked(e *auditOverflowEntry) {
-	if e.promoteOverflow > 0 {
-		p := strings.SplitN(e.bucket, "|", 2)
-		src := ""
-		if len(p) == 2 {
-			src = p[1]
-		}
-		logStructured("warn", "audit.sink", "event", "audit.promote_cap", "action", p[0], "source", src,
-			"count", e.promoteOverflow, "cap", auditPromoteCap)
-		e.promoteOverflow = 0
-	}
 	if e.count <= 0 || e.emit == nil {
 		return
 	}
@@ -1229,7 +1151,7 @@ func auditMergers() (signIn *auditCoalescer, overflow *auditOverflow, read *audi
 			auditFlushMergedWithin(d)
 		})
 		auditSignInMC = newAuditCoalescer(auditFloodWindow, auditMergeCap)
-		auditOverflowMC = newAuditOverflow(auditFloodWindow, auditOverflowBuckets)
+		auditOverflowMC = newAuditOverflow(auditFloodWindow, auditMergeCap)
 		auditSignInRate = newAuditRate(auditFloodWindow, auditSignInActorsPerAddress, auditMergeCap)
 		auditReadMC = newAuditCoalescer(auditReadWindow, auditMergeCap)
 	}
@@ -1323,7 +1245,7 @@ func auditMergedLost(action, actor, source string, n int, e any) {
 // is written to the log installed when it is written; when that write
 // fails its count is put back and tried again on a later tick, at most
 // auditMergedRetries times, then logged as not written.
-func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source string, detail [][2]string) (bool, [][2]string, func(ok bool)) {
+func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source string, named bool, detail [][2]string) (bool, [][2]string, func(ok bool)) {
 	StackGuard()
 
 	noop := func(bool) {}
@@ -1358,6 +1280,27 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 		return detail
 	}
 	switch {
+	case named:
+		// A Std.Auth account past auditNamedFailures: its own event, merged
+		// per account per minute, never part of "multiple" and not subject
+		// to the per-address limit.
+		signIn, _, _, _ := auditMergers()
+		key := action + "|" + actor + "|named"
+		flush := merged(signIn, key, actor, target)
+		write, carried := signIn.admit(key, flush)
+		if !write {
+			if !failed {
+				return false, nil, noop
+			}
+			carried = signIn.claim(key)
+		}
+		return true, withCarried(carried), func(ok bool) {
+			if ok {
+				signIn.done(key)
+				return
+			}
+			signIn.undo(key, carried, flush)
+		}
 	case auditSignInActions[action] && outcome != "success" && strings.TrimSpace(source) != "":
 		signIn, overflow, _, rate := auditMergers()
 		bucket := action + "|" + clientBucketKey(source)
@@ -1373,7 +1316,7 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 		if !failed && !rate.allow(bucket) {
 			// Too many accounts from this address in this window: count
 			// this refusal, and the ones carried with it, into the address's
-			// event, unless the account has been refused too often to hide.
+			// event.
 			signIn.abandon(key)
 			var emitOverflow func(sample []string, accounts string, count int)
 			emitOverflow = func(sample []string, accounts string, count int) {
@@ -1389,9 +1332,7 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 				}
 				overflow.writeOK(bucket)
 			}
-			if overflow.add(bucket, actor, carried+1, emitOverflow) {
-				signIn.countN(key, carried+1, flush)
-			}
+			overflow.add(bucket, actor, carried+1, emitOverflow)
 			return false, nil, noop
 		}
 		return true, withCarried(carried), func(ok bool) {

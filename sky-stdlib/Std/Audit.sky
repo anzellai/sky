@@ -59,8 +59,9 @@
 -- sign-ins that carry a client address are merged per account and address
 -- into one event per minute (at most 5 accounts per address; the rest into
 -- one event a minute with the actor `multiple`, the count, the number of
--- accounts and a sample of them, and an account refused more than 5 times
--- there gets its own event; a refusal with no address is never merged), and
+-- accounts and a sample of them, and a Std.Auth account with more than 5
+-- failed sign-ins in its limit window gets its own named event; a refusal
+-- with no address is never merged), and
 -- Sky Console page views, API reads and its polling into one per session
 -- per five minutes, each with a `count` detail, so a client cannot fill a
 -- disk with them. A refused `auth.signIn` names the account as typed only
