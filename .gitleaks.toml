@@ -187,4 +187,4 @@ commits = ["d9f4fce1a0d60433fa2fa9e1a1f632c1983d62b5"]
 description = "a test credential in a test, not a real secret (the TLS report tests check a password never reaches a log)"
 condition = "AND"
 paths = ['''^runtime-go/rt/data_tls_test\.go$''']
-commits = ["e70a4be9e2160d42ad1c4c7db0369147368dd968"]
+commits = ["e70a4be9e2160d42ad1c4c7db0369147368dd968", "9c165618eae1c5f9746ea5017e44e21c6e55f6d6"]
