@@ -692,3 +692,189 @@ main =
         &["w,m,2,b"],
     );
 }
+
+/// The view helpers of the second production app's pattern, for a result
+/// type `VIEW msg` (`Html msg` or `Element msg`). `buttons` reads only
+/// `.label`, so it stays erased; `buttonsAll` and `button` read every field
+/// of `Action msg`, so they may be generic. `PFX` is the qualifier of the
+/// helpers' own module (empty in one module).
+const VIEW_LIB_HTML: &str = r#"type Target msg
+    = Send msg
+    | Go String
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+buttons : List (Action msg) -> Html msg
+buttons actions =
+    Html.div [] (List.map (\a -> Html.text a.label) actions)
+
+
+buttonsAll : List (Action msg) -> Html msg
+buttonsAll actions =
+    Html.div [] (List.map button actions)
+
+
+button : Action msg -> Html msg
+button a =
+    case a.target of
+        Send m ->
+            Html.button [ Events.onClick m ] [ Html.text a.label ]
+
+        Go url ->
+            Html.text (a.label ++ url)
+"#;
+
+const VIEW_LIB_UI: &str = r#"type Target msg
+    = Send msg
+    | Go String
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+buttons : List (Action msg) -> Element msg
+buttons actions =
+    Ui.column [] (List.map (\a -> Ui.text a.label) actions)
+
+
+buttonsAll : List (Action msg) -> Element msg
+buttonsAll actions =
+    Ui.column [] (List.map button actions)
+
+
+button : Action msg -> Element msg
+button a =
+    case a.target of
+        Send _ ->
+            Ui.text a.label
+
+        Go url ->
+            Ui.text (a.label ++ url)
+"#;
+
+/// The app side: a page header (`h.actions` into the erased `buttons`), an
+/// app shell (`s.header.actions` into `buttonsAll`) and an action-button
+/// helper (`button` over `List.map`).
+const VIEW_APP: &str = r#"type Msg
+    = Clicked
+
+
+type alias Header msg =
+    { title : String
+    , actions : List (PFXAction msg)
+    }
+
+
+type alias Shell msg =
+    { header : Header msg
+    , content : String
+    }
+
+
+pageHeader : Header msg -> VIEW msg
+pageHeader h =
+    WRAP
+        [ TEXT h.title
+        , if List.isEmpty h.actions then
+              TEXT ""
+
+          else
+              PFXbuttons h.actions
+        ]
+
+
+appShell : Shell msg -> VIEW msg
+appShell s =
+    WRAP [ pageHeader s.header, TEXT s.content, PFXbuttonsAll s.header.actions ]
+
+
+actionRow : Header msg -> VIEW msg
+actionRow h =
+    WRAP (List.map PFXbutton h.actions)
+
+
+main =
+    let
+        header =
+            { title = "T", actions = [ { label = "Save", target = PFXSend Clicked }, { label = "Docs", target = PFXGo "/d" } ] }
+
+        out =
+            RENDER (WRAP [ appShell { header = header, content = "C" }, actionRow header ])
+    in
+    println (if String.contains "Save" out && String.contains "/d" out then "ok" else out)
+"#;
+
+fn view_case(tag: &str, ui: bool, two_modules: bool) {
+    let (lib, view, wrap, text, render, view_imports) = if ui {
+        (
+            VIEW_LIB_UI,
+            "Element",
+            "Ui.column []",
+            "Ui.text",
+            "Html.toString (Ui.layout [] (",
+            "import Std.Html as Html\nimport Std.Ui as Ui exposing (Element)\n",
+        )
+    } else {
+        (
+            VIEW_LIB_HTML,
+            "Html",
+            "Html.div []",
+            "Html.text",
+            "Html.toString ((",
+            "import Std.Html as Html exposing (Html)\nimport Std.Html.Events as Events\n",
+        )
+    };
+    let pfx = if two_modules { "Act." } else { "" };
+    let app = VIEW_APP
+        .replace("PFX", pfx)
+        .replace("VIEW", view)
+        .replace("WRAP", wrap)
+        .replace("TEXT", text)
+        .replace("RENDER (", render)
+        .replace("actionRow header ])", "actionRow header ]))");
+    let head = "import Sky.Core.Prelude exposing (..)\nimport Sky.Core.List as List\nimport Sky.Core.String as String\nimport Std.Log exposing (println)\n";
+    if two_modules {
+        let lib_src = format!(
+            "module Act exposing (Action, Target(..), buttons, buttonsAll, button)\n\n{head}{view_imports}\n\n{lib}"
+        );
+        let main =
+            format!("module Main exposing (main)\n\n{head}{view_imports}import Act\n\n\n{app}");
+        build_run(tag, &[("Main.sky", &main), ("Act.sky", &lib_src)], &["ok"]);
+    } else {
+        let main = format!("module Main exposing (main)\n\n{head}{view_imports}\n\n{lib}\n\n{app}");
+        build_run(tag, &[("Main.sky", &main)], &["ok"]);
+    }
+}
+
+/// A second production app hit the same v0.34.0 fault in three shapes (a
+/// page header, an app shell and an action-button view helper), with the
+/// result `Html msg` or `Element msg` (the `msg` in the result is what makes
+/// the caller qualify as generic), in one module and across two, against an
+/// erased callee and a callee that may be generic. Each must build and run.
+#[test]
+fn record_alias_actions_into_html_views_one_module() {
+    view_case("views-html-one", false, false);
+}
+
+#[test]
+fn record_alias_actions_into_html_views_two_modules() {
+    view_case("views-html-two", false, true);
+}
+
+#[test]
+fn record_alias_actions_into_ui_views_one_module() {
+    view_case("views-ui-one", true, false);
+}
+
+#[test]
+fn record_alias_actions_into_ui_views_two_modules() {
+    view_case("views-ui-two", true, true);
+}
