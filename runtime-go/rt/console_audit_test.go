@@ -16,18 +16,21 @@ import (
 // and returns a function that reads its actions.
 func consoleAuditTo(t *testing.T) (path string, actions func() []string) {
 	t.Helper()
+	// These tests read exact event lists: merging is off (audit_bounds_test.go
+	// tests it).
+	window := auditFloodWindow
+	auditFloodWindow = 0
+	auditResetCoalescers()
 	auditResetFiles()
-	auditFileDefaultMu.Lock()
-	auditFileDefaultLog = nil
-	auditFileDefaultMu.Unlock()
+	auditResetDefaultLog()
 	auditInstalled.Store(nil)
 	path = filepath.Join(t.TempDir(), "console-audit.jsonl")
 	t.Setenv("SKY_AUDIT_PATH", path)
 	t.Cleanup(func() {
 		auditResetFiles()
-		auditFileDefaultMu.Lock()
-		auditFileDefaultLog = nil
-		auditFileDefaultMu.Unlock()
+		auditResetDefaultLog()
+		auditFloodWindow = window
+		auditResetCoalescers()
 	})
 	return path, func() []string {
 		v, err := verifyAuditFile(path, nil)

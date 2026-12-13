@@ -37,6 +37,7 @@ package rt
 
 import (
 	"bufio"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -209,6 +210,9 @@ type auditSink interface {
 type auditStoreSink struct {
 	db  *SkyDb
 	key []byte
+	// retention: rows older than this are pruned in the background (0 keeps
+	// every row). See audit_bounds.go.
+	retention time.Duration
 }
 
 func (s *auditStoreSink) describe() string { return "store " + auditTable }
@@ -292,6 +296,16 @@ func (s *auditStoreSink) writeOnce(evs []auditEvent) (err error) {
 			return e
 		}
 		seq, prev = 0, auditGenesis
+		// An empty table after a prune continues from its checkpoint.
+		cs, ch, _, ok, ce := auditCheckpoint(tx, s.db.driver)
+		if ce != nil {
+			// Never restart the chain at event 1 over a checkpoint that
+			// could not be read.
+			return ce
+		}
+		if ok {
+			seq, prev = cs, ch
+		}
 	}
 	q := fmt.Sprintf(`INSERT INTO %s (seq, at_ms, actor, action, target, outcome, source, request_id, detail, prev_hash, hash) VALUES (%s)`, // #nosec G201 -- a fixed table name and dialect placeholders; values are bound parameters
 		auditTable, s.db.placeholders(11))
@@ -324,6 +338,10 @@ type auditFileSink struct {
 	seq  int64
 	prev string
 	size int64
+	// maxBytes is the size at which the file rotates (0: never); keep is
+	// the number of rotated files kept (audit_bounds.go).
+	maxBytes int64
+	keep     int
 }
 
 func (s *auditFileSink) describe() string { return "jsonLines " + s.path }
@@ -335,7 +353,19 @@ var auditFiles = struct {
 	m  map[string]*auditFileSink
 }{m: map[string]*auditFileSink{}}
 
+// openAuditFile opens a file sink with the default rotation (SKY_AUDIT_MAX_MB
+// / SKY_AUDIT_KEEP, else 64 MB and 5 files).
 func openAuditFile(path string, key []byte) (*auditFileSink, error) {
+	maxBytes, keep, err := auditFileLimits(0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return openAuditFileWith(path, key, maxBytes, keep)
+}
+
+// openAuditFileWith opens a file sink that rotates at maxBytes and keeps
+// keep rotated files. The first opener of a path sets its limits.
+func openAuditFileWith(path string, key []byte, maxBytes int64, keep int) (*auditFileSink, error) {
 	StackGuard()
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("the file path is empty")
@@ -364,7 +394,20 @@ func openAuditFile(path string, key []byte) (*auditFileSink, error) {
 		f.Close()
 		return nil, err
 	}
-	s := &auditFileSink{path: abs, key: key, f: f, seq: seq, prev: prev, size: size}
+	// An empty file next to a rotated one (a restart right after a
+	// rotation) continues the chain of the newest rotated file.
+	if size == 0 {
+		if rf, e := os.OpenFile(auditRotatedPath(abs, 1), os.O_RDWR, 0o600); e == nil { // #nosec G304 -- the audit file the app names
+			rs, rp, _, he := auditFileHead(rf)
+			rf.Close()
+			if he != nil {
+				f.Close()
+				return nil, he
+			}
+			seq, prev = rs, rp
+		}
+	}
+	s := &auditFileSink{path: abs, key: key, f: f, seq: seq, prev: prev, size: size, maxBytes: maxBytes, keep: keep}
 	auditFiles.m[abs] = s
 	return s, nil
 }
@@ -452,6 +495,17 @@ func (s *auditFileSink) write(evs []auditEvent) error {
 		buf.WriteByte('\n')
 		prev = h
 	}
+	if s.maxBytes > 0 && s.size > 0 && s.size+int64(buf.Len()) > s.maxBytes {
+		if err := s.rotate(); err != nil {
+			// Keep writing to the file held (a little over the cap) and try
+			// again on a later write: a failed rotation must not refuse every
+			// audited action until a restart.
+			logStructured("warn", "audit.sink", "event", "audit.rotate_failed", "path", s.path, "error", err.Error())
+			if e := s.reopenIfMoved(); e != nil {
+				return e
+			}
+		}
+	}
 	n, err := s.f.WriteAt([]byte(buf.String()), s.size)
 	if err == nil {
 		err = s.f.Sync()
@@ -468,8 +522,11 @@ func (s *auditFileSink) write(evs []auditEvent) error {
 
 // reopenIfMoved opens the path again when the file this sink holds is no
 // longer at it (removed, or rotated away by a log rotator). Writing on to
-// the old file would put events where no reader looks. A new file starts a
-// new chain at event 1; a file put back at the path continues its own chain.
+// the old file would put events where no reader looks. When the held file
+// was moved to path.1 (a rotator using the built-in names), an empty file at
+// the path continues this sink's chain, and verify reads path.1 then path as
+// one chain. A removed file starts a new chain at event 1; a file put back at
+// the path continues its own chain.
 func (s *auditFileSink) reopenIfMoved() error {
 	held, err := s.f.Stat()
 	if err != nil {
@@ -477,6 +534,10 @@ func (s *auditFileSink) reopenIfMoved() error {
 	}
 	if now, err := os.Stat(s.path); err == nil && os.SameFile(held, now) {
 		return nil
+	}
+	rotated := false
+	if r1, err := os.Stat(auditRotatedPath(s.path, 1)); err == nil && os.SameFile(held, r1) {
+		rotated = true
 	}
 	f, err := os.OpenFile(s.path, os.O_RDWR|os.O_CREATE, 0o600) // #nosec G304 -- the audit file the app names
 	if err != nil {
@@ -488,6 +549,9 @@ func (s *auditFileSink) reopenIfMoved() error {
 		return err
 	}
 	_ = s.f.Close()
+	if size == 0 && rotated {
+		seq, prev = s.seq, s.prev
+	}
 	s.f, s.seq, s.prev, s.size = f, seq, prev, size
 	logStructured("warn", "audit.sink", "event", "audit.file_reopened", "path", s.path, "seq", seq)
 	return nil
@@ -516,6 +580,9 @@ type auditLog struct {
 	started  atomic.Bool
 	// written counts events written to every sink (tests, the load test).
 	written atomic.Int64
+	// failed is true while the last write to the sinks failed: a merged
+	// event does not count as written then (auditMerged).
+	failed atomic.Bool
 }
 
 type auditPrefix struct {
@@ -608,6 +675,7 @@ func (l *auditLog) run() {
 				break
 			}
 		}
+		l.failed.Store(err != nil)
 		if err == nil {
 			l.written.Add(int64(len(batch)))
 		} else {
@@ -709,31 +777,14 @@ func auditBackpressure(action string, waited time.Duration) any {
 // (the Sky Console, Std.Auth) go to it.
 var auditInstalled atomic.Pointer[auditLog]
 
-// auditDbLogs keeps one default log per database, for Std.Auth's events in
-// a process that installed no log.
-var auditDbLogs = struct {
-	mu sync.Mutex
-	m  map[*sql.DB]*auditLog
-}{m: map[*sql.DB]*auditLog{}}
-
-var (
-	auditFileDefaultMu  sync.Mutex
-	auditFileDefaultLog *auditLog
-)
-
-// auditDefaultFilePath is the JSON Lines file of the runtime's own events in
-// a process with no installed log and no database at hand (the console):
-// SKY_AUDIT_PATH, else .sky/audit/audit.jsonl.
+// auditDefaultFilePath is the file SKY_AUDIT_PATH names (empty: none).
 func auditDefaultFilePath() string {
-	if p := strings.TrimSpace(os.Getenv("SKY_AUDIT_PATH")); p != "" {
-		return p
-	}
-	return filepath.Join(".sky", "audit", "audit.jsonl")
+	return strings.TrimSpace(os.Getenv("SKY_AUDIT_PATH"))
 }
 
 // auditBuiltIn writes one of the runtime's own events: to the installed
-// log, else to the hash-chained table of db when there is one, else to the
-// default JSON Lines file. It returns nil or a Sky Error value; the caller
+// log, else to the process default (audit_bounds.go: stdout, or the
+// SKY_AUDIT_PATH file). It returns nil or a Sky Error value; the caller
 // fails its action on an error.
 func auditBuiltIn(db *SkyDb, actor, action, target, outcome, source string, detail [][2]string) any {
 	StackGuard()
@@ -752,8 +803,11 @@ func auditBuiltIn(db *SkyDb, actor, action, target, outcome, source string, deta
 // runs; then the action runs; then describe turns its Result into the event,
 // which is written before the action's Result is returned. When the write
 // fails the Result is the audit Err (the action's effect, if any, stays, and
-// the error says so).
+// the error says so). A refused sign-in from an address that already has
+// one in this minute is merged (auditMerged): it is counted, and written
+// with the count when the minute ends.
 func auditAround(db *SkyDb, action string, run func() any, describe func(res any) auditFields) any {
+	StackGuard()
 
 	l := auditLogFor(db)
 	t, e := l.reserve(action)
@@ -765,21 +819,56 @@ func auditAround(db *SkyDb, action string, run func() any, describe func(res any
 	if strings.TrimSpace(f.actor) == "" {
 		f.actor = "anonymous"
 	}
-	ev, e := newAuditEvent(f.actor, action, f.target, f.outcome, f.source, "", f.detail)
+	// The merge key of a refused sign-in is the account as Std.Auth's limit
+	// counts it (auditAccountKey), so every spelling of one email (case,
+	// spaces) is one key and, when it names no account, one tag.
+	accountKey := f.actor
+	if action == "auth.signIn" && f.outcome != "success" {
+		accountKey = auditAccountKey(f.actor)
+		f.actor = auditLoginActor(f.actor, f.exists)
+	}
+	named := action == "auth.signIn" && f.outcome != "success" && f.failures > auditNamedFailures
+	write, detail, done := auditMerged(l, action, f.outcome, f.actor, accountKey, f.target, "", f.source, named, f.detail)
+	if !write {
+		t.release()
+		return res
+	}
+	ev, e := newAuditEvent(f.actor, action, f.target, f.outcome, f.source, "", detail)
 	if e != nil {
+		done(false)
 		t.release()
 		return Err[any, any](e)
 	}
 	if e := t.record(ev); e != nil {
+		done(false)
 		return Err[any, any](e)
 	}
+	done(true)
 	return res
+}
+
+// auditEmitMerged writes the event that stands for a merged run of events.
+// It returns nil or a Sky Error value; the caller (the merge goroutine)
+// retries a failed one (auditMerged).
+func auditEmitMerged(l *auditLog, actor, action, target, outcome, source, requestID string, detail [][2]string) any {
+	ev, e := newAuditEvent(actor, action, target, outcome, source, requestID, detail)
+	if e == nil {
+		e = l.record(ev)
+	}
+	return e
 }
 
 // auditFields is what an action's Result says about its event.
 type auditFields struct {
 	actor, target, outcome, source string
 	detail                         [][2]string
+	// exists: the actor names an existing account (a refused auth.signIn
+	// writes the typed id as text only then; auditLoginActor).
+	exists bool
+	// failures: the account's failed sign-ins in the limit window, this one
+	// included (Std.Auth's own exact count). A refused auth.signIn past
+	// auditNamedFailures is its own named event (auditMerged).
+	failures int
 }
 
 // auditOutcomeOf maps a Task Result to an outcome: Ok is success, a
@@ -795,46 +884,24 @@ func auditOutcomeOf(res any) string {
 	return "failure"
 }
 
-// auditLogFor is the log the runtime's own events go to (see auditBuiltIn).
-func auditLogFor(db *SkyDb) *auditLog {
+// auditLogFor is the log the runtime's own events go to: the installed log,
+// else the process default (audit_bounds.go). The database an action was
+// given is no longer a sink by default (v0.34.2): a table is written only
+// when the app installs a log that names it.
+func auditLogFor(_ *SkyDb) *auditLog {
 	if l := auditInstalled.Load(); l != nil {
 		return l
 	}
-	if db != nil && db.conn != nil {
-		auditDbLogs.mu.Lock()
-		defer auditDbLogs.mu.Unlock()
-		if l, ok := auditDbLogs.m[db.conn]; ok {
-			return l
-		}
-		l := newAuditLog(0)
-		l.sinks = []auditSink{&auditStoreSink{db: &SkyDb{conn: db.conn, name: db.name, driver: db.driver}}}
-		auditDbLogs.m[db.conn] = l
-		return l
-	}
-	auditFileDefaultMu.Lock()
-	defer auditFileDefaultMu.Unlock()
-	if auditFileDefaultLog != nil {
-		return auditFileDefaultLog
-	}
-	l := newAuditLog(0)
-	s, err := openAuditFile(auditDefaultFilePath(), nil)
-	if err != nil {
-		// No sink: every built-in event fails its action, naming the fix.
-		l.sinks = []auditSink{auditBrokenSink{err: err}}
-		return l
-	}
-	l.sinks = []auditSink{s}
-	auditFileDefaultLog = l
-	return l
+	return auditDefault()
 }
 
-// auditBrokenSink is a default sink that could not open. Every write fails,
-// so an action that must be audited does not go ahead.
+// auditBrokenSink is the SKY_AUDIT_PATH file when it could not open. Every
+// write fails, so an action that must be audited does not go ahead.
 type auditBrokenSink struct{ err error }
 
 func (b auditBrokenSink) describe() string { return "jsonLines " + auditDefaultFilePath() }
 func (b auditBrokenSink) write([]auditEvent) error {
-	return fmt.Errorf("cannot open the audit file (%v); call Audit.install with a log, or set SKY_AUDIT_PATH to a writable file", b.err)
+	return fmt.Errorf("cannot open the audit file SKY_AUDIT_PATH names (%v); make it writable, or unset SKY_AUDIT_PATH to write audit events to stdout", b.err)
 }
 
 // ── Verification ─────────────────────────────────────────────────────
@@ -885,39 +952,63 @@ func (c *auditChecker) next(body auditBody, got string) (bool, string) {
 	return true, ""
 }
 
+// verifyAuditFile checks a file's chain, and the files it rotated into
+// (path.N … path.1, oldest first) before it: the chain runs across them.
+// The oldest kept file may start after event 1 (the files before it were
+// rotated away); with no rotated file the chain must start at event 1.
 func verifyAuditFile(path string, key []byte) (auditVerdict, error) {
 	StackGuard()
-	f, err := os.Open(path) // #nosec G304 -- the audit file the app names
-	if err != nil {
+	if _, err := os.Stat(path); err != nil {
 		return auditVerdict{}, err
 	}
-	defer f.Close()
+	files := auditRotatedFiles(path)
 	c := &auditChecker{key: key, prev: auditGenesis}
-	r := bufio.NewReaderSize(f, 64<<10)
-	for {
-		line, err := r.ReadString('\n')
-		if len(line) > 0 {
-			if !strings.HasSuffix(line, "\n") {
-				return auditVerdict{atSeq: c.seq + 1, reason: "the last line is incomplete"}, nil
-			}
-			var l auditLine
-			if e := json.Unmarshal([]byte(line), &l); e != nil {
-				return auditVerdict{atSeq: c.seq + 1, reason: "a line is not an audit event: " + e.Error()}, nil
-			}
-			if ok, why := c.next(l.auditBody, l.Hash); !ok {
-				return auditVerdict{atSeq: c.seq + 1, reason: why}, nil
-			}
-		}
-		if err == io.EOF {
-			break
-		}
+	first := true
+	for _, p := range files {
+		f, err := os.Open(p) // #nosec G304 -- the audit file the app names
 		if err != nil {
 			return auditVerdict{}, err
 		}
+		r := bufio.NewReaderSize(f, 64<<10)
+		for {
+			line, err := r.ReadString('\n')
+			if len(line) > 0 {
+				if !strings.HasSuffix(line, "\n") {
+					f.Close()
+					return auditVerdict{atSeq: c.seq + 1, reason: "the last line of " + p + " is incomplete"}, nil
+				}
+				var l auditLine
+				if e := json.Unmarshal([]byte(line), &l); e != nil {
+					f.Close()
+					return auditVerdict{atSeq: c.seq + 1, reason: "a line of " + p + " is not an audit event: " + e.Error()}, nil
+				}
+				if first && len(files) > 1 && l.Seq > 1 {
+					// The start of the oldest kept file: its link to the
+					// event before it is the rotated-away file's.
+					c.seq, c.prev = l.Seq-1, l.Prev
+				}
+				first = false
+				if ok, why := c.next(l.auditBody, l.Hash); !ok {
+					f.Close()
+					return auditVerdict{atSeq: c.seq + 1, reason: why}, nil
+				}
+			}
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				f.Close()
+				return auditVerdict{}, err
+			}
+		}
+		f.Close()
 	}
 	return auditVerdict{ok: true, events: c.seq, head: c.prev}, nil
 }
 
+// verifyAuditStore checks the table's chain. After a prune it starts from
+// the checkpoint (the seq and hash of the last deleted event), whose
+// signature must check under the same key.
 func verifyAuditStore(d *SkyDb, key []byte) (auditVerdict, error) {
 	StackGuard()
 	if err := ensureAuditTable(d); err != nil {
@@ -926,13 +1017,38 @@ func verifyAuditStore(d *SkyDb, key []byte) (auditVerdict, error) {
 			return auditVerdict{}, err
 		}
 	}
-	rows, err := d.conn.Query(`SELECT seq, at_ms, actor, action, target, outcome, source, request_id, detail, prev_hash, hash FROM ` +
+	// The checkpoint and the rows are read in one transaction (REPEATABLE
+	// READ on PostgreSQL, one read snapshot on SQLite), so a prune between
+	// the two reads cannot make an intact chain look broken.
+	opts := &sql.TxOptions{ReadOnly: true}
+	if d.driver == "pgx" {
+		opts.Isolation = sql.LevelRepeatableRead
+	}
+	tx, err := d.conn.BeginTx(context.Background(), opts)
+	if err != nil && d.driver != "pgx" {
+		tx, err = d.conn.Begin() // a driver with no read-only option
+	}
+	if err != nil {
+		return auditVerdict{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	c := &auditChecker{key: key, prev: auditGenesis}
+	cs, ch, sig, ok, err := auditCheckpoint(tx, d.driver)
+	if err != nil {
+		return auditVerdict{}, err
+	}
+	if ok {
+		if !hmac.Equal([]byte(sig), []byte(auditCheckpointSig(key, cs, ch))) {
+			return auditVerdict{atSeq: cs, reason: "the checkpoint does not verify (it was changed, or another key signed it)"}, nil
+		}
+		c.seq, c.prev = cs, ch
+	}
+	rows, err := tx.Query(`SELECT seq, at_ms, actor, action, target, outcome, source, request_id, detail, prev_hash, hash FROM ` +
 		auditTable + ` ORDER BY seq`)
 	if err != nil {
 		return auditVerdict{}, err
 	}
 	defer rows.Close()
-	c := &auditChecker{key: key, prev: auditGenesis}
 	for rows.Next() {
 		var b auditBody
 		var detail, h string
@@ -998,8 +1114,12 @@ func Audit_newLog(queueArg any) any {
 	}
 }
 
-// Audit_addStore : Log -> Db -> Maybe Secret -> Task Error Log
-func Audit_addStore(logArg, dbArg, keyArg any) any {
+// Audit_addStore : Log -> Db -> Maybe Secret -> Int -> Int -> Task Error Log
+// (retention mode: 0 not set (SKY_AUDIT_RETENTION_DAYS, else 400 days),
+// 1 withRetention days, 2 keepForever; then the days). The mode keeps the
+// runtime's own "not set" and "forever" values out of reach of user code: a
+// withRetention of 0 or less is refused.
+func Audit_addStore(logArg, dbArg, keyArg, modeArg, daysArg any) any {
 	spaForgeKernel("Audit_addStore")
 	return func() any {
 		l, e := asAuditLog(logArg)
@@ -1014,19 +1134,46 @@ func Audit_addStore(logArg, dbArg, keyArg any) any {
 		if e != nil {
 			return Err[any, any](e)
 		}
+		days := auditRetentionUnset
+		switch AsInt(modeArg) {
+		case 1:
+			days = AsInt(daysArg)
+			if days < 1 || days > auditMaxRetentionDays {
+				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
+					fmt.Sprintf("Audit.withRetention: keep 1 to %d days, not %d (keepForever keeps every row)", auditMaxRetentionDays, days)))
+			}
+		case 2:
+			days = auditRetentionForever
+		}
 		if err := ensureAuditTable(d); err != nil {
 			var denied ddlDenied
 			if !errors.As(err, &denied) {
 				return Err[any, any](auditFailure(errKindUnavailable, "SinkFailed", "Audit.store: "+err.Error()))
 			}
 		}
-		l.sinks = append(l.sinks, &auditStoreSink{db: &SkyDb{conn: d.conn, name: d.name, driver: d.driver}, key: key})
+		if err := ensureAuditCheckpointTable(d); err != nil {
+			var denied ddlDenied
+			if !errors.As(err, &denied) {
+				return Err[any, any](auditFailure(errKindUnavailable, "SinkFailed", "Audit.store: "+err.Error()))
+			}
+		}
+		retention, err := auditRetention(days)
+		if err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.store: "+err.Error()))
+		}
+		s := &auditStoreSink{db: &SkyDb{conn: d.conn, name: d.name, driver: d.driver}, key: key, retention: retention}
+		if err := auditRegisterStore(s); err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.store: "+err.Error()))
+		}
+		l.sinks = append(l.sinks, s)
 		return Ok[any, any](boxAuditLog(l))
 	}
 }
 
-// Audit_addFile : Log -> String -> Maybe Secret -> Task Error Log
-func Audit_addFile(logArg, pathArg, keyArg any) any {
+// Audit_addFile : Log -> String -> Maybe Secret -> Bool -> Int -> Int -> Task Error Log
+// (rotation set in code, then the size cap in MB and the rotated files kept;
+// not set: SKY_AUDIT_MAX_MB / SKY_AUDIT_KEEP, else 64 MB and 5 files).
+func Audit_addFile(logArg, pathArg, keyArg, setArg, maxMbArg, keepArg any) any {
 	spaForgeKernel("Audit_addFile")
 	return func() any {
 		l, e := asAuditLog(logArg)
@@ -1037,7 +1184,19 @@ func Audit_addFile(logArg, pathArg, keyArg any) any {
 		if e != nil {
 			return Err[any, any](e)
 		}
-		s, err := openAuditFile(AsString(pathArg), key)
+		maxMB, keep := 0, 0
+		if AsBool(setArg) {
+			maxMB, keep = AsInt(maxMbArg), AsInt(keepArg)
+			if maxMB < 1 || maxMB > auditMaxRotationMB || keep < 1 || keep > auditMaxRotationFiles {
+				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
+					fmt.Sprintf("Audit.withRotation: the size cap is 1 MB or more and the kept files 1 to 1000, not %d MB and %d files", maxMB, keep)))
+			}
+		}
+		maxBytes, keepN, err := auditFileLimits(maxMB, keep)
+		if err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.jsonLines: "+err.Error()))
+		}
+		s, err := openAuditFileWith(AsString(pathArg), key, maxBytes, keepN)
 		if err != nil {
 			return Err[any, any](auditFailure(errKindIo, "SinkFailed", "Audit.jsonLines: "+err.Error()))
 		}

@@ -554,3 +554,327 @@ main =
         "the handler is the erased func(any) any adapter the runtime dispatches:\n{call}"
     );
 }
+
+/// The two modules shared by the field-read cases below: a view type that
+/// carries `msg` only through an ADT, a record alias `Action msg`, and an
+/// erased `group` (its body reads only `.label`, so it does not qualify).
+const CONTROLS: &str = r#"module Controls exposing (Action, Target(..), View(..), group, render)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.String as String
+
+
+type Target msg
+    = Send msg
+    | Go String
+
+
+type View msg
+    = Text String
+    | Many (List (View msg))
+    | On (Target msg)
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+group : Int -> List (Action msg) -> View msg
+group extra actions =
+    Many (Text (String.fromInt extra) :: List.map (\a -> Text a.label) actions)
+
+
+render : View msg -> String
+render v =
+    case v of
+        Text s ->
+            s
+
+        Many vs ->
+            String.join "," (List.map render vs)
+
+        On _ ->
+            "on"
+"#;
+
+/// A field read in a generic def has the type of the BASE'S instantiation.
+/// `row : Facts msg -> View msg` qualifies (it reads every field), so its
+/// base is `Main_Facts_R[T1]` and `f.actions` is `[]Action_R[T1]`. v0.34.0
+/// typed that read with the record's variables erased (`[]Action_R[any]`),
+/// so passing it to the erased `group` looked like no conversion, the B3
+/// check let the body through, and `go build` failed (`cannot use
+/// v_0.Actions (variable of type []Controls_Action_R[T1]) as
+/// []Controls_Action_R[any]`). Found in a production app. With the read
+/// typed at `T1` the widening is visible, B3 refuses it, and `row` is erased.
+#[test]
+fn a_field_read_has_the_base_instantiation_type() {
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Std.Log exposing (println)
+import Controls as Controls exposing (View(..))
+
+
+type alias Facts msg =
+    { who : View msg
+    , actions : List (Controls.Action msg)
+    , line : String
+    }
+
+
+row : Facts msg -> View msg
+row f =
+    Many
+        [ f.who
+        , Text f.line
+        , if List.isEmpty f.actions then
+              Many []
+
+          else
+              Controls.group 1 f.actions
+        ]
+
+
+main =
+    println (Controls.render (row { who = Text "w", actions = [ { label = "a", target = Controls.Go "/x" } ], line = "n" }))
+"#;
+    build_run(
+        "field-read-inst",
+        &[("Main.sky", main), ("Controls.sky", CONTROLS)],
+        &["w,n,1,a"],
+    );
+}
+
+/// The same rule for a record pattern: `{ who, actions, line }` binds
+/// `actions := v_0.Actions`, which Go types `[]Action_R[T1]`.
+#[test]
+fn a_record_pattern_binds_at_the_base_instantiation_type() {
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Std.Log exposing (println)
+import Controls as Controls exposing (View(..))
+
+
+type alias Facts msg =
+    { who : View msg
+    , actions : List (Controls.Action msg)
+    , line : String
+    }
+
+
+row : Facts msg -> View msg
+row facts =
+    case facts of
+        { who, actions, line } ->
+            Many
+                [ who
+                , Text line
+                , if List.isEmpty actions then
+                      Many []
+
+                  else
+                      Controls.group 2 actions
+                ]
+
+
+main =
+    println (Controls.render (row { who = Text "w", actions = [ { label = "b", target = Controls.Go "/y" } ], line = "m" }))
+"#;
+    build_run(
+        "record-pattern-inst",
+        &[("Main.sky", main), ("Controls.sky", CONTROLS)],
+        &["w,m,2,b"],
+    );
+}
+
+/// The view helpers of the second production app's pattern, for a result
+/// type `VIEW msg` (`Html msg` or `Element msg`). `buttons` reads only
+/// `.label`, so it stays erased; `buttonsAll` and `button` read every field
+/// of `Action msg`, so they may be generic. `PFX` is the qualifier of the
+/// helpers' own module (empty in one module).
+const VIEW_LIB_HTML: &str = r#"type Target msg
+    = Send msg
+    | Go String
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+buttons : List (Action msg) -> Html msg
+buttons actions =
+    Html.div [] (List.map (\a -> Html.text a.label) actions)
+
+
+buttonsAll : List (Action msg) -> Html msg
+buttonsAll actions =
+    Html.div [] (List.map button actions)
+
+
+button : Action msg -> Html msg
+button a =
+    case a.target of
+        Send m ->
+            Html.button [ Events.onClick m ] [ Html.text a.label ]
+
+        Go url ->
+            Html.text (a.label ++ url)
+"#;
+
+const VIEW_LIB_UI: &str = r#"type Target msg
+    = Send msg
+    | Go String
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+buttons : List (Action msg) -> Element msg
+buttons actions =
+    Ui.column [] (List.map (\a -> Ui.text a.label) actions)
+
+
+buttonsAll : List (Action msg) -> Element msg
+buttonsAll actions =
+    Ui.column [] (List.map button actions)
+
+
+button : Action msg -> Element msg
+button a =
+    case a.target of
+        Send _ ->
+            Ui.text a.label
+
+        Go url ->
+            Ui.text (a.label ++ url)
+"#;
+
+/// The app side: a page header (`h.actions` into the erased `buttons`), an
+/// app shell (`s.header.actions` into `buttonsAll`) and an action-button
+/// helper (`button` over `List.map`).
+const VIEW_APP: &str = r#"type Msg
+    = Clicked
+
+
+type alias Header msg =
+    { title : String
+    , actions : List (PFXAction msg)
+    }
+
+
+type alias Shell msg =
+    { header : Header msg
+    , content : String
+    }
+
+
+pageHeader : Header msg -> VIEW msg
+pageHeader h =
+    WRAP
+        [ TEXT h.title
+        , if List.isEmpty h.actions then
+              TEXT ""
+
+          else
+              PFXbuttons h.actions
+        ]
+
+
+appShell : Shell msg -> VIEW msg
+appShell s =
+    WRAP [ pageHeader s.header, TEXT s.content, PFXbuttonsAll s.header.actions ]
+
+
+actionRow : Header msg -> VIEW msg
+actionRow h =
+    WRAP (List.map PFXbutton h.actions)
+
+
+main =
+    let
+        header =
+            { title = "T", actions = [ { label = "Save", target = PFXSend Clicked }, { label = "Docs", target = PFXGo "/d" } ] }
+
+        out =
+            RENDER (WRAP [ appShell { header = header, content = "C" }, actionRow header ])
+    in
+    println (if String.contains "Save" out && String.contains "/d" out then "ok" else out)
+"#;
+
+fn view_case(tag: &str, ui: bool, two_modules: bool) {
+    let (lib, view, wrap, text, render, view_imports) = if ui {
+        (
+            VIEW_LIB_UI,
+            "Element",
+            "Ui.column []",
+            "Ui.text",
+            "Html.toString (Ui.layout [] (",
+            "import Std.Html as Html\nimport Std.Ui as Ui exposing (Element)\n",
+        )
+    } else {
+        (
+            VIEW_LIB_HTML,
+            "Html",
+            "Html.div []",
+            "Html.text",
+            "Html.toString ((",
+            "import Std.Html as Html exposing (Html)\nimport Std.Html.Events as Events\n",
+        )
+    };
+    let pfx = if two_modules { "Act." } else { "" };
+    let app = VIEW_APP
+        .replace("PFX", pfx)
+        .replace("VIEW", view)
+        .replace("WRAP", wrap)
+        .replace("TEXT", text)
+        .replace("RENDER (", render)
+        .replace("actionRow header ])", "actionRow header ]))");
+    let head = "import Sky.Core.Prelude exposing (..)\nimport Sky.Core.List as List\nimport Sky.Core.String as String\nimport Std.Log exposing (println)\n";
+    if two_modules {
+        let lib_src = format!(
+            "module Act exposing (Action, Target(..), buttons, buttonsAll, button)\n\n{head}{view_imports}\n\n{lib}"
+        );
+        let main =
+            format!("module Main exposing (main)\n\n{head}{view_imports}import Act\n\n\n{app}");
+        build_run(tag, &[("Main.sky", &main), ("Act.sky", &lib_src)], &["ok"]);
+    } else {
+        let main = format!("module Main exposing (main)\n\n{head}{view_imports}\n\n{lib}\n\n{app}");
+        build_run(tag, &[("Main.sky", &main)], &["ok"]);
+    }
+}
+
+/// A second production app hit the same v0.34.0 fault in three shapes (a
+/// page header, an app shell and an action-button view helper), with the
+/// result `Html msg` or `Element msg` (the `msg` in the result is what makes
+/// the caller qualify as generic), in one module and across two, against an
+/// erased callee and a callee that may be generic. Each must build and run.
+#[test]
+fn record_alias_actions_into_html_views_one_module() {
+    view_case("views-html-one", false, false);
+}
+
+#[test]
+fn record_alias_actions_into_html_views_two_modules() {
+    view_case("views-html-two", false, true);
+}
+
+#[test]
+fn record_alias_actions_into_ui_views_one_module() {
+    view_case("views-ui-one", true, false);
+}
+
+#[test]
+fn record_alias_actions_into_ui_views_two_modules() {
+    view_case("views-ui-two", true, true);
+}

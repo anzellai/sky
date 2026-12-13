@@ -6,8 +6,9 @@ package rt
 //
 // Every sign-in (success, failure, refusal by a limit), sign-out,
 // registration, role change, revocation, lock-out and unlock writes one
-// event to the installed audit log (Audit.install), else to the hash-chained
-// table sky_audit_events in the same database. The queue place is reserved
+// event to the installed audit log (Audit.install), else to the process
+// default: stdout, or the SKY_AUDIT_PATH file (audit_bounds.go). A table is
+// written only when the installed log names one. The queue place is reserved
 // before the action runs, so back-pressure refuses the action rather than
 // drop its event, and the event is written before the Task answers.
 
@@ -16,7 +17,6 @@ import "strings"
 // authAudited runs an Auth action with its audit event. A value that is not
 // a Db runs without one: the action fails on it at once anyway.
 func authAudited(capDb any, action string, run func() any, describe func(res any) auditFields) any {
-	StackGuard()
 
 	d, ok := capDb.(*SkyDb)
 	if !ok || d == nil {

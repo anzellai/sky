@@ -3391,14 +3391,6 @@ reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.s
 base_tag = "v0.32.4"
 project = "examples/72-ai-support-desk"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "169aa561068e2577fb9c87948f43ee191a15b88244ffbae0ac15f2375cf839b7"
-new_sha256 = "133c1f0f06571a6ca850637f97f9c8fe1f031705ee511791765c1e5134e7a7f2"
-reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs"
-
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/72-ai-support-desk"
-file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "c6c22e501908ce4116e93fa27cb86f35ce483efb12299a8fb7c752f882be6b6c"
 new_sha256 = "f5d96c025144e7cecc8a3506830ac793d28858ecd8b2abb5dec1bcc95f264f63"
 reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs"
@@ -12076,16 +12068,6 @@ old_sha256 = "83d8632561100c6ceb98612eddc2498508fcd11698357eadf801e0e5f122c159"
 new_sha256 = "e4260230067c3313ab660342fbf4a9b4b06cc40536df515a3fcd76fde7b36ad9"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 70-ai-synthetic: old return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskAndThen(any(func(_w...
-#     new return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskAndThen(any(func...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/70-ai-synthetic"
-file = "sky-out/main.go"
-old_sha256 = "77ef31dfde14a267bd077deb9271f77a493d658361acd820addc51a8e2fac110"
-new_sha256 = "ea026419f0e34645715da784746769cafe3f015cfbfc50817bae9e8d94323ecd"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 70-ai-synthetic: old return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, Std_Ai_Dataset_Synthetic_State_R[any]](...
 #     new return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, Std_Ai_Dataset_Synthetic_State_R[any...
 [[accept]]
@@ -12144,16 +12126,6 @@ project = "examples/70-ai-synthetic"
 file = "sky-out/main.go"
 old_sha256 = "2cb32079a9fe2cd0f881bab2ba5cd2de040bf97d034a53d5f76f10c7c1eda41b"
 new_sha256 = "c878a120fd140bfe950c3762c4a39ad4d2a505b962808e3c8ea01861e8f221c7"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 70-ai-synthetic: old return Std_Ai_Dataset_withSource(("synthetic:" + (r_1.Name + (" teacher=" + (r_1.Teacher + (" seed="...
-#     new return Std_Ai_Dataset_withSource(("synthetic:" + (r_1.Name + (" teacher=" + (r_1.Teacher + (" seed="...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/70-ai-synthetic"
-file = "sky-out/main.go"
-old_sha256 = "61b23ec20a1b8b8124d8a77c7e91da99730892f7a64719049a90cef332597bc3"
-new_sha256 = "00f739a1bb3306c415d523f34d9ed5615121268717fb9fcfad2a3485c75e0c4d"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 70-ai-synthetic: old func Std_Ai_Dataset_fromList(v_0 []any) Std_Ai_Dataset_Dataset {...
@@ -16032,4 +16004,45 @@ file = "sky-out/main.go"
 old_sha256 = "564d88c36858ebd0ec4919b31647c43a6957a7191eb4bf2b387c691aaeb97416"
 new_sha256 = "6ab901f756f3e8df7e6b509dd74146070af660948b727ef0287b15488232c09d"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
+
+
+# 70-ai-synthetic: old return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskAndThen(any(func(_w...
+#     new return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, struct{}](rt.AnyTaskAndThen(any(func...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "77ef31dfde14a267bd077deb9271f77a493d658361acd820addc51a8e2fac110"
+new_sha256 = "cc26e3eb75cd4ab6ecc8a1f618c0ec391e8bcf312a018af55ed8b56168c0df3f"
+reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
+
+# 70-ai-synthetic: old func Std_Ai_Dataset_Synthetic_toDataset(v_0 Std_Ai_Dataset_Synthetic_Generated_R[any]) Std_Ai_Datase...
+#     new func Std_Ai_Dataset_Synthetic_toDataset[T1 any](v_0 Std_Ai_Dataset_Synthetic_Generated_R[T1]) Std_Ai...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "9176405069eb161dcab7bafce34a1ae316333456a4271a07759f1a98aff334e8"
+new_sha256 = "b5eeb701b31ad71500f768a510823a77192339eed59af8b19afe6c6d2613ca5f"
+reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
+
+# 70-ai-synthetic: old return Std_Ai_Dataset_withSource(("synthetic:" + (r_1.Name + (" teacher=" + (r_1.Teacher + (" seed="...
+#     new return Std_Ai_Dataset_withSource(("synthetic:" + (r_1.Name + (" teacher=" + (r_1.Teacher + (" seed="...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "61b23ec20a1b8b8124d8a77c7e91da99730892f7a64719049a90cef332597bc3"
+new_sha256 = "be877b2f2cbb459e2db72e233538b94832a345fb3f82c85bf6d92cc5e97bde5a"
+reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
+
+# 72-ai-support-desk: old return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, Std_Ai_Eval_Output_R](rt.Task_map(any(f...
+#     new return rt.Task_mapT[Sky_Core_Error_Error, string, Std_Ai_Eval_Output_R](func(_ string) Std_Ai_Eval_O...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/72-ai-support-desk"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "169aa561068e2577fb9c87948f43ee191a15b88244ffbae0ac15f2375cf839b7"
+new_sha256 = "9eba1d83edf4886fb1aea3369090c92bbfacaabe4bdca7137597908be91359b7"
+reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
 

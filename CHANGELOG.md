@@ -16,6 +16,145 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.2 — Bounded audit events, and a generic function reads a record field at its own type (2026-12-13)
+
+### Security
+
+- **Audit events no longer fill a disk by default (#410, #412).** With no
+  `Audit.install`, v0.34.0 wrote the runtime's own audit events (Std.Auth,
+  the Sky Console) to the table `sky_audit_events` in the database Std.Auth
+  was given and to `.sky/audit/audit.jsonl`. Neither had a size bound or a
+  retention, and an anonymous client added a line for every refused console
+  sign-in, so a loop of bad sign-ins could fill the disk. A read-only working
+  directory also made every console sign-in fail with 503. Now:
+  - With no installed log and no `SKY_AUDIT_PATH`, the events go to
+    **stdout**, one JSON line each (`"event":"audit"`, with `seq`, `prev`,
+    `hash`, actor, action, target, outcome, source, request id and detail),
+    in one hash chain per process. No file and no table is written. Writing
+    fails an action only when stdout itself cannot be written.
+  - A file is opt-in (`SKY_AUDIT_PATH`, or `Audit.jsonLines` in an
+    installed log). It rotates at 64 MB and keeps 5 older files
+    (`Audit.withRotation mb files`, else `SKY_AUDIT_MAX_MB` /
+    `SKY_AUDIT_KEEP`). The chain runs on across the files, and
+    `Audit.verify` reads them oldest first.
+  - A table is opt-in (`Audit.store db` in an installed log). It keeps 400
+    days (`Audit.withRetention days`, `Audit.keepForever`, else
+    `SKY_AUDIT_RETENTION_DAYS`). A background task deletes older rows in
+    batches of 500, each in one short transaction, and keeps a checkpoint
+    (`sky_audit_checkpoint`: the seq and hash of the last deleted event,
+    signed as the chain is) that `Audit.verify` starts from. A changed row,
+    a row cut after the checkpoint and a changed checkpoint are each found.
+  - A refused sign-in (`console.signIn`, `auth.signIn`,
+    `auth.passkey.signIn`, `auth.totp.verify`, `auth.recovery.use`) that
+    carries a client address is merged per account and address (an IPv6
+    client by its /64): one event a minute, the rest counted and written as
+    one event with the account and target and a `count` detail when the
+    minute ends. One address writes events for at most 5 accounts a minute;
+    its refusals for further accounts are one event a minute with the actor
+    `multiple` and the details `count`, `accounts` and `sample` (the first
+    ten accounts; `accounts` reads `>=64` past 64). Std.Auth names every
+    account past 5 failures in its limit window: a refused `auth.signIn`
+    whose account has more than 5 failed sign-ins (Std.Auth's own count in
+    `sky_auth_attempts`, the one its limit check reads) is its own named
+    event, merged per account per minute, never part of `multiple`, however
+    many decoys or addresses an attacker uses. The account key is the email
+    as the limit counts it (trimmed, lower case), so every spelling is one
+    key, and the named event lists the client addresses merged into it
+    (`sources`, up to 10, then `other_sources`). A sign-in refused at a
+    per-address limit checks no password and counts toward that address
+    only. The Sky Console has no
+    account table and keeps only the per-address rule. A refusal with no
+    client address (`Auth.login`, a TOTP, recovery or passkey check) is not
+    merged by address. Sky
+    Console page views, API reads and the console's own polling are merged
+    per session per five minutes. Merging happens before any sink; the
+    counting maps are bounded (4096 keys) and a background task writes
+    evicted counts (an entry with a write in flight is never evicted). After
+    a graceful shutdown starts nothing is merged, and the counts not yet
+    written are written by the shutdown hook and again just before the
+    stores close, each within what is left of the shutdown budget (counts a
+    stalled sink did not take are logged). A merged event whose write fails
+    is tried again on a later tick, up to 3 failures in a row (counted per
+    key), then logged (`audit.merged_not_written`); once shutdown has
+    started it is logged at once, never put back.
+  - A refused `auth.signIn` names the account as typed only when an
+    account with that email exists (the login's own lookup decides; a
+    refusal by the attempt limit looks the email up once, the same for a
+    known and an unknown email). Other typed
+    text is recorded as
+    `unknown:` and 16 hex digits of HMAC-SHA256 under a random key of the
+    process, over the trimmed lower-case email (every spelling of one text
+    gives one tag until a restart).
+  - Fail closed: a merged event counts as written only when the last write
+    for its key was confirmed and the log's last write succeeded, and a
+    failed write puts its window and count back, so when the sink cannot
+    write every audited action is refused until a write succeeds.
+  - A failed file rotation is logged and the event is written to the
+    current file; a later write tries again, and a rotation moves the older
+    files up before it replaces the oldest, and only below the lowest
+    missing number, so a retry never deletes a kept file; `verify` lists
+    every kept file, gaps or not. `SKY_AUDIT_RETENTION_DAYS` must be 1 to
+    36500 (else `InvalidSetting` naming it), the range `withRetention` has.
+    `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to 1000)
+    outside their bounds are an `InvalidSetting` naming the variable, and
+    `withRetention` / `keepForever` on a file or `withRotation` on a store
+    are refused when the log opens. Two store logs on one database
+    must have the same retention and key (`InvalidSetting` otherwise), and a
+    role that may not create `sky_audit_checkpoint` prunes nothing and says
+    once how to create it.
+  - On PostgreSQL the checkpoint is looked up with `to_regclass`, so a role
+    that may not CREATE (with the events table made by an owner) writes
+    without aborting its transaction; `Audit.verify` reads the checkpoint and
+    the rows in one REPEATABLE READ snapshot (one read transaction on
+    SQLite), so a prune during a verify cannot report a false break.
+  - Audit lines on stdout and the app's log lines are written whole under
+    one lock, so they never interleave on a pipe.
+  - `Audit.withRetention` with 0 or fewer days and `Audit.withRotation`
+    with 0 or fewer MB or files are refused with `InvalidInput`
+    (`"audit"` / `"InvalidSetting"`).
+  - Only `Audit.withKey` makes a chain tamper-evident against someone who
+    can rewrite it; `docs/security/audit-log.md` says what an unkeyed
+    checkpoint, the stdout chain and a rotated file set can and cannot show.
+  - The production gate in AGENTS.md and the project templates now says
+    where audit events go and how to keep them.
+
+### Migration
+
+- **Where the runtime's audit events go with no `Audit.install`.** v0.34.0:
+  the table `sky_audit_events` (Std.Auth) and `.sky/audit/audit.jsonl` (the
+  console). v0.34.2: stdout. An app that relied on the table installs a log
+  at start: `Audit.config (Audit.store db) |> Audit.open |> Task.andThen
+  Audit.install` (rows already in the table stay, and the chain continues).
+  An app that relied on the file sets `SKY_AUDIT_PATH` to a writable path
+  (a file left from v0.34.0 continues its chain). Otherwise ship stdout to
+  durable storage for the retention you need. See `docs/migration/v0.34.md`
+  and `docs/security/audit-log.md`.
+- **An installed `Audit.store` now prunes after 400 days.** To keep every
+  row, as v0.34.0 did, add `|> Audit.keepForever` to the sink.
+
+### Fixed
+
+- **A program that passed `sky check` on v0.33 no longer fails `go build`
+  on v0.34.0 (#229).** v0.34.0 emits a qualifying annotated polymorphic
+  function as a Go generic (`func row[T1 any](f Facts_R[T1])`). A field read
+  on its record argument (`f.actions`), and a record pattern on it
+  (`{ actions } ->`), were typed with the record's variables erased
+  (`[]Action_R[any]`), but Go types the read at the argument's own
+  instantiation (`[]Action_R[T1]`). When the function passed that field to a
+  function that stays erased, the lowering saw no conversion, so the check
+  that keeps such a body erased did not see one either, and `go build`
+  failed with `cannot use v_0.Actions (variable of type []Action_R[T1]) as
+  []Action_R[any] value`. A field read and a record pattern now have the
+  type of the base's instantiation, as a record update and a record literal
+  already did, and such a function is emitted in the erased form, which is
+  always sound. Two production apps found it: a page header, an app shell
+  and an action-button helper that take a record such as `Header msg`
+  (with `actions : List (Action msg)`) and return `Html msg` or
+  `Element msg`. Tests in
+  `rust/crates/project/tests/generic_def_typed_emit.rs` cover the read and
+  the pattern, the three shapes with `Std.Html` and `Std.Ui` results, in one
+  module and across two, with an erased callee and one that may be generic.
+
 ## v0.34.1 — Fix a start-up deadlock on PostgreSQL (2026-12-13)
 
 ### Fixes

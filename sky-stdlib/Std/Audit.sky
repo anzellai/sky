@@ -25,9 +25,18 @@
 -- (a ticket, another system) to show that events were not cut from the end.
 --
 -- Sinks. `store db` appends to the table `sky_audit_events` (SQLite or
--- PostgreSQL; several replicas share one chain). `jsonLines path` appends
--- one JSON object per line and syncs the file before the event counts as
--- written; one process writes one file.
+-- PostgreSQL; several replicas share one chain). It keeps 400 days of
+-- events: older rows are deleted in small batches in the background, and a
+-- checkpoint (the sequence number and hash of the last deleted event, signed
+-- as the chain is) lets `verify` check the rows that stay. `withRetention
+-- days` keeps another number of days, `keepForever` deletes nothing, and
+-- `SKY_AUDIT_RETENTION_DAYS` applies when the code sets neither.
+-- `jsonLines path` appends one JSON object per line and syncs the file
+-- before the event counts as written; one process writes one file. It
+-- rotates at 64 MB and keeps 5 older files (`path.1` is the newest), so its
+-- disk use has a bound; the chain runs on across the files and `verify`
+-- reads them all. `withRotation mb files` sets other limits, and
+-- `SKY_AUDIT_MAX_MB` / `SKY_AUDIT_KEEP` apply when the code sets none.
 --
 -- Back-pressure. `record` returns only when every sink of the log has
 -- written the event. A log has a bounded queue (1024 events by default).
@@ -42,9 +51,24 @@
 -- The runtime's own events. `install log` sends the events the runtime
 -- writes itself to your log: Std.Auth sign-in, sign-out, registration, role
 -- and account changes and every second-factor change, and every Sky Console
--- action. Without `install`, Std.Auth writes to `sky_audit_events` in the
--- database it was given, and the console to the JSON Lines file
--- `.sky/audit/audit.jsonl` (`SKY_AUDIT_PATH` names another file).
+-- action. Without `install`, they go to stdout, one JSON line each
+-- (`"event":"audit"`, with `seq`, `prev` and `hash` in one chain per
+-- process), and no file or table is written; `SKY_AUDIT_PATH` sends them to
+-- a rotated JSON Lines file instead. For a retention a regulator asks for,
+-- ship stdout to durable storage or install a log with `store db`. Refused
+-- sign-ins that carry a client address are merged per account and address
+-- into one event per minute (at most 5 accounts per address; the rest into
+-- one event a minute with the actor `multiple`, the count, the number of
+-- accounts and a sample of them, and a Std.Auth account with more than 5
+-- failed sign-ins in its limit window gets its own named event; a refusal
+-- with no address is never merged), and
+-- Sky Console page views, API reads and its polling into one per session
+-- per five minutes, each with a `count` detail, so a client cannot fill a
+-- disk with them. A refused `auth.signIn` names the account as typed only
+-- when it exists; other text is an `unknown:` tag (an HMAC under a key of
+-- the process). Only `withKey` makes a chain
+-- tamper-evident against someone who can rewrite it; the stdout chain has
+-- no key.
 --
 -- It runs on the server: a Sky.Spa client calls it through the backend.
 -- @stability stable
@@ -59,6 +83,9 @@ module Std.Audit exposing
     , store
     , jsonLines
     , withKey
+    , withRetention
+    , keepForever
+    , withRotation
     , Pressure(..)
     , Config
     , config
@@ -142,21 +169,30 @@ withDetail key value e =
 
 -- | Where events are written. Build one with `store` or `jsonLines`.
 type Sink
-    = StoreSink Db (Maybe Secret)
-    | FileSink String (Maybe Secret)
+    = StoreSink Db (Maybe Secret) Keep
+    | FileSink String (Maybe Secret) (Maybe ( Int, Int ))
+    | BadSink String
+
+-- How long a store keeps events: not set (`SKY_AUDIT_RETENTION_DAYS`, else
+-- 400 days), a number of days, or every event.
+type Keep
+    = KeepDefault
+    | KeepDays Int
+    | KeepAll
 
 
 -- | The hash-chained table `sky_audit_events` in a database (created on
--- first use).
+-- first use). It keeps 400 days of events (`withRetention`, `keepForever`).
 store : Db -> Sink
 store db =
-    StoreSink db Nothing
+    StoreSink db Nothing KeepDefault
 
 
--- | A JSON Lines file (created with mode 0600, directories with 0700).
+-- | A JSON Lines file (created with mode 0600, directories with 0700). It
+-- rotates at 64 MB and keeps 5 older files (`withRotation`).
 jsonLines : String -> Sink
 jsonLines path =
-    FileSink path Nothing
+    FileSink path Nothing Nothing
 
 
 -- | Chain with HMAC-SHA256 under this key (32 bytes or more) instead of
@@ -165,11 +201,82 @@ withKey : Secret -> Sink -> Sink
 withKey key sink =
     case sink of
 
-        StoreSink db _ ->
-            StoreSink db (Just key)
+        StoreSink db _ keep ->
+            StoreSink db (Just key) keep
 
-        FileSink path _ ->
-            FileSink path (Just key)
+        FileSink path _ rotation ->
+            FileSink path (Just key) rotation
+
+        BadSink _ ->
+            sink
+
+
+-- | Keep this many days of events in a `store` (1 or more; 0 or fewer is
+-- refused when the log opens, `InvalidInput`). Older rows are deleted in
+-- small batches in the background, after a checkpoint that `verify` starts
+-- from. On a `jsonLines` sink it is refused when the log opens (a file
+-- rotates: `withRotation`).
+--
+--     Audit.store db |> Audit.withRetention 2555
+withRetention : Int -> Sink -> Sink
+withRetention days sink =
+    case sink of
+
+        StoreSink db key _ ->
+            StoreSink db key (KeepDays days)
+
+        FileSink _ _ _ ->
+            BadSink
+                "Audit.withRetention: a jsonLines file does not keep days, it rotates; use Audit.withRotation"
+
+        BadSink _ ->
+            sink
+
+
+-- | Keep every event of a `store`: nothing is deleted, so the table grows
+-- without a bound. On a `jsonLines` sink it is refused when the log opens.
+keepForever : Sink -> Sink
+keepForever sink =
+    case sink of
+
+        StoreSink db key _ ->
+            StoreSink db key KeepAll
+
+        FileSink _ _ _ ->
+            BadSink
+                "Audit.keepForever: a jsonLines file does not keep days, it rotates; use Audit.withRotation"
+
+        BadSink _ ->
+            sink
+
+
+-- | Rotate a `jsonLines` file when it reaches `mb` megabytes (1 to 1048576)
+-- and keep `files` older files (1 to 1000; `path.1` is the newest); other
+-- values are refused when the log opens. The disk use is about (files + 1)
+-- × mb. On a `store` sink it is refused when the log opens (a table keeps
+-- days: `withRetention`).
+--
+--     Audit.jsonLines "/var/log/app/audit.jsonl" |> Audit.withRotation 256 10
+withRotation : Int -> Int -> Sink -> Sink
+withRotation mb files sink =
+    case sink of
+
+        FileSink path key _ ->
+            FileSink path key (Just ( mb, files ))
+
+        StoreSink _ _ _ ->
+            BadSink
+                "Audit.withRotation: a store does not rotate, it keeps days; use Audit.withRetention"
+
+        BadSink _ ->
+            sink
+
+
+-- The error of a sink built with a builder of the other kind.
+badSink : String -> Error
+badSink message =
+    Error.failure "audit" "InvalidSetting"
+        |> Error.fromDomain Error.InvalidInput message
 
 -- | What `record` does when the log's queue is full: `FailAfter ms` waits
 -- at most `ms` milliseconds for room, then fails; `Wait` waits for room
@@ -235,12 +342,12 @@ newLog =
     Ffi.kernel "Audit_newLog"
 
 
-addStore : Log -> Db -> Maybe Secret -> Task Error Log
+addStore : Log -> Db -> Maybe Secret -> Int -> Int -> Task Error Log
 addStore =
     Ffi.kernel "Audit_addStore"
 
 
-addFile : Log -> String -> Maybe Secret -> Task Error Log
+addFile : Log -> String -> Maybe Secret -> Bool -> Int -> Int -> Task Error Log
 addFile =
     Ffi.kernel "Audit_addFile"
 
@@ -262,11 +369,29 @@ addSinks sinks log =
                 added =
                     case sink of
 
-                        StoreSink db key ->
-                            addStore log db key
+                        StoreSink db key keep ->
+                            case keep of
 
-                        FileSink path key ->
-                            addFile log path key
+                                KeepDefault ->
+                                    addStore log db key 0 0
+
+                                KeepDays days ->
+                                    addStore log db key 1 days
+
+                                KeepAll ->
+                                    addStore log db key 2 0
+
+                        FileSink path key rotation ->
+                            case rotation of
+
+                                Nothing ->
+                                    addFile log path key False 0 0
+
+                                Just ( mb, files ) ->
+                                    addFile log path key True mb files
+
+                        BadSink message ->
+                            Task.fail (badSink message)
             in
                 added |> Task.andThen (addSinks rest)
 
@@ -369,11 +494,14 @@ verify : Sink -> Task Error Verification
 verify sink =
     case sink of
 
-        StoreSink db key ->
+        StoreSink db key _ ->
             verifyStore db key
 
-        FileSink path key ->
+        FileSink path key _ ->
             verifyFile path key
+
+        BadSink message ->
+            Task.fail (badSink message)
 
 
 -- | Is this the error `record` returns when the queue stayed full?

@@ -308,10 +308,19 @@ func resetResourceClosersForTesting() {
 // still writing — the defect this whole phase exists to avoid, arrived at from
 // the other direction.
 func drainAndRelease(budget time.Duration, closeListener func()) {
+	start := time.Now()
 	RunShutdownHooks(budget)
 	if closeListener != nil {
 		closeListener()
 	}
 	awaitShutdownHooks(budget)
+	// Events merged after the audit hook ran (a late request, another hook)
+	// are written before the stores close, within what is left of the budget
+	// (a stalled sink must not hold the shutdown; the counts are logged).
+	left := budget - time.Since(start)
+	if left < 100*time.Millisecond {
+		left = 100 * time.Millisecond
+	}
+	auditFlushMergedWithin(left)
 	runResourceClosers()
 }

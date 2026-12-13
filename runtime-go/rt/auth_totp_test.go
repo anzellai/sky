@@ -82,6 +82,7 @@ func resultErrCode(res any) string {
 func TestTotpEnrolConfirmVerifyReplayAndRecovery(t *testing.T) {
 	auditInstalled.Store(nil)
 	d := auditOpenSqliteFile(t)
+	auditInstallStoreForTest(t, d)
 	key := Secret{v: strings.Repeat("k", 32)}
 	t0 := time.Unix(1_900_000_000, 0)
 	set := totpTestClock(t, t0)
@@ -160,9 +161,6 @@ func TestTotpEnrolConfirmVerifyReplayAndRecovery(t *testing.T) {
 	if v, _ := verifyAuditStore(d, nil); !v.ok {
 		t.Fatalf("the audit chain must verify: %+v", v)
 	}
-	auditDbLogs.mu.Lock()
-	delete(auditDbLogs.m, d.conn)
-	auditDbLogs.mu.Unlock()
 }
 
 // Five failed codes in 15 minutes lock the factor with TooManyAttempts, even
@@ -170,6 +168,7 @@ func TestTotpEnrolConfirmVerifyReplayAndRecovery(t *testing.T) {
 func TestTotpRateLimit(t *testing.T) {
 	auditInstalled.Store(nil)
 	d := auditOpenSqliteFile(t)
+	auditInstallStoreForTest(t, d)
 	key := Secret{v: strings.Repeat("k", 32)}
 	t0 := time.Unix(1_900_000_000, 0)
 	set := totpTestClock(t, t0)
@@ -188,7 +187,4 @@ func TestTotpRateLimit(t *testing.T) {
 	t2 := t0.Add(16 * time.Minute)
 	set(t2)
 	mustOk(t, runTaskRes(t, Totp_verify(d, key, "9", totpCurrent(t, b32, t2), 0)), "after the window")
-	auditDbLogs.mu.Lock()
-	delete(auditDbLogs.m, d.conn)
-	auditDbLogs.mu.Unlock()
 }

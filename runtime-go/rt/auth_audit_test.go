@@ -28,10 +28,12 @@ func auditRows(t *testing.T, d *SkyDb) []string {
 }
 
 // Std.Auth writes an event for every sign-in, sign-out and account change,
-// to the hash-chained table of its own database when no log is installed.
+// to the installed log (here a store on its own database; with no log
+// installed the events go to stdout, audit_bounds_test.go).
 func TestAuthWritesAuditEvents(t *testing.T) {
 	auditInstalled.Store(nil)
 	d := auditOpenSqliteFile(t)
+	auditInstallStoreForTest(t, d)
 	pw := Secret{v: "correct horse battery"}
 	id := mustOk(t, runTaskRes(t, Auth_register(d, "ada@example.com", pw)), "register")
 	mustOk(t, runTaskRes(t, Auth_login(d, "ada@example.com", pw)), "login")
@@ -63,9 +65,6 @@ func TestAuthWritesAuditEvents(t *testing.T) {
 	if v, err := verifyAuditStore(d, nil); err != nil || !v.ok || v.events != int64(len(want)) {
 		t.Fatalf("the chain must verify: %+v %v", v, err)
 	}
-	auditDbLogs.mu.Lock()
-	delete(auditDbLogs.m, d.conn)
-	auditDbLogs.mu.Unlock()
 }
 
 // blockSink never finishes a write until released, so the queue fills.

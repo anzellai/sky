@@ -33,9 +33,14 @@ fresh =
     File.mkdirAll "/tmp/sky-audit-test"
         |> Task.andThen
                (\_ ->
-                   File.remove filePath |> Task.onError (\_ -> Task.succeed ()))
-        |> Task.andThen
-               (\_ -> File.remove dbPath |> Task.onError (\_ -> Task.succeed ()))
+                   removeAll
+                       [ filePath
+                       , filePath ++ ".1"
+                       , filePath ++ ".2"
+                       , dbPath
+                       , dbPath ++ "-wal"
+                       , dbPath ++ "-shm"
+                       ])
 
 
 sample : Int -> Audit.Event
@@ -165,5 +170,91 @@ tests =
                     Test.equal
                         False
                         (Audit.isBackpressure (Error.unavailable "down")))
+          , Test.test
+                "withRetention on a jsonLines file is refused when the log opens"
+                (\_ ->
+                    Audit.config
+                        (Audit.jsonLines filePath |> Audit.withRetention 30)
+                        |> Audit.open
+                        |> Task.map (\_ -> "opened")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
+                "withRotation on a store is refused when the log opens"
+                (\_ ->
+                    Db.open "sqlite" "/tmp/sky-audit-test/refuse.db"
+                        |> Task.andThen
+                               (\db ->
+                                   Audit.config
+                                       (Audit.store db |> Audit.withRotation 64 5)
+                                       |> Audit.open)
+                        |> Task.map (\_ -> "opened")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
+                "withRetention, keepForever and withRotation open, record and verify"
+                (\_ -> boundedSinks |> Task.run |> Test.equal (Ok ( True, True )))
           ]
     ]
+
+
+-- v0.34.2: the bounds of a store (retention) and a file (rotation) are
+-- builders on the sink; a log built with them opens, records and verifies.
+boundedSinks : Task Error ( Bool, Bool )
+boundedSinks =
+    let
+        _ <- fresh
+        _ <-
+            removeAll
+                [ boundedDb
+                , boundedDb ++ "-wal"
+                , boundedDb ++ "-shm"
+                , foreverDb
+                , foreverDb ++ "-wal"
+                , foreverDb ++ "-shm"
+                , filePath ++ ".1"
+                , filePath ++ ".2"
+                ]
+        db <- Db.open "sqlite" boundedDb
+        log <-
+            Audit.config (Audit.jsonLines filePath |> Audit.withRotation 1 2)
+                |> Audit.withSink (Audit.store db |> Audit.withRetention 30)
+                |> Audit.open
+        _ <- Audit.record log (sample 1)
+        -- One database keeps one retention: keepForever gets its own.
+        other <- Db.open "sqlite" foreverDb
+        forever <-
+            Audit.config (Audit.store other |> Audit.keepForever) |> Audit.open
+        _ <- Audit.record forever (sample 2)
+        fromFile <- Audit.verify (Audit.jsonLines filePath)
+        fromStore <- Audit.verify (Audit.store db)
+        fromForever <- Audit.verify (Audit.store other)
+    in
+        Task.succeed
+            ( isIntact 1 fromFile
+            , isIntact 1 fromStore && isIntact 1 fromForever
+            )
+
+
+foreverDb : String
+foreverDb =
+    "/tmp/sky-audit-test/forever.db"
+
+
+boundedDb : String
+boundedDb =
+    "/tmp/sky-audit-test/bounded.db"
+
+
+removeAll : List String -> Task Error ()
+removeAll paths =
+    case paths of
+
+        [] ->
+            Task.succeed ()
+
+        p :: rest ->
+            File.remove p |> Task.onError (\_ -> Task.succeed ())
+                |> Task.andThen (\_ -> removeAll rest)
