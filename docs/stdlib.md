@@ -3546,7 +3546,7 @@ JSON Lines file (rotated at 64 MB, 5 files kept, `Audit.withRotation`).
 record after `FailAfter ms`, or waits (`Wait`), so an action never goes
 ahead without its event. `Audit.install log` sends the events of Std.Auth
 and the Sky Console to the same log; without it they go to stdout as JSON
-lines (v0.34.1), and no file or table is written. See
+lines (v0.34.2), and no file or table is written. See
 [security/audit-log.md](security/audit-log.md) and `sky doc Std.Audit`.
 
 ### `Std.Auth.Totp` and `Std.Auth.Passkey` — second factors (v0.34.0)

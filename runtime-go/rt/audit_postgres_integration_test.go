@@ -4,8 +4,10 @@ package rt
 
 import (
 	"database/sql"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -56,5 +58,58 @@ func TestAuditStoreChainOnPostgres(t *testing.T) {
 	}
 	if v, _ := verifyAuditStore(a, nil); v.ok || v.atSeq != 77 {
 		t.Fatalf("a changed row 77 must break the chain at 77: %+v", v)
+	}
+}
+
+// On PostgreSQL a write into an empty events table, with no checkpoint table
+// (an owner made the events table, the app's role may not CREATE), must not
+// abort its transaction; a prune keeps a checkpoint the verify starts from,
+// in one REPEATABLE READ snapshot.
+func TestAuditStorePruneAndCheckpointOnPostgres(t *testing.T) {
+	dsn := requirePostgresDSN(t)
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	d := &SkyDb{conn: conn, driver: "pgx"}
+	drop := func() {
+		conn.Exec(`DROP TABLE IF EXISTS sky_audit_events`)
+		conn.Exec(`DROP TABLE IF EXISTS sky_audit_checkpoint`)
+	}
+	drop()
+	t.Cleanup(drop)
+	key := []byte(strings.Repeat("p", 32))
+	s := &auditStoreSink{db: d, key: key}
+	old := time.Now().Add(-500 * 24 * time.Hour).UnixMilli()
+	for i := 0; i < 30; i++ {
+		ev, _ := newAuditEvent("u", "x.old", "t", "success", "", "", nil)
+		ev.Time = old
+		if err := s.write([]auditEvent{ev}); err != nil {
+			t.Fatalf("a write with no checkpoint table must succeed on PostgreSQL: %v", err)
+		}
+	}
+	ev, _ := newAuditEvent("u", "x.new", "t", "success", "", "", nil)
+	if err := s.write([]auditEvent{ev}); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().Add(-400 * 24 * time.Hour).UnixMilli()
+	for {
+		n, err := pruneAuditStore(d, key, cutoff, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if v, err := verifyAuditStore(d, key); err != nil || !v.ok || v.events != 31 {
+		t.Fatalf("the pruned table must verify from its checkpoint: %+v %v", v, err)
+	}
+	if _, err := conn.Exec(`UPDATE sky_audit_checkpoint SET seq = 29`); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := verifyAuditStore(d, key); v.ok {
+		t.Fatal("a changed checkpoint must not verify")
 	}
 }

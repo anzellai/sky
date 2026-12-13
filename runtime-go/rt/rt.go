@@ -1567,9 +1567,9 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 		}
 		b, _ := json.Marshal(stackShallow(entryMap))
 		if level >= logLevelWarn {
-			fmt.Fprintln(os.Stderr, string(b))
+			_ = logWriteLine(os.Stderr, string(b))
 		} else {
-			fmt.Fprintln(os.Stdout, string(b))
+			_ = logWriteLine(os.Stdout, string(b))
 		}
 		return
 	}
@@ -1585,9 +1585,9 @@ func logEmit(level int, levelName string, msg string, ctx any) {
 		line += b.String()
 	}
 	if level >= logLevelWarn {
-		fmt.Fprintln(os.Stderr, line)
+		_ = logWriteLine(os.Stderr, line)
 	} else {
-		fmt.Fprintln(os.Stdout, line)
+		_ = logWriteLine(os.Stdout, line)
 	}
 }
 

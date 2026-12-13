@@ -783,9 +783,10 @@ the app has an audit trail with no extra code:
 | `Auth.setRole`, `revokeUser`, `disableUser`, `enableUser` | `auth.roleChange`, `auth.revoke`, `auth.disable`, `auth.enable` | the result of the change |
 
 The events go to the log `Audit.install` names, else to stdout as JSON lines
-(v0.34.1; v0.34.0 wrote the table `sky_audit_events` in the same database:
-install a log with `Audit.store db` to keep that). Refused sign-ins from one
-client address are merged into one event per minute with a `count`. The action takes its place in
+(v0.34.2; v0.34.0 wrote the table `sky_audit_events` in the same database:
+install a log with `Audit.store db` to keep that). Refused `loginWith` sign-ins
+that carry a client address are merged per account and address into one
+event per minute with a `count`; `login` (no address) is never merged. The action takes its place in
 the audit queue before it runs: a full queue refuses the sign-in or the
 change with `"audit"` / `"Backpressure"`, and a sign-in returns the user id
 only after its event is written. `Auth.signOut` only writes the event: end

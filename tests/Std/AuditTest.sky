@@ -33,9 +33,14 @@ fresh =
     File.mkdirAll "/tmp/sky-audit-test"
         |> Task.andThen
                (\_ ->
-                   File.remove filePath |> Task.onError (\_ -> Task.succeed ()))
-        |> Task.andThen
-               (\_ -> File.remove dbPath |> Task.onError (\_ -> Task.succeed ()))
+                   removeAll
+                       [ filePath
+                       , filePath ++ ".1"
+                       , filePath ++ ".2"
+                       , dbPath
+                       , dbPath ++ "-wal"
+                       , dbPath ++ "-shm"
+                       ])
 
 
 sample : Int -> Audit.Event
@@ -172,14 +177,20 @@ tests =
     ]
 
 
--- v0.34.1: the bounds of a store (retention) and a file (rotation) are
+-- v0.34.2: the bounds of a store (retention) and a file (rotation) are
 -- builders on the sink; a log built with them opens, records and verifies.
 boundedSinks : Task Error ( Bool, Bool )
 boundedSinks =
     let
         _ <- fresh
         _ <-
-            removeAll [ boundedDb, boundedDb ++ "-wal", boundedDb ++ "-shm" ]
+            removeAll
+                [ boundedDb
+                , boundedDb ++ "-wal"
+                , boundedDb ++ "-shm"
+                , filePath ++ ".1"
+                , filePath ++ ".2"
+                ]
         db <- Db.open "sqlite" boundedDb
         log <-
             Audit.config (Audit.jsonLines filePath |> Audit.withRotation 1 2)

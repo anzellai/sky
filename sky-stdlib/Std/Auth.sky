@@ -26,8 +26,8 @@
 -- Audit events (v0.34.0). Every sign-in (allowed or refused), `signOut`,
 -- `register`, `setRole`, `revokeUser`, `disableUser` and `enableUser` writes
 -- a `Std.Audit` event: to the log `Audit.install` names, else to stdout as
--- JSON lines (v0.34.1; refused sign-ins from one client address are merged
--- into one event per minute with a `count`). The queue place
+-- JSON lines (v0.34.2; refused `loginWith` sign-ins are merged per account
+-- and client address into one event per minute with a `count`). The queue place
 -- is taken before the action runs, so a full audit queue refuses the action
 -- (`"audit"` / `"Backpressure"`) instead of dropping its event. The second
 -- factors are in `Std.Auth.Totp` and `Std.Auth.Passkey`.

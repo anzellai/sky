@@ -56,10 +56,14 @@
 -- process), and no file or table is written; `SKY_AUDIT_PATH` sends them to
 -- a rotated JSON Lines file instead. For a retention a regulator asks for,
 -- ship stdout to durable storage or install a log with `store db`. Refused
--- sign-ins from one client address are merged into one event per minute,
--- and Sky Console page views, API reads and its polling into one per
--- session per five minutes, each with a `count` detail, so a client cannot
--- fill a disk with them.
+-- sign-ins that carry a client address are merged per account and address
+-- into one event per minute (at most 5 accounts per address, the rest into
+-- one event with the actor `multiple`; a refusal with no address is never
+-- merged), and Sky Console page views, API reads and its polling into one
+-- per session per five minutes, each with a `count` detail, so a client
+-- cannot fill a disk with them. Only `withKey` makes a chain
+-- tamper-evident against someone who can rewrite it; the stdout chain has
+-- no key.
 --
 -- It runs on the server: a Sky.Spa client calls it through the backend.
 -- @stability stable
@@ -168,14 +172,14 @@ type Sink
 -- first use). It keeps 400 days of events (`withRetention`, `keepForever`).
 store : Db -> Sink
 store db =
-    StoreSink db Nothing 0
+    StoreSink db Nothing (-2)
 
 
 -- | A JSON Lines file (created with mode 0600, directories with 0700). It
 -- rotates at 64 MB and keeps 5 older files (`withRotation`).
 jsonLines : String -> Sink
 jsonLines path =
-    FileSink path Nothing 0 (-1)
+    FileSink path Nothing (-1) (-1)
 
 
 -- | Chain with HMAC-SHA256 under this key (32 bytes or more) instead of
@@ -191,7 +195,8 @@ withKey key sink =
             FileSink path (Just key) mb files
 
 
--- | Keep this many days of events in a `store` (1 or more). Older rows are
+-- | Keep this many days of events in a `store` (1 or more; 0 is refused when
+-- the log opens, `InvalidInput`). Older rows are
 -- deleted in small batches in the background, after a checkpoint that
 -- `verify` starts from. No effect on a `jsonLines` sink.
 --
@@ -220,7 +225,8 @@ keepForever sink =
             sink
 
 
--- | Rotate a `jsonLines` file when it reaches `mb` megabytes (1 or more)
+-- | Rotate a `jsonLines` file when it reaches `mb` megabytes (1 or more; 0 is
+-- refused when the log opens, as are 0 files)
 -- and keep `files` older files (1 or more; `path.1` is the newest). The
 -- disk use is about (files + 1) × mb. No effect on a `store` sink.
 --

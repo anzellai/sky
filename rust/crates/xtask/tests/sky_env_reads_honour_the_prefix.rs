@@ -158,7 +158,7 @@ const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ("SKY_CONSOLE_OPERATORS", NO, "used only when the code names no operators; set by the deploy"),
     ("SKY_CONSOLE_TOTP_SECRET", NO, "a secret the deploy supplies; turns a second factor on"),
     ("SKY_CONSOLE_IDLE_TIMEOUT", NO, "may only shorten the idle timeout (consoleIdleTimeout)"),
-    // v0.34.0 (#410): the console's default audit file; v0.34.1: opt-in,
+    // v0.34.0 (#410): the console's default audit file; v0.34.2: opt-in,
     // rotated, and the store retention when the code sets none.
     ("SKY_AUDIT_PATH", NO, "a file path; opts the runtime's own audit events into a rotated file when no log is installed"),
     ("SKY_AUDIT_MAX_MB", NO, "used only when the code sets no withRotation; set by the deploy"),

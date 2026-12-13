@@ -44,14 +44,36 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     (`sky_audit_checkpoint`: the seq and hash of the last deleted event,
     signed as the chain is) that `Audit.verify` starts from. A changed row,
     a row cut after the checkpoint and a changed checkpoint are each found.
-  - Refused sign-ins (`console.signIn`, `auth.signIn`,
-    `auth.passkey.signIn`, `auth.totp.verify`, `auth.recovery.use`) from one
-    client address write at most one event per minute, and Sky Console page
-    views, API reads and the console's own polling at most one per session
-    per five minutes. The rest are counted and written as one event with a
-    `count` detail when the window ends. This happens before any sink, so it
-    holds for stdout, a file and a table. The counting maps are bounded LRUs
-    (4096 keys).
+  - A refused sign-in (`console.signIn`, `auth.signIn`,
+    `auth.passkey.signIn`, `auth.totp.verify`, `auth.recovery.use`) that
+    carries a client address is merged per account and address (an IPv6
+    client by its /64): one event a minute, the rest counted and written as
+    one event with the real actor and target and a `count` detail when the
+    minute ends. One address writes events for at most 5 accounts a minute;
+    the rest are one event with the actor `multiple`. A refusal with no
+    client address is never merged. A typed account id that is not a
+    well-formed email or `user:<id>` is recorded as `sha256:` and 12 hex
+    digits, so a password typed into the email field never reaches a sink.
+    Sky Console page views, API reads and the console's own polling are
+    merged per session per five minutes. Merging happens before any sink,
+    the counting maps are bounded LRUs (4096 keys) whose evicted counts a
+    background task writes, and the counts not yet written are written at a
+    graceful shutdown.
+  - Fail closed: a merged event counts as written only while the log's last
+    write succeeded, and a failed write rolls its window back, so after a
+    failed write every audited action is refused until a write succeeds.
+  - On PostgreSQL the checkpoint is looked up with `to_regclass`, so a role
+    that may not CREATE (with the events table made by an owner) writes
+    without aborting its transaction; `Audit.verify` reads the checkpoint and
+    the rows in one REPEATABLE READ snapshot (one read transaction on
+    SQLite), so a prune during a verify cannot report a false break.
+  - Audit lines on stdout and the app's log lines are written whole under
+    one lock, so they never interleave on a pipe.
+  - `Audit.withRetention 0` and `Audit.withRotation` with 0 MB or 0 files
+    are refused with `InvalidInput` (`"audit"` / `"InvalidSetting"`).
+  - Only `Audit.withKey` makes a chain tamper-evident against someone who
+    can rewrite it; `docs/security/audit-log.md` says what an unkeyed
+    checkpoint, the stdout chain and a rotated file set can and cannot show.
   - The production gate in AGENTS.md and the project templates now says
     where audit events go and how to keep them.
 

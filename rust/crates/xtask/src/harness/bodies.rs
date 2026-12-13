@@ -3498,7 +3498,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 ///
 /// 1516 + 13 = 1529: the Std.Audit, Std.Auth.Totp and Std.Auth.Passkey
 /// cases (#410, #411), measured by the `sky-suites` gate on 2026-12-11.
-/// 1529 + 1 = 1530: v0.34.1 `tests/Std/AuditTest` (a store with
+/// 1529 + 1 = 1530: v0.34.2 `tests/Std/AuditTest` (a store with
 /// `withRetention` / `keepForever` and a file with `withRotation` open,
 /// record and verify).
 pub const SKY_SUITES_EXPECTED: u64 = 1530;

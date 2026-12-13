@@ -174,10 +174,10 @@ console (`console.SelectTab`, `console.GlobalQuery`, with the arguments),
 `console.action.<name>` for every operator action, allowed or denied. The
 console's own loopback reads write no event: they read on behalf of the
 person whose Msgs are recorded. The events go to the log `Audit.install`
-names, else to stdout as JSON lines (v0.34.1; `SKY_AUDIT_PATH` names a
+names, else to stdout as JSON lines (v0.34.2; `SKY_AUDIT_PATH` names a
 rotated file instead). Page views, API reads and the console's polling are
-merged per session per five minutes, and refused sign-ins per client
-address per minute, each with a `count` detail
+merged per session per five minutes, and refused sign-ins that carry a client
+address per account and address per minute, each with a `count` detail
 ([security/audit-log.md](security/audit-log.md)). A sign-in, a page view or
 an operator action whose event cannot be written does not go ahead (503).
 

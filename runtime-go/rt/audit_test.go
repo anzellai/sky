@@ -374,7 +374,7 @@ func TestAuditPressureLookup(t *testing.T) {
 
 // A file removed or rotated away while the process holds it is opened again
 // at its path, so no event goes to a file no reader sees. The new file
-// continues the chain, so path.1 and path verify as one chain (v0.34.1).
+// continues the chain, so path.1 and path verify as one chain (v0.34.2).
 func TestAuditFileRemovedIsReopened(t *testing.T) {
 	defer auditResetFiles()
 	path := filepath.Join(t.TempDir(), "rot.jsonl")

@@ -54,7 +54,7 @@ not valid UTF-8 is made valid before the event is hashed.
   on one database share one chain: on PostgreSQL a transaction-scoped
   advisory lock puts their writes in order, and on SQLite the primary key on
   the sequence number refuses a second writer that read the same head, and
-  the batch is tried again. The table keeps 400 days of events (v0.34.1):
+  the batch is tried again. The table keeps 400 days of events (v0.34.2):
   a background task deletes older rows in batches of 500, each in one short
   transaction, and moves a checkpoint (table `sky_audit_checkpoint`: the
   sequence number and hash of the last deleted event, signed with HMAC-SHA256
@@ -66,7 +66,7 @@ not valid UTF-8 is made valid before the event is hashed.
 - `Audit.jsonLines path` appends one JSON object per line to a file (mode
   0600, directories 0700). The file is synced before the event counts as
   written. One process writes one file. It rotates at 64 MB and keeps 5
-  older files (v0.34.1): `path` moves to `path.1`, `path.1` to `path.2`, and
+  older files (v0.34.2): `path` moves to `path.1`, `path.1` to `path.2`, and
   the oldest beyond the limit is deleted, so the disk holds at most about six
   times the cap. The chain runs on across the files, and `verify` reads the
   kept files oldest first, then `path`. `Audit.withRotation mb files` sets
@@ -144,7 +144,7 @@ The runtime writes these events itself:
 | `auth.totp.*`, `auth.passkey.*`, `auth.recovery.*` | every second-factor change and use (`Std.Auth.Totp`, `Std.Auth.Passkey`) | `user:<id>` | `user:<id>` |
 | `console.*` | every Sky Console sign-in, sign-out and action ([observability.md](../observability.md#sky-console-access-roles-and-audit)) | the console identity | the console path |
 
-They go to the log `Audit.install` names. Without one (v0.34.1), they go to
+They go to the log `Audit.install` names. Without one (v0.34.2), they go to
 stdout, one JSON line per event, in one chain per process:
 
 ```json
@@ -161,17 +161,41 @@ them to `sky_audit_events` in the database Std.Auth was given and to
 `.sky/audit/audit.jsonl`; see [the migration notes](../migration/v0.34.md).
 
 **Merged repeats.** An anonymous client can repeat a refused sign-in as
-often as it likes. A refused `console.signIn`, `auth.signIn`,
-`auth.passkey.signIn`, `auth.totp.verify` or `auth.recovery.use` from one
-client address therefore writes at most one event a minute: the first is
-written at once, the rest are counted, and one event with the detail
-`count` (and `merged`) is written when the minute ends. Sky Console page
-views, API reads and the console's own polling (`console.view`,
-`console.api.read`, `console.Tick`) are merged the same way per session per
-five minutes. Merging happens before any sink, so it applies to stdout, a
-file and a table alike. The maps that count are bounded (4096 keys each,
-the least recently used key is written out and dropped). Every action that
-changes something is written on its own.
+often as it likes. So a refused `console.signIn`, `auth.signIn`,
+`auth.passkey.signIn`, `auth.totp.verify` or `auth.recovery.use` that
+carries a client address is merged per account and address (an IPv6 client
+by its /64): the first in a minute is written at once, the rest are counted,
+and one event with the real actor and target and the details `count` and
+`merged` is written when the minute ends. One address writes events for at
+most 5 accounts a minute; its refusals for further accounts are counted into
+one event with the actor `multiple`. A refusal with no client address
+(`Auth.login`, a second-factor check) is never merged, so a refusal for one
+account never hides in another account's event. A refused sign-in whose
+typed account id is not a well-formed email or `user:<id>` (a password typed
+into the email field, text with spaces, over 254 characters) is recorded as
+`sha256:` and 12 hex digits, never as the text. Sky Console page views, API
+reads and the console's own polling (`console.view`, `console.api.read`,
+`console.Tick`) are merged per session per five minutes. Merging happens
+before any sink, so it applies to stdout, a file and a table alike. The maps
+that count are bounded (4096 keys each; the least recently used key's count
+is written by a background task and the key dropped). A merged event counts
+as written only while the log's last write succeeded: after a failed write
+every audited action is refused until a write succeeds again. At a graceful
+shutdown the counts not yet written are written. Every action that changes
+something is written on its own.
+
+**Tamper evidence.** Only `Audit.withKey` makes a chain tamper-evident
+against someone who can rewrite it: without a key the hashes are plain
+SHA-256, and so is the signature of a pruned table's checkpoint, which anyone
+who can write the table can recompute. The stdout chain of the runtime's own
+events has no key; its evidence is the log store you ship stdout to.
+`verify` of a rotated file cannot see that the oldest rotated files were
+removed (the files carry no checkpoint): keep the head hash `verify`
+returns, and an older copy, somewhere else.
+
+**Stdout.** The audit lines and the app's log lines are written whole, one
+at a time, under one lock, so they never interleave on a pipe. A reader
+that stops reading stdout blocks the writers, as it blocks all logging.
 
 A Std.Auth action takes its queue place before it runs, so a full
 queue refuses the sign-in or the change (`"audit"` / `"Backpressure"`)

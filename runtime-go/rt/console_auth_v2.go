@@ -1231,17 +1231,20 @@ func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]
 		actor = "anonymous"
 	}
 	target, source, reqID := consoleAuditPath(r), clientIPOf(r), RequestIDFromContext(r.Context())
-	write, detail := auditMerged(action, outcome, auditSessionKey(r, actor), source, detail, func(d [][2]string) {
-		auditEmitMerged(auditLogFor(nil), actor, action, target, outcome, source, "", d)
-	})
+	l := auditLogFor(nil)
+	write, detail, rollback := auditMerged(l, action, outcome, actor, target, auditSessionKey(r, actor), source, detail,
+		func(a, t string, d [][2]string) {
+			auditEmitMerged(l, a, action, t, outcome, source, "", d)
+		})
 	if !write {
 		return true
 	}
 	ev, e := newAuditEvent(actor, action, target, outcome, source, reqID, detail)
 	if e == nil {
-		e = auditLogFor(nil).record(ev)
+		e = l.record(ev)
 	}
 	if e != nil {
+		rollback()
 		logStructured("error", "console.audit", "event", "console.audit.failed", "action", action,
 			"error", fmt.Sprintf("%v", stackShallow(e)))
 		return false

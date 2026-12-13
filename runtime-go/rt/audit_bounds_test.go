@@ -2,7 +2,7 @@
 
 package rt
 
-// audit_bounds_test.go — the v0.34.1 bounds on the runtime's audit events:
+// audit_bounds_test.go — the v0.34.2 bounds on the runtime's audit events:
 // no file and no table by default (stdout), a rotated file, a pruned table
 // with a checkpoint, and merged floods of refused sign-ins and console reads.
 
@@ -365,7 +365,7 @@ func TestAuditStorePrunesInBatchesAndStillVerifies(t *testing.T) {
 // otherwise (withRetention days, keepForever), then SKY_AUDIT_RETENTION_DAYS.
 func TestAuditStoreRetentionSetting(t *testing.T) {
 	t.Setenv("SKY_AUDIT_RETENTION_DAYS", "")
-	if got := auditRetention(0); got != 400*24*time.Hour {
+	if got := auditRetention(-2); got != 400*24*time.Hour {
 		t.Fatalf("default: %v", got)
 	}
 	if got := auditRetention(30); got != 30*24*time.Hour {
@@ -375,7 +375,7 @@ func TestAuditStoreRetentionSetting(t *testing.T) {
 		t.Fatalf("keepForever: %v", got)
 	}
 	t.Setenv("SKY_AUDIT_RETENTION_DAYS", "90")
-	if got := auditRetention(0); got != 90*24*time.Hour {
+	if got := auditRetention(-2); got != 90*24*time.Hour {
 		t.Fatalf("env when the code sets none: %v", got)
 	}
 	if got := auditRetention(30); got != 30*24*time.Hour {
@@ -398,4 +398,254 @@ func auditInstallStoreForTest(t *testing.T, d *SkyDb) {
 		auditFloodWindow = window
 		auditResetCoalescers()
 	})
+}
+
+// toggleSink fails every write while fail is set.
+type toggleSink struct {
+	mu     sync.Mutex
+	fail   bool
+	writes int
+}
+
+func (s *toggleSink) describe() string { return "toggle" }
+func (s *toggleSink) write(evs []auditEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return fmt.Errorf("the disk is full")
+	}
+	s.writes += len(evs)
+	return nil
+}
+
+func (s *toggleSink) set(fail bool) {
+	s.mu.Lock()
+	s.fail = fail
+	s.mu.Unlock()
+}
+
+// A refusal with no client address (Auth.login takes none) is never merged:
+// each user's refusals stay their own events, with their own actor.
+func TestAuditRefusalsWithNoAddressAreNotMerged(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	d := auditOpenSqliteFile(t)
+	pw := Secret{v: "correct horse battery"}
+	mustOk(t, runTaskRes(t, Auth_register(d, "ada@example.com", pw)), "register ada")
+	mustOk(t, runTaskRes(t, Auth_register(d, "bob@example.com", pw)), "register bob")
+	for _, who := range []string{"ada@example.com", "bob@example.com", "ada@example.com", "bob@example.com"} {
+		_ = runTaskRes(t, Auth_login(d, who, Secret{v: "wrong password!"}))
+	}
+	var actors []string
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" {
+			actors = append(actors, m["actor"].(string))
+		}
+	}
+	if strings.Join(actors, ",") != "ada@example.com,bob@example.com,ada@example.com,bob@example.com" {
+		t.Fatalf("each refusal with no address is its own event with its own actor: %v", actors)
+	}
+}
+
+// One address may write refusal events for a few actors a minute; the
+// refusals for further actors are counted into one event (actor "multiple"),
+// so cycling the email does not get around the merge.
+func TestAuditOneAddressManyActorsIsBounded(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	auditFloodWindow = 2 * time.Second
+	defer func() { auditFloodWindow = time.Minute }()
+	auditResetCoalescers()
+	d := auditOpenSqliteFile(t)
+	for i := 0; i < 20; i++ {
+		_ = runTaskRes(t, AuthK_loginWith(d, fmt.Sprintf("u%d@example.com", i), Secret{v: "wrong password!"}, "192.0.2.77", 0, 0))
+	}
+	now := 0
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" {
+			now++
+		}
+	}
+	if now != auditSignInActorsPerAddress {
+		t.Fatalf("20 actors from one address: want %d events now, got %d", auditSignInActorsPerAddress, now)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var multiple map[string]any
+	for time.Now().Before(deadline) && multiple == nil {
+		for _, m := range buf.lines() {
+			if m["action"] == "auth.signIn" && m["actor"] == "multiple" {
+				multiple = m
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if multiple == nil || auditCountOf(t, multiple) != 20-auditSignInActorsPerAddress {
+		t.Fatalf("the other refusals must be one event with their count: %v", multiple)
+	}
+}
+
+// One actor refused many times from one IPv6 /64 is one key: the address's
+// lower 64 bits do not make new keys.
+func TestAuditIPv6RefusalsShareTheirPrefix(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	for i := 0; i < 30; i++ {
+		r := httptest.NewRequest("POST", "/_sky/console/login", nil)
+		r.RemoteAddr = fmt.Sprintf("[2001:db8:1:2::%x]:4000", i+1)
+		consoleAudit(r, "console.signIn", "", "denied", nil)
+	}
+	if got := len(buf.lines()); got != 1 {
+		t.Fatalf("30 refusals from one /64: want 1 event now, got %d", got)
+	}
+}
+
+// After a failed write nothing counts as written: every console read is
+// refused until a write succeeds, and a failed first read rolls its window
+// back.
+func TestAuditMergedReadIsRefusedWhileTheSinkFails(t *testing.T) {
+	_ = auditStdoutForTest(t)
+	s := &toggleSink{fail: true}
+	l := auditTestLog(16, s)
+	auditInstalled.Store(l)
+	defer auditInstalled.Store(nil)
+	read := func() bool {
+		r := httptest.NewRequest("GET", "/_sky/console", nil)
+		r.RemoteAddr = "192.0.2.10:1"
+		return consoleAudit(r, "console.view", "token-auth", "success", nil)
+	}
+	for i := 0; i < 5; i++ {
+		if read() {
+			t.Fatalf("read %d: a read must be refused while the sink fails", i)
+		}
+	}
+	s.set(false)
+	if !read() {
+		t.Fatal("once the sink writes, the read is allowed")
+	}
+	if s.writes != 1 {
+		t.Fatalf("the first read after the failure is written: %d writes", s.writes)
+	}
+	if !read() || s.writes != 1 {
+		t.Fatalf("a later read in the window is merged: %d writes", s.writes)
+	}
+}
+
+// Merged counts are written at a graceful shutdown, not lost.
+func TestAuditMergedCountsAreFlushedAtShutdown(t *testing.T) {
+	resetShutdownHooksForTesting()
+	t.Cleanup(resetShutdownHooksForTesting)
+	buf := auditStdoutForTest(t)
+	for i := 0; i < 4; i++ {
+		r := httptest.NewRequest("POST", "/_sky/console/login", nil)
+		r.RemoteAddr = "203.0.113.40:1"
+		consoleAudit(r, "console.signIn", "", "denied", nil)
+	}
+	if len(buf.lines()) != 1 {
+		t.Fatal("one event before the shutdown")
+	}
+	shutdownMu.Lock()
+	registered := false
+	for _, h := range shutdownHooks {
+		if h.name == "audit merged events" {
+			registered = true
+		}
+	}
+	shutdownMu.Unlock()
+	if !registered {
+		t.Fatal("the merge maps must register a shutdown hook")
+	}
+	auditFlushMerged()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(buf.lines()) < 2 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := buf.lines()
+	if len(got) != 2 || auditCountOf(t, got[1]) != 3 {
+		t.Fatalf("the shutdown flush writes the 3 merged refusals: %v", got)
+	}
+}
+
+// A refused sign-in whose typed account id is not one (a password typed into
+// the email field) is recorded as a short SHA-256, never as the text.
+func TestAuditRefusedSignInActorIsHashedWhenNotAnAccountId(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	d := auditOpenSqliteFile(t)
+	_ = runTaskRes(t, AuthK_loginWith(d, "hunter2 my secret", Secret{v: "x"}, "192.0.2.5", 0, 0))
+	_ = runTaskRes(t, AuthK_loginWith(d, strings.Repeat("a", 300)+"@x.example", Secret{v: "x"}, "192.0.2.6", 0, 0))
+	if strings.Contains(buf.b.String(), "hunter2") || strings.Contains(buf.b.String(), strings.Repeat("a", 300)) {
+		t.Fatal("a mistyped secret reached stdout")
+	}
+	n := 0
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" {
+			if a := m["actor"].(string); !strings.HasPrefix(a, "sha256:") || len(a) != len("sha256:")+12 {
+				t.Fatalf("actor %q is not a short SHA-256", a)
+			}
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("want 2 refusals, got %d", n)
+	}
+	if got := auditLoginActor("ada@example.com"); got != "ada@example.com" {
+		t.Fatalf("a well-formed email stays: %q", got)
+	}
+}
+
+// An evicted count is written by the merge goroutine, never on the request
+// path: admit returns at once while that write is blocked.
+func TestAuditEvictionDoesNotRunOnTheRequestPath(t *testing.T) {
+	c := newAuditCoalescer(40*time.Millisecond, 1)
+	defer c.close()
+	release := make(chan struct{})
+	flushed := make(chan int, 1)
+	blocking := func(n int) {
+		<-release
+		flushed <- n
+	}
+	c.admit("a", blocking)
+	c.admit("a", blocking) // one merged
+	done := make(chan struct{})
+	go func() {
+		c.admit("b", func(int) {}) // evicts "a"
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("admit waited for the evicted count's write")
+	}
+	close(release)
+	select {
+	case n := <-flushed:
+		if n != 1 {
+			t.Fatalf("the evicted count is 1, got %d", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the evicted count was never written")
+	}
+}
+
+// withRetention 0, withRotation 0 n and withRotation n 0 are refused.
+func TestAuditZeroBoundsAreRefused(t *testing.T) {
+	d := auditOpenSqliteFile(t)
+	newLog := func() any { return mustOk(t, runTaskRes(t, Audit_newLog(0)), "newLog") }
+	cases := []struct {
+		name string
+		task any
+	}{
+		{"withRetention 0", Audit_addStore(newLog(), d, Nothing[any](), 0)},
+		{"withRotation 0 5", Audit_addFile(newLog(), filepath.Join(t.TempDir(), "a.jsonl"), Nothing[any](), 0, 5)},
+		{"withRotation 64 0", Audit_addFile(newLog(), filepath.Join(t.TempDir(), "b.jsonl"), Nothing[any](), 64, 0)},
+	}
+	for _, c := range cases {
+		res := runTaskRes(t, c.task)
+		tag, _, errVal := anyResultView(res)
+		if tag == 0 {
+			t.Fatalf("%s must be refused", c.name)
+		}
+		if f, ok := DomainOf(errVal); !ok || f.Code != "InvalidSetting" {
+			t.Fatalf("%s: want InvalidSetting, got %v", c.name, errVal)
+		}
+	}
+	if tag, _, _ := anyResultView(runTaskRes(t, Audit_addStore(newLog(), d, Nothing[any](), -2))); tag != 0 {
+		t.Fatal("a store with no retention set opens (400 days)")
+	}
 }

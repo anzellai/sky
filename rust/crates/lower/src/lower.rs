@@ -11598,6 +11598,10 @@ impl<'a> Ctx<'a> {
                     }
                     _ => HashMap::new(),
                 };
+                // The binders' types name Go types (an instantiated record
+                // alias among them): register them, as `Expr::Access` does.
+                let used: Vec<GoTy> = field_tys.values().cloned().collect();
+                self.register_used(&used);
                 // An `any` subject (a generic ADT payload extracted as `any`:
                 // `Full { x, y }` where `Box a`'s payload erased) has no `.Cap`
                 // field — `_v.X undefined`. Read fields reflectively via `rt.Field`
