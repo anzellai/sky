@@ -165,5 +165,48 @@ tests =
                     Test.equal
                         False
                         (Audit.isBackpressure (Error.unavailable "down")))
+          , Test.test
+                "withRetention, keepForever and withRotation open, record and verify"
+                (\_ -> boundedSinks |> Task.run |> Test.equal (Ok ( True, True )))
           ]
     ]
+
+
+-- v0.34.1: the bounds of a store (retention) and a file (rotation) are
+-- builders on the sink; a log built with them opens, records and verifies.
+boundedSinks : Task Error ( Bool, Bool )
+boundedSinks =
+    let
+        _ <- fresh
+        _ <-
+            removeAll [ boundedDb, boundedDb ++ "-wal", boundedDb ++ "-shm" ]
+        db <- Db.open "sqlite" boundedDb
+        log <-
+            Audit.config (Audit.jsonLines filePath |> Audit.withRotation 1 2)
+                |> Audit.withSink (Audit.store db |> Audit.withRetention 30)
+                |> Audit.open
+        _ <- Audit.record log (sample 1)
+        forever <-
+            Audit.config (Audit.store db |> Audit.keepForever) |> Audit.open
+        _ <- Audit.record forever (sample 2)
+        fromFile <- Audit.verify (Audit.jsonLines filePath)
+        fromStore <- Audit.verify (Audit.store db)
+    in
+        Task.succeed ( isIntact 1 fromFile, isIntact 2 fromStore )
+
+
+boundedDb : String
+boundedDb =
+    "/tmp/sky-audit-test/bounded.db"
+
+
+removeAll : List String -> Task Error ()
+removeAll paths =
+    case paths of
+
+        [] ->
+            Task.succeed ()
+
+        p :: rest ->
+            File.remove p |> Task.onError (\_ -> Task.succeed ())
+                |> Task.andThen (\_ -> removeAll rest)

@@ -54,11 +54,26 @@ not valid UTF-8 is made valid before the event is hashed.
   on one database share one chain: on PostgreSQL a transaction-scoped
   advisory lock puts their writes in order, and on SQLite the primary key on
   the sequence number refuses a second writer that read the same head, and
-  the batch is tried again.
+  the batch is tried again. The table keeps 400 days of events (v0.34.1):
+  a background task deletes older rows in batches of 500, each in one short
+  transaction, and moves a checkpoint (table `sky_audit_checkpoint`: the
+  sequence number and hash of the last deleted event, signed with HMAC-SHA256
+  under the sink's key, or SHA-256 without one). `verify` starts from the
+  checkpoint, so the rows that stay still verify, and a changed checkpoint
+  or a row cut after it is found. `Audit.withRetention days` keeps another
+  number of days and `Audit.keepForever` deletes nothing;
+  `SKY_AUDIT_RETENTION_DAYS` applies when the code sets neither.
 - `Audit.jsonLines path` appends one JSON object per line to a file (mode
   0600, directories 0700). The file is synced before the event counts as
-  written. One process writes one file. When the file is removed or rotated
-  away, the next write opens the path again and starts a new chain there.
+  written. One process writes one file. It rotates at 64 MB and keeps 5
+  older files (v0.34.1): `path` moves to `path.1`, `path.1` to `path.2`, and
+  the oldest beyond the limit is deleted, so the disk holds at most about six
+  times the cap. The chain runs on across the files, and `verify` reads the
+  kept files oldest first, then `path`. `Audit.withRotation mb files` sets
+  other limits; `SKY_AUDIT_MAX_MB` and `SKY_AUDIT_KEEP` apply when the code
+  sets none. When the file is removed, the next write opens the path again
+  and starts a new chain there; when an outside rotator moves it to
+  `path.1`, the chain continues in the new file.
 
 A log can have several sinks (`Audit.withSink`). `record` returns when every
 sink has the event. Each sink keeps its own chain.
@@ -129,10 +144,36 @@ The runtime writes these events itself:
 | `auth.totp.*`, `auth.passkey.*`, `auth.recovery.*` | every second-factor change and use (`Std.Auth.Totp`, `Std.Auth.Passkey`) | `user:<id>` | `user:<id>` |
 | `console.*` | every Sky Console sign-in, sign-out and action ([observability.md](../observability.md#sky-console-access-roles-and-audit)) | the console identity | the console path |
 
-They go to the log `Audit.install` names. Without one, `Std.Auth` writes to
-`sky_audit_events` in the database it was given, and the console writes to
-the JSON Lines file `.sky/audit/audit.jsonl` (`SKY_AUDIT_PATH` names another
-file). A Std.Auth action takes its queue place before it runs, so a full
+They go to the log `Audit.install` names. Without one (v0.34.1), they go to
+stdout, one JSON line per event, in one chain per process:
+
+```json
+{"level":"info","msg":"audit","event":"audit","seq":7,"time":1765600000000,"actor":"anonymous","action":"console.signIn","target":"/_sky/console/login","outcome":"denied","source":"203.0.113.9","requestId":"…","detail":[["method","token"]],"prev":"…","hash":"…"}
+```
+
+No file and no table is written by default, so the disk use of an app that
+installs no log does not grow with its traffic. A platform that keeps
+stdout (Cloud Logging, CloudWatch, a log shipper) keeps the events. For a
+retention a regulator asks for, ship stdout to durable storage, or install
+a log with `Audit.store db` (400 days by default). `SKY_AUDIT_PATH` sends
+the events to a rotated JSON Lines file instead of stdout. v0.34.0 wrote
+them to `sky_audit_events` in the database Std.Auth was given and to
+`.sky/audit/audit.jsonl`; see [the migration notes](../migration/v0.34.md).
+
+**Merged repeats.** An anonymous client can repeat a refused sign-in as
+often as it likes. A refused `console.signIn`, `auth.signIn`,
+`auth.passkey.signIn`, `auth.totp.verify` or `auth.recovery.use` from one
+client address therefore writes at most one event a minute: the first is
+written at once, the rest are counted, and one event with the detail
+`count` (and `merged`) is written when the minute ends. Sky Console page
+views, API reads and the console's own polling (`console.view`,
+`console.api.read`, `console.Tick`) are merged the same way per session per
+five minutes. Merging happens before any sink, so it applies to stdout, a
+file and a table alike. The maps that count are bounded (4096 keys each,
+the least recently used key is written out and dropped). Every action that
+changes something is written on its own.
+
+A Std.Auth action takes its queue place before it runs, so a full
 queue refuses the sign-in or the change (`"audit"` / `"Backpressure"`)
 instead of dropping its event, and a sign-in returns its user id only after
 the event is written. The runtime does not know which admin called

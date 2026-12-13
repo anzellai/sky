@@ -158,8 +158,12 @@ const FIXED_NAME_READS: &[(&str, Weakens, &str)] = &[
     ("SKY_CONSOLE_OPERATORS", NO, "used only when the code names no operators; set by the deploy"),
     ("SKY_CONSOLE_TOTP_SECRET", NO, "a secret the deploy supplies; turns a second factor on"),
     ("SKY_CONSOLE_IDLE_TIMEOUT", NO, "may only shorten the idle timeout (consoleIdleTimeout)"),
-    // v0.34.0 (#410): the console's default audit file.
-    ("SKY_AUDIT_PATH", NO, "a file path; the audit sink of the console when no log is installed"),
+    // v0.34.0 (#410): the console's default audit file; v0.34.1: opt-in,
+    // rotated, and the store retention when the code sets none.
+    ("SKY_AUDIT_PATH", NO, "a file path; opts the runtime's own audit events into a rotated file when no log is installed"),
+    ("SKY_AUDIT_MAX_MB", NO, "used only when the code sets no withRotation; set by the deploy"),
+    ("SKY_AUDIT_KEEP", NO, "used only when the code sets no withRotation; set by the deploy"),
+    ("SKY_AUDIT_RETENTION_DAYS", NO, "used only when the code sets no withRetention / keepForever; set by the deploy"),
     ("SKY_CONSOLE_DB_PATH", NO, "console store location; set by the host"),
     ("SKY_CONSOLE_EMBED", NO, "console embed toggle; set by the deploy"),
     ("SKY_CONSOLE_HUB_DB", NO, "hub daemon setting; the hub is not a Sky app"),

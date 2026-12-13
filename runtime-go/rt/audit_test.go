@@ -47,9 +47,7 @@ func auditOpenSqliteFile(t *testing.T) *SkyDb {
 
 func auditResetFiles() {
 	// The default log's file is among them: forget it as well.
-	auditFileDefaultMu.Lock()
-	auditFileDefaultLog = nil
-	auditFileDefaultMu.Unlock()
+	auditResetDefaultLog()
 	auditFiles.mu.Lock()
 	for k, s := range auditFiles.m {
 		if s.f != nil {
@@ -375,7 +373,8 @@ func TestAuditPressureLookup(t *testing.T) {
 }
 
 // A file removed or rotated away while the process holds it is opened again
-// at its path, so no event goes to a file no reader sees.
+// at its path, so no event goes to a file no reader sees. The new file
+// continues the chain, so path.1 and path verify as one chain (v0.34.1).
 func TestAuditFileRemovedIsReopened(t *testing.T) {
 	defer auditResetFiles()
 	path := filepath.Join(t.TempDir(), "rot.jsonl")
@@ -389,8 +388,8 @@ func TestAuditFileRemovedIsReopened(t *testing.T) {
 		t.Fatal(err)
 	}
 	auditRecordN(t, l, 3)
-	if v, _ := verifyAuditFile(path, nil); !v.ok || v.events != 3 {
-		t.Fatalf("the new file must hold the 3 later events as a new chain: %+v", v)
+	if v, _ := verifyAuditFile(path, nil); !v.ok || v.events != 5 {
+		t.Fatalf("the new file must continue the chain with the 3 later events: %+v", v)
 	}
 	if v, _ := verifyAuditFile(path+".1", nil); !v.ok || v.events != 2 {
 		t.Fatalf("the rotated file keeps its 2 events: %+v", v)

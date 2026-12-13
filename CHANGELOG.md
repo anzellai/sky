@@ -16,7 +16,58 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## v0.34.1 — A generic function reads a record field at its own type (2026-12-13)
+## v0.34.1 — Bounded audit events, and a generic function reads a record field at its own type (2026-12-13)
+
+### Security
+
+- **Audit events no longer fill a disk by default (#410, #412).** With no
+  `Audit.install`, v0.34.0 wrote the runtime's own audit events (Std.Auth,
+  the Sky Console) to the table `sky_audit_events` in the database Std.Auth
+  was given and to `.sky/audit/audit.jsonl`. Neither had a size bound or a
+  retention, and an anonymous client added a line for every refused console
+  sign-in, so a loop of bad sign-ins could fill the disk. A read-only working
+  directory also made every console sign-in fail with 503. Now:
+  - With no installed log and no `SKY_AUDIT_PATH`, the events go to
+    **stdout**, one JSON line each (`"event":"audit"`, with `seq`, `prev`,
+    `hash`, actor, action, target, outcome, source, request id and detail),
+    in one hash chain per process. No file and no table is written. Writing
+    fails an action only when stdout itself cannot be written.
+  - A file is opt-in (`SKY_AUDIT_PATH`, or `Audit.jsonLines` in an
+    installed log). It rotates at 64 MB and keeps 5 older files
+    (`Audit.withRotation mb files`, else `SKY_AUDIT_MAX_MB` /
+    `SKY_AUDIT_KEEP`). The chain runs on across the files, and
+    `Audit.verify` reads them oldest first.
+  - A table is opt-in (`Audit.store db` in an installed log). It keeps 400
+    days (`Audit.withRetention days`, `Audit.keepForever`, else
+    `SKY_AUDIT_RETENTION_DAYS`). A background task deletes older rows in
+    batches of 500, each in one short transaction, and keeps a checkpoint
+    (`sky_audit_checkpoint`: the seq and hash of the last deleted event,
+    signed as the chain is) that `Audit.verify` starts from. A changed row,
+    a row cut after the checkpoint and a changed checkpoint are each found.
+  - Refused sign-ins (`console.signIn`, `auth.signIn`,
+    `auth.passkey.signIn`, `auth.totp.verify`, `auth.recovery.use`) from one
+    client address write at most one event per minute, and Sky Console page
+    views, API reads and the console's own polling at most one per session
+    per five minutes. The rest are counted and written as one event with a
+    `count` detail when the window ends. This happens before any sink, so it
+    holds for stdout, a file and a table. The counting maps are bounded LRUs
+    (4096 keys).
+  - The production gate in AGENTS.md and the project templates now says
+    where audit events go and how to keep them.
+
+### Migration
+
+- **Where the runtime's audit events go with no `Audit.install`.** v0.34.0:
+  the table `sky_audit_events` (Std.Auth) and `.sky/audit/audit.jsonl` (the
+  console). v0.34.1: stdout. An app that relied on the table installs a log
+  at start: `Audit.config (Audit.store db) |> Audit.open |> Task.andThen
+  Audit.install` (rows already in the table stay, and the chain continues).
+  An app that relied on the file sets `SKY_AUDIT_PATH` to a writable path
+  (a file left from v0.34.0 continues its chain). Otherwise ship stdout to
+  durable storage for the retention you need. See `docs/migration/v0.34.md`
+  and `docs/security/audit-log.md`.
+- **An installed `Audit.store` now prunes after 400 days.** To keep every
+  row, as v0.34.0 did, add `|> Audit.keepForever` to the sink.
 
 ### Fixed
 
@@ -33,9 +84,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   []Action_R[any] value`. A field read and a record pattern now have the
   type of the base's instantiation, as a record update and a record literal
   already did, and such a function is emitted in the erased form, which is
-  always sound. A production app found it. Two tests in
+  always sound. Two production apps found it: a page header, an app shell
+  and an action-button helper that take a record such as `Header msg`
+  (with `actions : List (Action msg)`) and return `Html msg` or
+  `Element msg`. Tests in
   `rust/crates/project/tests/generic_def_typed_emit.rs` cover the read and
-  the pattern.
+  the pattern, the three shapes with `Std.Html` and `Std.Ui` results, in one
+  module and across two, with an erased callee and one that may be generic.
 
 ## v0.34.0 — Stable line: release gates, typed generics, signed releases and audit (2026-12-12)
 

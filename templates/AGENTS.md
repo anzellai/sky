@@ -1,4 +1,4 @@
-# AGENTS.md — Sky Language Project
+call `Audit.install log` so Std.Auth and the Sky Console write there (without it they go to stdout as JSON lines; ship stdout to storage for retention), and `Audit.record log event` before the action counts as done (an `Err` means: do not go ahead). Each sink is a hash chain; `Audit.verify sink` checks it. `Audit.store` keeps 400 days (`Audit.withRetention`), `Audit.jsonLines` rotates at 64 MB (`Audit.withRotation`). Not logs, not telemetry. |# AGENTS.md — Sky Language Project
 
 This is a [Sky](https://github.com/anzellai/sky) project: a pure functional,
 Elm-family language that compiles to typed Go and ships as a single `sky` binary

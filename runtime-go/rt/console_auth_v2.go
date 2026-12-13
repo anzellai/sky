@@ -1218,18 +1218,26 @@ func writeConsoleAuthDenied(w http.ResponseWriter, hint string) {
 }
 
 // consoleAudit writes one Std.Audit event for a console action (#410,
-// #412): to the installed audit log, else to the JSON Lines file
-// .sky/audit/audit.jsonl (SKY_AUDIT_PATH). It reports whether the event was
-// written; a caller that grants something (a session, an operator action)
-// does not go ahead when it was not.
+// #412): to the installed audit log, else to the process default (stdout,
+// or the SKY_AUDIT_PATH file; audit_bounds.go). It reports whether the
+// event was written; a caller that grants something (a session, an operator
+// action) does not go ahead when it was not. Refused sign-ins from one
+// address, and page views, API reads and the console's polling by one
+// session, are merged (auditMerged): a merged event counts as written.
 func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]string) bool {
 	StackGuard()
 	actor := subject
 	if strings.TrimSpace(actor) == "" {
 		actor = "anonymous"
 	}
-	ev, e := newAuditEvent(actor, action, consoleAuditPath(r), outcome, clientIPOf(r),
-		RequestIDFromContext(r.Context()), detail)
+	target, source, reqID := consoleAuditPath(r), clientIPOf(r), RequestIDFromContext(r.Context())
+	write, detail := auditMerged(action, outcome, auditSessionKey(r, actor), source, detail, func(d [][2]string) {
+		auditEmitMerged(auditLogFor(nil), actor, action, target, outcome, source, "", d)
+	})
+	if !write {
+		return true
+	}
+	ev, e := newAuditEvent(actor, action, target, outcome, source, reqID, detail)
 	if e == nil {
 		e = auditLogFor(nil).record(ev)
 	}

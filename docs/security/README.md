@@ -203,7 +203,7 @@ is ignored and logged).
 
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
-| Where audit events go | `Audit.config sink \|> Audit.withSink …`, then `Audit.install log` | `SKY_AUDIT_PATH` (the console's default file only) | Std.Auth: the table `sky_audit_events` in its own database. The Sky Console: `.sky/audit/audit.jsonl` |
+| Where audit events go | `Audit.config sink \|> Audit.withSink …`, then `Audit.install log` | `SKY_AUDIT_PATH` (a rotated file instead of stdout), `SKY_AUDIT_MAX_MB`, `SKY_AUDIT_KEEP`, `SKY_AUDIT_RETENTION_DAYS` | stdout, one JSON line per event (v0.34.1; no file, no table). An installed `Audit.store` keeps 400 days, a `jsonLines` file rotates at 64 MB keeping 5 files |
 | Chain hash | `Audit.withKey secret` (32 bytes or more) | none | SHA-256 |
 | A full audit queue | `Audit.withPressure action (FailAfter ms \| Wait)`, `Audit.withDefaultPressure`, `Audit.withQueue n` | none | 1024 events. `FailAfter 2000`: the action fails with `"audit"` / `"Backpressure"`, the event is never dropped |
 | Sampling | none | none | never: every event is written, or the action gets an `Err` |

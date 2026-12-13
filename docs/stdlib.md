@@ -3539,11 +3539,14 @@ the model, a `Msg` or a topic is `[E2020]`. See
 `Audit.record log event` writes one audit event (actor, action, target,
 outcome, source, request id, detail; the runtime sets the time) to every
 sink of a log and returns when all of them have it. `Audit.store db` is the
-hash-chained table `sky_audit_events`, `Audit.jsonLines path` a synced JSON
-Lines file. `Audit.verify sink` checks the chain. A full queue fails the
+hash-chained table `sky_audit_events` (400 days by default,
+`Audit.withRetention`, `Audit.keepForever`), `Audit.jsonLines path` a synced
+JSON Lines file (rotated at 64 MB, 5 files kept, `Audit.withRotation`).
+`Audit.verify sink` checks the chain. A full queue fails the
 record after `FailAfter ms`, or waits (`Wait`), so an action never goes
 ahead without its event. `Audit.install log` sends the events of Std.Auth
-and the Sky Console to the same log. See
+and the Sky Console to the same log; without it they go to stdout as JSON
+lines (v0.34.1), and no file or table is written. See
 [security/audit-log.md](security/audit-log.md) and `sky doc Std.Audit`.
 
 ### `Std.Auth.Totp` and `Std.Auth.Passkey` — second factors (v0.34.0)

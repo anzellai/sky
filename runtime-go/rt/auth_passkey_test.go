@@ -145,6 +145,7 @@ func pkOrigins() []any { return []any{pkOrigin} }
 func TestPasskeyRegisterAndSignInWithASoftwareAuthenticator(t *testing.T) {
 	auditInstalled.Store(nil)
 	d := auditOpenSqliteFile(t)
+	auditInstallStoreForTest(t, d)
 	a := newSoftAuthenticator(t, pkRP, pkOrigin)
 
 	begin := mustOk(t, runTaskRes(t, Passkey_beginRegistration(d, pkRP, "Acme", pkOrigins(), "7", "ada@example.com")), "begin").(SkyTuple2)
@@ -194,24 +195,19 @@ func TestPasskeyRegisterAndSignInWithASoftwareAuthenticator(t *testing.T) {
 			t.Errorf("audit trail lacks %q:\n%s", want, got)
 		}
 	}
-	auditDbLogs.mu.Lock()
-	delete(auditDbLogs.m, d.conn)
-	auditDbLogs.mu.Unlock()
 }
 
 // An expired ceremony is refused.
 func TestPasskeyCeremonyExpires(t *testing.T) {
 	auditInstalled.Store(nil)
 	d := auditOpenSqliteFile(t)
+	auditInstallStoreForTest(t, d)
 	t0 := time.Unix(1_900_000_000, 0)
 	set := totpTestClock(t, t0)
 	a := newSoftAuthenticator(t, pkRP, pkOrigin)
 	begin := mustOk(t, runTaskRes(t, Passkey_beginRegistration(d, pkRP, "Acme", pkOrigins(), "7", "ada")), "begin").(SkyTuple2)
 	set(t0.Add(6 * time.Minute))
 	mustErr(t, runTaskRes(t, Passkey_finishRegistration(d, pkRP, "Acme", pkOrigins(), begin.V0, "Laptop", a.create(t, begin.V1.(string)))), "expired")
-	auditDbLogs.mu.Lock()
-	delete(auditDbLogs.m, d.conn)
-	auditDbLogs.mu.Unlock()
 }
 
 func TestPasskeyClientScriptIsServed(t *testing.T) {

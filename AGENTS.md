@@ -1,4 +1,4 @@
-# AGENTS.md
+Std.Auth writes `auth.signIn` / `signOut` / `register` / `roleChange` / account and second-factor events itself. With no `Audit.install` these runtime events go to stdout as JSON lines (v0.34.1; no file, no table), and refused sign-ins per client address and console reads per session are merged with a `count`. `Audit.store db` keeps 400 days (`Audit.withRetention` / `Audit.keepForever`, pruned in batches with a signed checkpoint `verify` starts from); `Audit.jsonLines path` rotates at 64 MB keeping 5 files (`Audit.withRotation`). See `docs/security/audit-log.md`. |# AGENTS.md
 
 > Agent-agnostic guide for AI tools (Claude, Copilot, Cursor, Codex, …)
 > working in the Sky repository. It is the **source of truth**; tool-specific
@@ -654,6 +654,11 @@ values) of the deploy environment file.
   for `App.api`, `App.withMaxBody` / `withMaxUpload` raise it; 413 names
   the builder), and a multipart body is parsed only on a
   `Server.withMaxUpload` route.
+- Audit events: with no `Audit.install`, the runtime's own events (Std.Auth,
+  the Sky Console) go to **stdout**, one JSON line each (v0.34.1). For the
+  retention a regulator asks for, ship stdout to durable storage, or install a
+  log with `Audit.store db` (keeps 400 days, `Audit.withRetention`). A file
+  is opt-in: `SKY_AUDIT_PATH` (rotated at 64 MB, 5 files kept).
 - Health checks: probe **`/_sky/healthz`** (liveness, always 200) or
   **`/_sky/readyz`** (503 until the store and database answer, and while
   draining). Never probe a path the app does not declare (`/healthz`,
