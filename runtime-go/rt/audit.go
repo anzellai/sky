@@ -1128,9 +1128,9 @@ func Audit_addStore(logArg, dbArg, keyArg, modeArg, daysArg any) any {
 		switch AsInt(modeArg) {
 		case 1:
 			days = AsInt(daysArg)
-			if days < 1 || days > 365*100 {
+			if days < 1 || days > auditMaxRetentionDays {
 				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
-					fmt.Sprintf("Audit.withRetention: keep 1 to %d days, not %d (keepForever keeps every row)", 365*100, days)))
+					fmt.Sprintf("Audit.withRetention: keep 1 to %d days, not %d (keepForever keeps every row)", auditMaxRetentionDays, days)))
 			}
 		case 2:
 			days = auditRetentionForever
@@ -1147,7 +1147,11 @@ func Audit_addStore(logArg, dbArg, keyArg, modeArg, daysArg any) any {
 				return Err[any, any](auditFailure(errKindUnavailable, "SinkFailed", "Audit.store: "+err.Error()))
 			}
 		}
-		s := &auditStoreSink{db: &SkyDb{conn: d.conn, name: d.name, driver: d.driver}, key: key, retention: auditRetention(days)}
+		retention, err := auditRetention(days)
+		if err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.store: "+err.Error()))
+		}
+		s := &auditStoreSink{db: &SkyDb{conn: d.conn, name: d.name, driver: d.driver}, key: key, retention: retention}
 		if err := auditRegisterStore(s); err != nil {
 			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.store: "+err.Error()))
 		}

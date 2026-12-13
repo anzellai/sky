@@ -52,10 +52,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     minute ends. One address writes events for at most 5 accounts a minute;
     its refusals for further accounts are one event a minute with the actor
     `multiple` and the details `count`, `accounts` and `sample` (the first
-    ten accounts; `accounts` reads `>=` once the table of 64 accounts per
-    address has replaced one), and an account with more than 5 refusals
-    counted for it there gets its own merged event again, by name, however
-    many decoys came first. A refusal with no client address
+    ten accounts; `accounts` reads `>=64` past 64). Which account gets its
+    own merged event again, by name, is decided by a Count-Min sketch per
+    address (32 KiB, at most 64 addresses held), which never counts an
+    account low: an account refused more than 5 times in the minute is
+    always named, however many decoys share the address. At most 256
+    accounts per address per minute are named; past that the cap is logged
+    (`audit.promote_cap`). A refusal with no client address
     (`Auth.login`, a TOTP, recovery or passkey check) is never merged. Sky
     Console page views, API reads and the console's own polling are merged
     per session per five minutes. Merging happens before any sink; the
@@ -65,7 +68,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     written are written by the shutdown hook and again just before the
     stores close, each within what is left of the shutdown budget (counts a
     stalled sink did not take are logged). A merged event whose write fails
-    is tried again on a later tick, up to 3 times, then logged.
+    is tried again on a later tick, up to 3 failures in a row (counted per
+    key), then logged (`audit.merged_not_written`); once shutdown has
+    started it is logged at once, never put back.
   - A refused `auth.signIn` names the account as typed only when an
     account with that email exists (the login's own lookup decides; a
     refusal by the attempt limit looks the email up once, the same for a
@@ -79,8 +84,11 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     write every audited action is refused until a write succeeds.
   - A failed file rotation is logged and the event is written to the
     current file; a later write tries again, and a rotation moves the older
-    files up before it replaces the oldest, so a retry never deletes a kept
-    file. `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to 1000)
+    files up before it replaces the oldest, and only below the lowest
+    missing number, so a retry never deletes a kept file; `verify` lists
+    every kept file, gaps or not. `SKY_AUDIT_RETENTION_DAYS` must be 1 to
+    36500 (else `InvalidSetting` naming it), the range `withRetention` has.
+    `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to 1000)
     outside their bounds are an `InvalidSetting` naming the variable, and
     `withRetention` / `keepForever` on a file or `withRotation` on a store
     are refused when the log opens. Two store logs on one database

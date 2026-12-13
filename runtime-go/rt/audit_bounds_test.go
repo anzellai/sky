@@ -367,21 +367,33 @@ func TestAuditStorePrunesInBatchesAndStillVerifies(t *testing.T) {
 // otherwise (withRetention days, keepForever), then SKY_AUDIT_RETENTION_DAYS.
 func TestAuditStoreRetentionSetting(t *testing.T) {
 	t.Setenv("SKY_AUDIT_RETENTION_DAYS", "")
-	if got := auditRetention(-2); got != 400*24*time.Hour {
+	if got, _ := auditRetention(-2); got != 400*24*time.Hour {
 		t.Fatalf("default: %v", got)
 	}
-	if got := auditRetention(30); got != 30*24*time.Hour {
+	if got, _ := auditRetention(30); got != 30*24*time.Hour {
 		t.Fatalf("code: %v", got)
 	}
-	if got := auditRetention(-1); got != 0 {
+	if got, _ := auditRetention(-1); got != 0 {
 		t.Fatalf("keepForever: %v", got)
 	}
 	t.Setenv("SKY_AUDIT_RETENTION_DAYS", "90")
-	if got := auditRetention(-2); got != 90*24*time.Hour {
+	if got, _ := auditRetention(-2); got != 90*24*time.Hour {
 		t.Fatalf("env when the code sets none: %v", got)
 	}
-	if got := auditRetention(30); got != 30*24*time.Hour {
+	if got, _ := auditRetention(30); got != 30*24*time.Hour {
 		t.Fatalf("the code wins over the env: %v", got)
+	}
+	// Out of range or not a number: an error naming the variable, never a
+	// silent 400 days or an overflowed duration.
+	for _, v := range []string{"0", "-3", "forty", "213504", "36501"} {
+		t.Setenv("SKY_AUDIT_RETENTION_DAYS", v)
+		if _, err := auditRetention(-2); err == nil || !strings.Contains(err.Error(), "SKY_AUDIT_RETENTION_DAYS") {
+			t.Fatalf("SKY_AUDIT_RETENTION_DAYS=%s must be refused, got %v", v, err)
+		}
+	}
+	t.Setenv("SKY_AUDIT_RETENTION_DAYS", "36500")
+	if got, err := auditRetention(-2); err != nil || got != 36500*24*time.Hour {
+		t.Fatalf("the longest retention is accepted: %v %v", got, err)
 	}
 }
 
@@ -1062,5 +1074,145 @@ func TestAuditRotationVariablesAreBounded(t *testing.T) {
 				t.Fatalf("want InvalidSetting naming %s, got %v", name, errVal)
 			}
 		})
+	}
+}
+
+// All 64 slots of an address taken by decoys refused 6 times each: the
+// targeted account is still named.
+func TestAuditTargetIsNamedWhenDecoysFillTheTable(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for d := 0; d < 64; d++ {
+		for i := 0; i < 6; i++ {
+			consoleRefuse(fmt.Sprintf("decoy%d@example.com", d), "198.51.100.30")
+		}
+	}
+	for i := 0; i < 6; i++ {
+		consoleRefuse("target@example.com", "198.51.100.30")
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	for _, m := range buf.lines() {
+		if m["actor"] == "target@example.com" {
+			return
+		}
+	}
+	t.Fatal("the attacked account must be named when decoys fill the table")
+}
+
+// 100 refusals of one account among 6,400 single-use decoys from one
+// address: the account is named (a sketch never under-counts).
+func TestAuditTargetIsNamedAmongManySingleUseDecoys(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for d := 0; d < 6400; d++ {
+		consoleRefuse(fmt.Sprintf("d%d@example.com", d), "198.51.100.31")
+	}
+	for i := 0; i < 100; i++ {
+		consoleRefuse("target@example.com", "198.51.100.31")
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	for _, m := range buf.lines() {
+		if m["actor"] == "target@example.com" {
+			return
+		}
+	}
+	t.Fatal("the attacked account must be named among single-use decoys")
+}
+
+// During shutdown a merged write that fails is logged as not written at
+// once, never put back for a tick that will not come.
+func TestAuditFailedMergedWriteAtShutdownIsLogged(t *testing.T) {
+	resetShutdownHooksForTesting()
+	t.Cleanup(resetShutdownHooksForTesting)
+	_ = auditStdoutForTest(t)
+	consoleRefuse("a@example.com", "203.0.113.50")
+	consoleRefuse("a@example.com", "203.0.113.50") // merged
+	auditInstalled.Store(auditTestLog(16, &toggleSink{fail: true}))
+	defer auditInstalled.Store(nil)
+	before := auditMergedLostTotal.Load()
+	RunShutdownHooks(2 * time.Second)
+	if auditMergedLostTotal.Load() != before+1 {
+		t.Fatal("the merged count that failed at shutdown must be logged as not written")
+	}
+	if n := len(auditPendingCounts()); n != 0 {
+		t.Fatalf("nothing may be put back during shutdown: %d pending", n)
+	}
+}
+
+// A merged write that keeps failing reaches the retry limit and is logged,
+// even while new refusals replace the key's flush.
+func TestAuditPersistentMergedFailureIsLogged(t *testing.T) {
+	_ = auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	consoleRefuse("a@example.com", "203.0.113.51")
+	consoleRefuse("a@example.com", "203.0.113.51") // merged
+	auditInstalled.Store(auditTestLog(16, &toggleSink{fail: true}))
+	defer auditInstalled.Store(nil)
+	before := auditMergedLostTotal.Load()
+	for i := 0; i < 8 && auditMergedLostTotal.Load() == before; i++ {
+		clock.add(61 * time.Second)
+		auditFlushDue()
+		consoleRefuse("a@example.com", "203.0.113.51") // replaces the flush
+	}
+	if auditMergedLostTotal.Load() == before {
+		t.Fatal("a merged write that keeps failing must reach the retry limit and be logged")
+	}
+}
+
+// A rotation that failed part way (4->5 and 3->4 done, 2->3 refused) leaves
+// a gap; the retry fills it from below and never renames onto a kept file.
+func TestAuditRotationFillsAGapFromBelow(t *testing.T) {
+	auditResetFiles()
+	defer auditResetFiles()
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	s, err := openAuditFileWith(path, nil, 400, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(n int) {
+		for i := 0; i < n; i++ {
+			ev, _ := newAuditEvent("u", "x.write", fmt.Sprintf("t:%d", i), "success", "", "", nil)
+			if err := s.write([]auditEvent{ev}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := 1; i <= 5; i++ {
+		write(3)
+		if _, err := os.Stat(fmt.Sprintf("%s.%d", path, 5)); err == nil {
+			break
+		}
+	}
+	write(30)
+	if _, err := os.Stat(path + ".5"); err != nil {
+		t.Fatalf("set-up: five rotated files expected: %v", err)
+	}
+	old3, _ := os.ReadFile(path + ".3")
+	old4, _ := os.ReadFile(path + ".4")
+	prev := auditRename
+	defer func() { auditRename = prev }()
+	auditRename = func(from, to string) error {
+		if strings.HasSuffix(from, ".2") {
+			return fmt.Errorf("injected: path.2 cannot move")
+		}
+		return prev(from, to)
+	}
+	write(3) // 4->5 and 3->4 move, 2->3 fails: path.3 is the gap
+	if b, _ := os.ReadFile(path + ".5"); !bytes.Equal(b, old4) {
+		t.Fatal("set-up: old4 should now be path.5")
+	}
+	auditRename = prev
+	write(1) // the retry must fill path.3 from below (one event: one rotation)
+	if b, _ := os.ReadFile(path + ".5"); !bytes.Equal(b, old4) {
+		t.Fatal("the retry renamed onto a kept file: old4 was lost")
+	}
+	if b, _ := os.ReadFile(path + ".4"); !bytes.Equal(b, old3) {
+		t.Fatal("the retry renamed onto a kept file: old3 was lost")
+	}
+	files := auditRotatedFiles(path)
+	if len(files) != 6 {
+		t.Fatalf("every kept file is listed, gaps or not: %v", files)
 	}
 }

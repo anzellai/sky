@@ -82,7 +82,9 @@ not valid UTF-8 is made valid before the event is hashed.
   files up first, so only a successful move replaces the oldest kept file;
   a rotation that fails (a rename refused) is logged, the event is written
   to the current file, and a later write tries again without deleting a
-  kept file. `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to
+  kept file: it moves only the files below the lowest missing number, so a
+  gap left part way is filled from below, and `verify` lists every kept
+  file, gaps or not. `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to
   1000) outside their bounds are an `InvalidSetting` naming the variable.
   `withRetention` or `keepForever` on a file, and `withRotation` on a store,
   are refused when the log opens.
@@ -181,12 +183,15 @@ and one event with the account and target and the details `count` and
 `merged` is written when the minute ends. One address writes events for at
 most 5 accounts a minute. Its refusals for further accounts are one event a
 minute with the actor `multiple` and the details `count`, `accounts` and
-`sample` (the first ten accounts). The accounts are counted in a table of 64
-per address (Space-Saving: when it is full, a new account replaces the one
-with the lowest count); once an account has been replaced, `accounts` reads
-`>=` and a number. An account with more than 5 refusals counted for it
-there gets its own merged event again, by name, so an attacked account
-cannot hide behind decoys, however many. Sky Console page views, API reads and the
+`sample` (the first ten accounts); `accounts` counts up to 64 and then
+reads `>=64`. Which account gets its own merged event again, by name, is
+decided by a Count-Min sketch per address (4 rows of 4096 counters, 32 KiB,
+held for at most 64 addresses at a time). A sketch never counts an account
+low, so an account refused more than 5 times in the minute is always named,
+however many decoys share the address; a decoy may be counted high and named
+too. At most 256 accounts per address per minute are named; refusals past
+that cap stay in the address's count and the cap is logged
+(`audit.promote_cap`, with the action, address and count). Sky Console page views, API reads and the
 console's own polling (`console.view`, `console.api.read`, `console.Tick`)
 are merged per session per five minutes. Merging happens before any sink,
 so it applies to stdout, a file and a table alike. The maps that count are
@@ -222,8 +227,10 @@ counts it could not see written are logged (action, actor, source, count)
 and the shutdown goes on.
 
 **Retries.** A merged event whose write fails is put back and tried again
-on a later tick, up to 3 times; then its action, actor, source and count
-are logged.
+on a later tick, up to 3 failures in a row (counted per key, so new
+refusals do not reset it); then its action, actor, source and count are
+logged (`audit.merged_not_written`). Once shutdown has started a failed
+merged write is logged at once, never put back.
 
 **Tamper evidence.** Only `Audit.withKey` makes a chain tamper-evident
 against someone who can rewrite it: without a key the hashes are plain
