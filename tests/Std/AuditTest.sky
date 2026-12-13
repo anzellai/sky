@@ -171,6 +171,29 @@ tests =
                         False
                         (Audit.isBackpressure (Error.unavailable "down")))
           , Test.test
+                "withRetention on a jsonLines file is refused when the log opens"
+                (\_ ->
+                    Audit.config
+                        (Audit.jsonLines filePath |> Audit.withRetention 30)
+                        |> Audit.open
+                        |> Task.map (\_ -> "opened")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
+                "withRotation on a store is refused when the log opens"
+                (\_ ->
+                    Db.open "sqlite" "/tmp/sky-audit-test/refuse.db"
+                        |> Task.andThen
+                               (\db ->
+                                   Audit.config
+                                       (Audit.store db |> Audit.withRotation 64 5)
+                                       |> Audit.open)
+                        |> Task.map (\_ -> "opened")
+                        |> Task.onError (\_ -> Task.succeed "refused")
+                        |> Task.run
+                        |> Test.equal (Ok "refused"))
+          , Test.test
                 "withRetention, keepForever and withRotation open, record and verify"
                 (\_ -> boundedSinks |> Task.run |> Test.equal (Ok ( True, True )))
           ]

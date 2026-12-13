@@ -1404,8 +1404,8 @@ There are no `sky.toml` keys for these settings.
 | `SKY_CONSOLE_OPERATORS` | Comma list of OIDC subjects or emails with the operator role, when the code has no `App.withConsoleOperators`. |
 | `SKY_CONSOLE_IDLE_TIMEOUT` | May only shorten the console's 15-minute idle timeout (whole minutes). |
 | `SKY_AUDIT_PATH` | Unset (the default, v0.34.2): the runtime's own audit events (the Sky Console, Std.Auth) go to stdout as JSON lines (`"event":"audit"`) when no `Audit.install` names a log, and no file or table is written. Set: they go to this JSON Lines file instead, rotated at `SKY_AUDIT_MAX_MB` and keeping `SKY_AUDIT_KEEP` older files. A path the process cannot write fails each audited action, naming the fix. |
-| `SKY_AUDIT_MAX_MB` | The size in MB at which an audit JSON Lines file rotates, when the code sets no `Audit.withRotation` (default 64). |
-| `SKY_AUDIT_KEEP` | The number of rotated audit files kept (`path.1` is the newest), when the code sets no `Audit.withRotation` (default 5, at least 1). |
+| `SKY_AUDIT_MAX_MB` | The size in MB at which an audit JSON Lines file rotates, when the code sets no `Audit.withRotation` (default 64; 1 to 1048576, else `InvalidSetting` naming the variable). |
+| `SKY_AUDIT_KEEP` | The number of rotated audit files kept (`path.1` is the newest), when the code sets no `Audit.withRotation` (default 5; 1 to 1000, else `InvalidSetting` naming the variable). |
 | `SKY_AUDIT_RETENTION_DAYS` | The days of events an `Audit.store` table keeps, when the code sets no `Audit.withRetention` / `Audit.keepForever` (default 400). Older rows are deleted in batches in the background, after a signed checkpoint that `Audit.verify` starts from. |
 | `SKY_CONSOLE_HUB_TLS_INSECURE` | Deleted. A set value is named in the start-up report. |
 | `<PREFIX>_ALLOWED_HOSTS` | `*` is refused. Names and `*.domain` patterns still add hosts. |

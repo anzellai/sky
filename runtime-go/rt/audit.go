@@ -356,7 +356,10 @@ var auditFiles = struct {
 // openAuditFile opens a file sink with the default rotation (SKY_AUDIT_MAX_MB
 // / SKY_AUDIT_KEEP, else 64 MB and 5 files).
 func openAuditFile(path string, key []byte) (*auditFileSink, error) {
-	maxBytes, keep := auditFileLimits(0, -1)
+	maxBytes, keep, err := auditFileLimits(0, 0)
+	if err != nil {
+		return nil, err
+	}
 	return openAuditFileWith(path, key, maxBytes, keep)
 }
 
@@ -804,6 +807,7 @@ func auditBuiltIn(db *SkyDb, actor, action, target, outcome, source string, deta
 // one in this minute is merged (auditMerged): it is counted, and written
 // with the count when the minute ends.
 func auditAround(db *SkyDb, action string, run func() any, describe func(res any) auditFields) any {
+	StackGuard()
 
 	l := auditLogFor(db)
 	t, e := l.reserve(action)
@@ -838,16 +842,14 @@ func auditAround(db *SkyDb, action string, run func() any, describe func(res any
 }
 
 // auditEmitMerged writes the event that stands for a merged run of events.
-// Nothing waits on it, so a failure is logged.
-func auditEmitMerged(l *auditLog, actor, action, target, outcome, source, requestID string, detail [][2]string) {
+// It returns nil or a Sky Error value; the caller (the merge goroutine)
+// retries a failed one (auditMerged).
+func auditEmitMerged(l *auditLog, actor, action, target, outcome, source, requestID string, detail [][2]string) any {
 	ev, e := newAuditEvent(actor, action, target, outcome, source, requestID, detail)
 	if e == nil {
 		e = l.record(ev)
 	}
-	if e != nil {
-		logStructured("error", "audit.sink", "event", "audit.merged_write_failed", "action", action,
-			"error", fmt.Sprintf("%v", stackShallow(e)))
-	}
+	return e
 }
 
 // auditFields is what an action's Result says about its event.
@@ -1171,12 +1173,15 @@ func Audit_addFile(logArg, pathArg, keyArg, setArg, maxMbArg, keepArg any) any {
 		maxMB, keep := 0, 0
 		if AsBool(setArg) {
 			maxMB, keep = AsInt(maxMbArg), AsInt(keepArg)
-			if maxMB < 1 || maxMB > 1<<20 || keep < 1 || keep > 1000 {
+			if maxMB < 1 || maxMB > auditMaxRotationMB || keep < 1 || keep > auditMaxRotationFiles {
 				return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting",
 					fmt.Sprintf("Audit.withRotation: the size cap is 1 MB or more and the kept files 1 to 1000, not %d MB and %d files", maxMB, keep)))
 			}
 		}
-		maxBytes, keepN := auditFileLimits(maxMB, keep)
+		maxBytes, keepN, err := auditFileLimits(maxMB, keep)
+		if err != nil {
+			return Err[any, any](auditFailure(errKindInvalidInput, "InvalidSetting", "Audit.jsonLines: "+err.Error()))
+		}
 		s, err := openAuditFileWith(AsString(pathArg), key, maxBytes, keepN)
 		if err != nil {
 			return Err[any, any](auditFailure(errKindIo, "SinkFailed", "Audit.jsonLines: "+err.Error()))

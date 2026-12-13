@@ -183,7 +183,9 @@ func TestAuditFloodMapIsBounded(t *testing.T) {
 	_ = auditStdoutForTest(t)
 	c := newAuditCoalescer(time.Minute, 8)
 	for i := 0; i < 1000; i++ {
-		c.admit(fmt.Sprintf("ip-%d", i), func(int) {})
+		key := fmt.Sprintf("ip-%d", i)
+		c.admit(key, func(int) {})
+		c.done(key) // the write was confirmed
 	}
 	if n := c.size(); n > 8 {
 		t.Fatalf("the merge map holds %d entries, the cap is 8", n)
@@ -561,7 +563,7 @@ func TestAuditEvictionDoesNotRunOnTheRequestPath(t *testing.T) {
 	}
 }
 
-// auditFakeClock drives the merge windows in a test (auditClock).
+// auditFakeClock drives the merge windows in a test (auditClockFn).
 type auditFakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -582,9 +584,9 @@ func (c *auditFakeClock) add(d time.Duration) {
 func useFakeClock(t *testing.T) *auditFakeClock {
 	t.Helper()
 	c := &auditFakeClock{t: time.Unix(1_800_000_000, 0)}
-	prev := auditClock
-	auditClock = c.now
-	t.Cleanup(func() { auditClock = prev })
+	prev := auditClockFn.Load()
+	auditClockFn.Store(c.now)
+	t.Cleanup(func() { auditClockFn.Store(prev) })
 	return c
 }
 
@@ -683,7 +685,7 @@ func TestAuditUndoPutsTheCountBack(t *testing.T) {
 	if !w || carried != 2 {
 		t.Fatalf("after the window the event carries 2: %v %d", w, carried)
 	}
-	c.undo("k", carried)
+	c.undo("k", carried, func(int) {})
 	w, carried = c.admit("k", func(int) {})
 	if !w || carried != 2 {
 		t.Fatalf("after a failed write the next event carries the 2 again: %v %d", w, carried)
@@ -905,5 +907,160 @@ func TestAuditBrokenPathIsCached(t *testing.T) {
 	r := httptest.NewRequest("GET", "/_sky/console", nil)
 	if consoleAudit(r, "console.signOut", "token-auth", "success", nil) {
 		t.Fatal("an event that cannot reach the file must fail its action")
+	}
+}
+
+// The heavy-hitter table names an attacked account however many decoys come
+// first from one /64.
+func TestAuditTargetIsNamedPastManyDecoys(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for i := 0; i < 1100; i++ {
+		consoleRefuse(fmt.Sprintf("decoy%d@example.com", i), fmt.Sprintf("[2001:db8:5:6::%x]", i+1))
+	}
+	for i := 0; i < 10; i++ {
+		consoleRefuse("target@example.com", "[2001:db8:5:6::ffff]")
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	named := false
+	for _, m := range buf.lines() {
+		if m["actor"] == "target@example.com" {
+			named = true
+		}
+		if m["actor"] == "multiple" && !strings.HasPrefix(detailOf(m, "accounts"), ">=") {
+			t.Fatalf("past the table the account count is a lower bound: %v", m)
+		}
+	}
+	if !named {
+		t.Fatal("the attacked account must be named past 1100 decoys")
+	}
+}
+
+// An entry with a write in flight is never evicted, and an undo whose entry
+// is gone puts its count back in a new one.
+func TestAuditInFlightEntriesKeepTheirCount(t *testing.T) {
+	clock := useFakeClock(t)
+	c := newAuditCoalescer(time.Minute, 1)
+	defer c.close()
+	c.admit("a", func(int) {}) // in flight
+	c.admit("b", func(int) {}) // over the cap: "a" must stay
+	if _, ok := c.m["a"]; !ok {
+		t.Fatal("an entry with a write in flight was evicted")
+	}
+	got := make(chan int, 1)
+	c.undo("gone", 3, func(n int) { got <- n })
+	clock.add(61 * time.Second)
+	c.flush(false)
+	select {
+	case n := <-got:
+		if n != 3 {
+			t.Fatalf("the undone count is 3, got %d", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("an undo with no entry lost its count")
+	}
+}
+
+// blockingSink holds every write until released.
+type blockingSink struct{ release chan struct{} }
+
+func (b blockingSink) describe() string { return "blocking" }
+func (b blockingSink) write([]auditEvent) error {
+	<-b.release
+	return nil
+}
+
+// The shutdown flush waits at most its budget for a stalled sink.
+func TestAuditShutdownFlushIsBounded(t *testing.T) {
+	_ = auditStdoutForTest(t)
+	consoleRefuse("a@example.com", "203.0.113.11")
+	consoleRefuse("a@example.com", "203.0.113.11") // merged
+	release := make(chan struct{})
+	defer close(release)
+	auditInstalled.Store(auditTestLog(16, blockingSink{release: release}))
+	defer auditInstalled.Store(nil)
+	start := time.Now()
+	if auditFlushMergedWithin(200 * time.Millisecond) {
+		t.Fatal("a stalled sink cannot have written the count")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("the shutdown flush waited %v for a stalled sink", d)
+	}
+}
+
+// A merged event whose write fails is put back and tried again on a later
+// tick.
+func TestAuditFailedMergedWriteIsRetried(t *testing.T) {
+	_ = auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	consoleRefuse("a@example.com", "203.0.113.12")
+	consoleRefuse("a@example.com", "203.0.113.12") // merged
+	s := &toggleSink{fail: true}
+	auditInstalled.Store(auditTestLog(16, s))
+	defer auditInstalled.Store(nil)
+	clock.add(61 * time.Second)
+	auditFlushDue() // fails, put back
+	s.set(false)
+	clock.add(61 * time.Second)
+	auditFlushDue() // retried
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.writes != 1 {
+		t.Fatalf("the merged count must be written on a retry: %d writes", s.writes)
+	}
+}
+
+// A rename that keeps failing never makes a retry delete another kept file.
+func TestAuditRotationRetryDeletesNoKeptFile(t *testing.T) {
+	auditResetFiles()
+	defer auditResetFiles()
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	s, err := openAuditFileWith(path, nil, 400, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(n int) {
+		for i := 0; i < n; i++ {
+			ev, _ := newAuditEvent("u", "x.write", fmt.Sprintf("t:%d", i), "success", "", "", nil)
+			if err := s.write([]auditEvent{ev}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(12) // path, path.1, path.2 exist
+	oldest, err := os.ReadFile(path + ".2")
+	if err != nil {
+		t.Fatalf("set-up: %v", err)
+	}
+	prev := auditRename
+	defer func() { auditRename = prev }()
+	auditRename = func(from, to string) error {
+		if strings.HasSuffix(from, ".1") {
+			return fmt.Errorf("injected: path.1 cannot move")
+		}
+		return prev(from, to)
+	}
+	write(10)
+	now, err := os.ReadFile(path + ".2")
+	if err != nil || !bytes.Equal(now, oldest) {
+		t.Fatal("a failing rotation deleted or changed a kept file")
+	}
+}
+
+// SKY_AUDIT_MAX_MB and SKY_AUDIT_KEEP have the bounds withRotation has; out
+// of range is an InvalidSetting naming the variable.
+func TestAuditRotationVariablesAreBounded(t *testing.T) {
+	newLog := func() any { return mustOk(t, runTaskRes(t, Audit_newLog(0)), "newLog") }
+	for name, v := range map[string]string{"SKY_AUDIT_MAX_MB": "2000000", "SKY_AUDIT_KEEP": "0"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, v)
+			res := runTaskRes(t, Audit_addFile(newLog(), filepath.Join(t.TempDir(), "a"), Nothing[any](), false, 0, 0))
+			_, _, errVal := anyResultView(res)
+			f, ok := DomainOf(errVal)
+			if !ok || f.Code != "InvalidSetting" || !strings.Contains(fmt.Sprintf("%v", errVal), name) {
+				t.Fatalf("want InvalidSetting naming %s, got %v", name, errVal)
+			}
+		})
 	}
 }

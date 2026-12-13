@@ -170,6 +170,7 @@ withDetail key value e =
 type Sink
     = StoreSink Db (Maybe Secret) Keep
     | FileSink String (Maybe Secret) (Maybe ( Int, Int ))
+    | BadSink String
 
 -- How long a store keeps events: not set (`SKY_AUDIT_RETENTION_DAYS`, else
 -- 400 days), a number of days, or every event.
@@ -205,11 +206,15 @@ withKey key sink =
         FileSink path _ rotation ->
             FileSink path (Just key) rotation
 
+        BadSink _ ->
+            sink
 
--- | Keep this many days of events in a `store` (1 or more; 0 is refused when
--- the log opens, `InvalidInput`). Older rows are
--- deleted in small batches in the background, after a checkpoint that
--- `verify` starts from. No effect on a `jsonLines` sink.
+
+-- | Keep this many days of events in a `store` (1 or more; 0 or fewer is
+-- refused when the log opens, `InvalidInput`). Older rows are deleted in
+-- small batches in the background, after a checkpoint that `verify` starts
+-- from. On a `jsonLines` sink it is refused when the log opens (a file
+-- rotates: `withRotation`).
 --
 --     Audit.store db |> Audit.withRetention 2555
 withRetention : Int -> Sink -> Sink
@@ -220,11 +225,15 @@ withRetention days sink =
             StoreSink db key (KeepDays days)
 
         FileSink _ _ _ ->
+            BadSink
+                "Audit.withRetention: a jsonLines file does not keep days, it rotates; use Audit.withRotation"
+
+        BadSink _ ->
             sink
 
 
 -- | Keep every event of a `store`: nothing is deleted, so the table grows
--- without a bound. No effect on a `jsonLines` sink.
+-- without a bound. On a `jsonLines` sink it is refused when the log opens.
 keepForever : Sink -> Sink
 keepForever sink =
     case sink of
@@ -233,13 +242,18 @@ keepForever sink =
             StoreSink db key KeepAll
 
         FileSink _ _ _ ->
+            BadSink
+                "Audit.keepForever: a jsonLines file does not keep days, it rotates; use Audit.withRotation"
+
+        BadSink _ ->
             sink
 
 
--- | Rotate a `jsonLines` file when it reaches `mb` megabytes (1 or more; 0 is
--- refused when the log opens, as are 0 files)
--- and keep `files` older files (1 or more; `path.1` is the newest). The
--- disk use is about (files + 1) × mb. No effect on a `store` sink.
+-- | Rotate a `jsonLines` file when it reaches `mb` megabytes (1 to 1048576)
+-- and keep `files` older files (1 to 1000; `path.1` is the newest); other
+-- values are refused when the log opens. The disk use is about (files + 1)
+-- × mb. On a `store` sink it is refused when the log opens (a table keeps
+-- days: `withRetention`).
 --
 --     Audit.jsonLines "/var/log/app/audit.jsonl" |> Audit.withRotation 256 10
 withRotation : Int -> Int -> Sink -> Sink
@@ -250,7 +264,18 @@ withRotation mb files sink =
             FileSink path key (Just ( mb, files ))
 
         StoreSink _ _ _ ->
+            BadSink
+                "Audit.withRotation: a store does not rotate, it keeps days; use Audit.withRetention"
+
+        BadSink _ ->
             sink
+
+
+-- The error of a sink built with a builder of the other kind.
+badSink : String -> Error
+badSink message =
+    Error.failure "audit" "InvalidSetting"
+        |> Error.fromDomain Error.InvalidInput message
 
 -- | What `record` does when the log's queue is full: `FailAfter ms` waits
 -- at most `ms` milliseconds for room, then fails; `Wait` waits for room
@@ -363,6 +388,9 @@ addSinks sinks log =
 
                                 Just ( mb, files ) ->
                                     addFile log path key True mb files
+
+                        BadSink message ->
+                            Task.fail (badSink message)
             in
                 added |> Task.andThen (addSinks rest)
 
@@ -470,6 +498,9 @@ verify sink =
 
         FileSink path key _ ->
             verifyFile path key
+
+        BadSink message ->
+            Task.fail (badSink message)
 
 
 -- | Is this the error `record` returns when the queue stayed full?

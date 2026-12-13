@@ -78,9 +78,14 @@ not valid UTF-8 is made valid before the event is hashed.
   other limits; `SKY_AUDIT_MAX_MB` and `SKY_AUDIT_KEEP` apply when the code
   sets none. When the file is removed, the next write opens the path again
   and starts a new chain there; when an outside rotator moves it to
-  `path.1`, the chain continues in the new file. A rotation that fails (a
-  rename refused) is logged, the event is written to the current file, and
-  a later write tries again.
+  `path.1`, the chain continues in the new file. A rotation moves the older
+  files up first, so only a successful move replaces the oldest kept file;
+  a rotation that fails (a rename refused) is logged, the event is written
+  to the current file, and a later write tries again without deleting a
+  kept file. `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to
+  1000) outside their bounds are an `InvalidSetting` naming the variable.
+  `withRetention` or `keepForever` on a file, and `withRotation` on a store,
+  are refused when the log opens.
 
 A log can have several sinks (`Audit.withSink`). `record` returns when every
 sink has the event. Each sink keeps its own chain.
@@ -176,9 +181,12 @@ and one event with the account and target and the details `count` and
 `merged` is written when the minute ends. One address writes events for at
 most 5 accounts a minute. Its refusals for further accounts are one event a
 minute with the actor `multiple` and the details `count`, `accounts` and
-`sample` (the first ten accounts). An account with more than 5 refusals
-inside that event gets its own merged event again, by name, so an attacked
-account cannot hide behind decoys. Sky Console page views, API reads and the
+`sample` (the first ten accounts). The accounts are counted in a table of 64
+per address (Space-Saving: when it is full, a new account replaces the one
+with the lowest count); once an account has been replaced, `accounts` reads
+`>=` and a number. An account with more than 5 refusals counted for it
+there gets its own merged event again, by name, so an attacked account
+cannot hide behind decoys, however many. Sky Console page views, API reads and the
 console's own polling (`console.view`, `console.api.read`, `console.Tick`)
 are merged per session per five minutes. Merging happens before any sink,
 so it applies to stdout, a file and a table alike. The maps that count are
@@ -192,7 +200,9 @@ pass the client address (`Auth.loginWith` with `Auth.fromClient`) where you
 can.
 
 **Account names.** A refused `auth.signIn` names the account as typed only
-when an account with that email exists. Any other typed text is recorded as
+when an account with that email exists (the login's own lookup decides;
+a refusal by the attempt limit looks the email up once, the same for a
+known and an unknown email). Any other typed text is recorded as
 `unknown:` and 16 hex digits: an HMAC-SHA256 of it under a random key of the
 process, so the same text gives the same tag within one process (repeats can
 be counted) and a password typed into the email field is not written. Tags
@@ -206,7 +216,14 @@ back.
 
 **Shutdown.** At a graceful shutdown the audit hook stops all merging (every
 later event is written on its own) and writes the counts so far; the counts
-are written once more just before the stores close.
+are written once more just before the stores close. Each of these waits
+only for what is left of the shutdown budget: when the sink stalls, the
+counts it could not see written are logged (action, actor, source, count)
+and the shutdown goes on.
+
+**Retries.** A merged event whose write fails is put back and tried again
+on a later tick, up to 3 times; then its action, actor, source and count
+are logged.
 
 **Tamper evidence.** Only `Audit.withKey` makes a chain tamper-evident
 against someone who can rewrite it: without a key the hashes are plain

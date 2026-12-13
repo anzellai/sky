@@ -17,7 +17,6 @@ import "strings"
 // authAudited runs an Auth action with its audit event. A value that is not
 // a Db runs without one: the action fails on it at once anyway.
 func authAudited(capDb any, action string, run func() any, describe func(res any) auditFields) any {
-	StackGuard()
 
 	d, ok := capDb.(*SkyDb)
 	if !ok || d == nil {
@@ -66,16 +65,4 @@ func AuthK_signOut(db any, userId any, clientIp any) any {
 					source: AsString(capIp)}
 			})
 	}
-}
-
-// authAccountExists reports whether an account with this email exists. A
-// refused sign-in writes the typed id as text only then (auditLoginActor).
-func authAccountExists(capDb any, email string) bool {
-	d, ok := capDb.(*SkyDb)
-	if !ok || d == nil || d.conn == nil || strings.TrimSpace(email) == "" {
-		return false
-	}
-	var one int
-	err := d.conn.QueryRow("SELECT 1 FROM users WHERE email = "+d.placeholder(1), email).Scan(&one) // #nosec G202 -- a fixed statement and a dialect placeholder
-	return err == nil
 }

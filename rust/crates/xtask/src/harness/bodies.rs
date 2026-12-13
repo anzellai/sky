@@ -3501,7 +3501,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// 1529 + 1 = 1530: v0.34.2 `tests/Std/AuditTest` (a store with
 /// `withRetention` / `keepForever` and a file with `withRotation` open,
 /// record and verify).
-pub const SKY_SUITES_EXPECTED: u64 = 1530;
+/// 1530 + 2 = 1532: v0.34.2 `tests/Std/AuditTest` (withRetention on a file
+/// and withRotation on a store are refused when the log opens).
+pub const SKY_SUITES_EXPECTED: u64 = 1532;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

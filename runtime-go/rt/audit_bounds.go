@@ -131,8 +131,11 @@ func auditDefault() *auditLog {
 	if auditDefaultBroken != nil && time.Since(auditDefaultBrokenAt) < auditBrokenRetry {
 		return auditDefaultBroken
 	}
-	maxBytes, keep := auditFileLimits(0, -1)
-	s, err := openAuditFileWith(p, nil, maxBytes, keep)
+	maxBytes, keep, err := auditFileLimits(0, 0)
+	var s *auditFileSink
+	if err == nil {
+		s, err = openAuditFileWith(p, nil, maxBytes, keep)
+	}
 	if err != nil {
 		if auditDefaultBroken == nil {
 			auditDefaultBroken = newAuditLog(0)
@@ -162,23 +165,44 @@ const (
 	auditDefaultKeep  = 5
 )
 
+// The bounds of a file sink's rotation, in code and in the environment.
+const (
+	auditMaxRotationMB    = 1 << 20
+	auditMaxRotationFiles = 1000
+)
+
 // auditFileLimits resolves a file sink's cap and kept-file count: the
 // code's value (withRotation, already checked) when maxMB > 0 and keep > 0,
-// else SKY_AUDIT_MAX_MB / SKY_AUDIT_KEEP, else 64 MB and 5 files.
-func auditFileLimits(maxMB, keep int) (int64, int) {
+// else SKY_AUDIT_MAX_MB / SKY_AUDIT_KEEP, else 64 MB and 5 files. A set
+// variable outside the bounds withRotation has is an error naming it.
+func auditFileLimits(maxMB, keep int) (int64, int, error) {
+	StackGuard()
+
+	// Each variable is read by a literal os.Getenv, so the config census
+	// sees it (xtask config-surface).
+	setting := func(name, raw string, def, max int) (int, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return def, nil
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > max {
+			return 0, fmt.Errorf("%s must be a whole number from 1 to %d", name, max)
+		}
+		return v, nil
+	}
+	var err error
 	if maxMB <= 0 {
-		maxMB = auditDefaultMaxMB
-		if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SKY_AUDIT_MAX_MB"))); err == nil && v > 0 {
-			maxMB = v
+		if maxMB, err = setting("SKY_AUDIT_MAX_MB", os.Getenv("SKY_AUDIT_MAX_MB"), auditDefaultMaxMB, auditMaxRotationMB); err != nil {
+			return 0, 0, err
 		}
 	}
 	if keep <= 0 {
-		keep = auditDefaultKeep
-		if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SKY_AUDIT_KEEP"))); err == nil && v >= 1 {
-			keep = v
+		if keep, err = setting("SKY_AUDIT_KEEP", os.Getenv("SKY_AUDIT_KEEP"), auditDefaultKeep, auditMaxRotationFiles); err != nil {
+			return 0, 0, err
 		}
 	}
-	return int64(maxMB) << 20, keep
+	return int64(maxMB) << 20, keep, nil
 }
 
 // auditRotatedPath is the n-th older file of path (path.1 is the newest).
@@ -194,10 +218,14 @@ var auditRename = os.Rename
 // current one (the caller writes on and tries again later), after the move
 // it keeps the moved file until a new one opens (reopenIfMoved).
 func (s *auditFileSink) rotate() error {
+	StackGuard()
+
 	if err := s.f.Sync(); err != nil {
 		return err
 	}
-	_ = os.Remove(auditRotatedPath(s.path, s.keep))
+	// Shift first: renaming path.(keep-1) onto path.keep replaces the oldest
+	// kept file only when that shift succeeds, so a retry after a partial
+	// failure never deletes another kept file.
 	for i := s.keep - 1; i >= 1; i-- {
 		if err := auditRename(auditRotatedPath(s.path, i), auditRotatedPath(s.path, i+1)); err != nil && !os.IsNotExist(err) {
 			return err
@@ -264,6 +292,8 @@ func auditRetention(days int) time.Duration {
 }
 
 func ensureAuditCheckpointTable(d *SkyDb) error {
+	StackGuard()
+
 	return runDDLOnce(d.conn, auditCheckpointTable, func() error {
 		_, err := d.conn.Exec(auditCpCreate)
 		return err
@@ -273,6 +303,8 @@ func ensureAuditCheckpointTable(d *SkyDb) error {
 // auditCheckpointSig signs a checkpoint as the chain is signed: HMAC-SHA256
 // under the sink's key, else SHA-256.
 func auditCheckpointSig(key []byte, seq int64, hash string) string {
+	StackGuard()
+
 	msg := "sky-audit-checkpoint|" + strconv.FormatInt(seq, 10) + "|" + hash
 	if len(key) > 0 {
 		m := hmac.New(sha256.New, key)
@@ -476,6 +508,8 @@ var auditPruneEvery = time.Hour
 // retention. Each pass deletes batches of auditPruneBatch rows, with a short
 // pause between them, so it never holds a long lock.
 func startAuditPruner(s *auditStoreSink) {
+	StackGuard()
+
 	if s.retention <= 0 {
 		return
 	}
@@ -505,7 +539,9 @@ func startAuditPruner(s *auditStoreSink) {
 		}
 		return nil
 	}
-	go func() {
+	goRecovered("audit pruner", func() {
+		StackGuard()
+
 		t := time.NewTimer(30 * time.Second)
 		defer t.Stop()
 		for range t.C {
@@ -513,7 +549,7 @@ func startAuditPruner(s *auditStoreSink) {
 			periodic.Guard("audit.prune", periodicReport, cycle)
 			t.Reset(auditPruneEvery)
 		}
-	}()
+	})
 }
 
 // ── Merging floods ───────────────────────────────────────────────────
@@ -558,8 +594,6 @@ var (
 	auditOverflowPromote = 5
 	// auditOverflowSample: accounts named in the merged event.
 	auditOverflowSample = 10
-	// auditClock is the time the merge maps read (a test drives it).
-	auditClock = time.Now
 	// auditMergeOff: shutdown has started; every event is written unmerged.
 	auditMergeOff atomic.Bool
 )
@@ -600,7 +634,7 @@ func (c *auditCoalescer) admit(key string, flush func(n int)) (write bool, carri
 	if c.window <= 0 {
 		return true, 0
 	}
-	now := auditClock()
+	now := auditNow()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.m[key]; ok {
@@ -636,7 +670,7 @@ func (c *auditCoalescer) claim(key string) (carried int) {
 		if e.pending > 0 {
 			e.pending--
 		}
-		carried, e.pending, e.last = e.pending, 0, auditClock()
+		carried, e.pending, e.last = e.pending, 0, auditNow()
 		e.inflight++
 	}
 	return carried
@@ -654,8 +688,9 @@ func (c *auditCoalescer) done(key string) {
 }
 
 // undo rolls back a written event of key whose write failed: its earlier
-// count goes back, and the next event for key is written.
-func (c *auditCoalescer) undo(key string, carried int) {
+// count goes back (into a new entry if the key was dropped meanwhile), and
+// the next event for key is written.
+func (c *auditCoalescer) undo(key string, carried int, flush func(n int)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.m[key]; ok {
@@ -665,6 +700,11 @@ func (c *auditCoalescer) undo(key string, carried int) {
 		}
 		e.pending += carried
 		e.last = time.Time{}
+		return
+	}
+	if carried > 0 {
+		c.insertLocked(&auditMergeEntry{key: key, pending: carried, flush: flush})
+		c.startLocked()
 	}
 }
 
@@ -679,24 +719,38 @@ func (c *auditCoalescer) countN(key string, n int, flush func(n int)) {
 		e.flush = flush
 		e.pending += n
 	} else {
-		c.insertLocked(&auditMergeEntry{key: key, last: auditClock(), pending: n, flush: flush})
+		c.insertLocked(&auditMergeEntry{key: key, last: auditNow(), pending: n, flush: flush})
 	}
 	c.startLocked()
 }
 
-// remove drops key; its count, if any, is written by the merge goroutine.
-func (c *auditCoalescer) remove(key string) {
+// abandon withdraws an admitted event that will not be written (its count
+// went elsewhere): the key is dropped once no write of it is in flight.
+func (c *auditCoalescer) abandon(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.m[key]; ok {
-		c.dropLocked(el)
+		e := el.Value.(*auditMergeEntry)
+		if e.inflight > 0 {
+			e.inflight--
+		}
+		if e.inflight == 0 {
+			c.dropLocked(el)
+		}
 	}
 }
 
+// insertLocked adds an entry and evicts the least recently used entries
+// over the cap. An entry with a write in flight is never evicted (its undo
+// must find its count); the map may then exceed the cap until it settles.
 func (c *auditCoalescer) insertLocked(e *auditMergeEntry) {
 	c.m[e.key] = c.lru.PushFront(e)
-	for c.lru.Len() > c.cap {
-		c.dropLocked(c.lru.Back())
+	for el := c.lru.Back(); c.lru.Len() > c.cap && el != nil; {
+		prev := el.Prev()
+		if el.Value.(*auditMergeEntry).inflight == 0 {
+			c.dropLocked(el)
+		}
+		el = prev
 	}
 }
 
@@ -706,7 +760,7 @@ func (c *auditCoalescer) dropLocked(el *list.Element) {
 	delete(c.m, e.key)
 	if e.pending > 0 {
 		f, n := e.flush, e.pending
-		c.evicted = append(c.evicted, func() { f(n) })
+		c.evicted = append(c.evicted, func() { StackGuard(); f(n) })
 		c.startLocked()
 	}
 }
@@ -722,6 +776,8 @@ func (c *auditCoalescer) startLocked() {
 
 // auditTicker runs f every quarter window (10 ms to 5 s) until stop closes.
 func auditTicker(stop chan struct{}, window time.Duration, f func()) {
+	StackGuard()
+
 	tick := window / 4
 	if tick < 10*time.Millisecond {
 		tick = 10 * time.Millisecond
@@ -729,7 +785,9 @@ func auditTicker(stop chan struct{}, window time.Duration, f func()) {
 	if tick > 5*time.Second {
 		tick = 5 * time.Second
 	}
-	go func() {
+	goRecovered("audit merge", func() {
+		StackGuard()
+
 		t := time.NewTicker(tick)
 		defer t.Stop()
 		for {
@@ -738,16 +796,18 @@ func auditTicker(stop chan struct{}, window time.Duration, f func()) {
 				return
 			case <-t.C:
 				// One cycle's panic must not end the merge loop.
-				periodic.Guard("audit.merge", periodicReport, func() error { f(); return nil })
+				periodic.Guard("audit.merge", periodicReport, func() error { StackGuard(); f(); return nil })
 			}
 		}
-	}()
+	})
 }
 
 // flush writes the merged count of every key whose window has ended (every
 // key with a count, when all), and every evicted count.
 func (c *auditCoalescer) flush(all bool) {
-	now := auditClock()
+	StackGuard()
+
+	now := auditNow()
 	c.mu.Lock()
 	due := c.evicted
 	c.evicted = nil
@@ -756,7 +816,7 @@ func (c *auditCoalescer) flush(all bool) {
 		if e.pending > 0 && (all || now.Sub(e.last) >= c.window) {
 			f, n := e.flush, e.pending
 			e.pending, e.last = 0, now
-			due = append(due, func() { f(n) })
+			due = append(due, func() { StackGuard(); f(n) })
 		}
 	}
 	c.mu.Unlock()
@@ -801,7 +861,7 @@ func newAuditRate(window time.Duration, limit, capacity int) *auditRate {
 }
 
 func (r *auditRate) allow(key string) bool {
-	now := auditClock()
+	now := auditNow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if el, ok := r.m[key]; ok {
@@ -839,8 +899,12 @@ func (r *auditRate) undo(key string) {
 
 // auditOverflow holds, per address and action, the refusals for accounts
 // past the per-address limit: one event per window with the count, the
-// number of accounts and a sample of them. An account with more than
-// auditOverflowPromote refusals in it is promoted to its own merged event.
+// number of accounts and a sample of them. Accounts are counted in a
+// bounded heavy-hitter table (Space-Saving, auditOverflowTable entries): when
+// it is full, a new account replaces the one with the lowest count and
+// inherits that count as its error. An account whose guaranteed count
+// (count - error) passes auditOverflowPromote is promoted to its own merged
+// event, so a heavily refused account is named however many decoys there are.
 type auditOverflow struct {
 	mu     sync.Mutex
 	window time.Duration
@@ -852,24 +916,35 @@ type auditOverflow struct {
 }
 
 type auditOverflowEntry struct {
-	bucket   string
-	start    time.Time
-	count    int
-	accounts int
-	seen     map[string]int // per-account count; -1: promoted
-	sample   []string
-	emit     func(sample []string, accounts, count int)
+	bucket     string
+	start      time.Time
+	count      int
+	seen       map[string]*auditHeavy
+	overflowed bool // an account was replaced: "accounts" is a lower bound
+	sample     []string
+	emit       func(sample []string, accounts string, count int)
 }
+
+// auditHeavy is one account in the table: its count (an upper bound), the
+// error it inherited, and whether it was promoted.
+type auditHeavy struct {
+	count, err int
+	promoted   bool
+}
+
+// auditOverflowTable is the number of accounts counted per address.
+var auditOverflowTable = 64
 
 func newAuditOverflow(window time.Duration, capacity int) *auditOverflow {
 	return &auditOverflow{window: window, cap: capacity, m: map[string]*list.Element{}, lru: list.New()}
 }
 
 // add counts n refusals for account from bucket. It reports promoted (with
-// the count to move) when the account has passed auditOverflowPromote, or was
-// promoted before: the caller then counts it under the account's own key.
-func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []string, accounts, count int)) (promoted bool, move int) {
-	now := auditClock()
+// the count to move) when the account's guaranteed count has passed
+// auditOverflowPromote, or it was promoted before: the caller then counts it
+// under the account's own key.
+func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []string, accounts string, count int)) (promoted bool, move int) {
+	now := auditNow()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	var e *auditOverflowEntry
@@ -878,10 +953,10 @@ func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []st
 		e = el.Value.(*auditOverflowEntry)
 		if now.Sub(e.start) >= o.window {
 			o.retireLocked(e)
-			e.start, e.count, e.accounts, e.seen, e.sample = now, 0, 0, map[string]int{}, nil
+			e.start, e.count, e.seen, e.sample, e.overflowed = now, 0, map[string]*auditHeavy{}, nil, false
 		}
 	} else {
-		e = &auditOverflowEntry{bucket: bucket, start: now, seen: map[string]int{}}
+		e = &auditOverflowEntry{bucket: bucket, start: now, seen: map[string]*auditHeavy{}}
 		o.m[bucket] = o.lru.PushFront(e)
 		for o.lru.Len() > o.cap {
 			back := o.lru.Back()
@@ -892,32 +967,64 @@ func (o *auditOverflow) add(bucket, account string, n int, emit func(sample []st
 		}
 	}
 	e.emit = emit
-	c, known := e.seen[account]
-	if c == -1 {
+	h, known := e.seen[account]
+	if known && h.promoted {
 		return true, n
 	}
 	if !known {
-		e.accounts++
 		if len(e.sample) < auditOverflowSample {
 			e.sample = append(e.sample, account)
 		}
-		if len(e.seen) >= 1024 {
-			// Past this many accounts only the totals are kept.
-			e.count += n
-			o.startLocked()
-			return false, 0
+		if len(e.seen) >= auditOverflowTable {
+			// Replace the account with the lowest count; the newcomer
+			// inherits it as its error.
+			var minID string
+			var minH *auditHeavy
+			for id, x := range e.seen {
+				if !x.promoted && (minH == nil || x.count < minH.count) {
+					minID, minH = id, x
+				}
+			}
+			if minH == nil {
+				e.count += n // every slot is promoted: keep the total only
+				o.startLocked()
+				return false, 0
+			}
+			delete(e.seen, minID)
+			h = &auditHeavy{count: minH.count, err: minH.count}
+			e.overflowed = true
+		} else {
+			h = &auditHeavy{}
 		}
+		e.seen[account] = h
 	}
-	c += n
-	if c > auditOverflowPromote {
-		e.seen[account] = -1
-		e.count -= c - n
-		return true, c
+	h.count += n
+	if h.count-h.err > auditOverflowPromote {
+		// The account's own refusals (guaranteed) move to its own event.
+		own := h.count - h.err
+		h.promoted = true
+		e.count -= own - n
+		return true, own
 	}
-	e.seen[account] = c
 	e.count += n
 	o.startLocked()
 	return false, 0
+}
+
+// requeue puts back the count of a merged event whose write failed.
+func (o *auditOverflow) requeue(bucket string, n int, emit func(sample []string, accounts string, count int)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	el, ok := o.m[bucket]
+	if !ok {
+		e := &auditOverflowEntry{bucket: bucket, start: auditNow(), seen: map[string]*auditHeavy{}}
+		el = o.lru.PushFront(e)
+		o.m[bucket] = el
+	}
+	e := el.Value.(*auditOverflowEntry)
+	e.count += n
+	e.emit = emit
+	o.startLocked()
 }
 
 // retireLocked schedules the window's event (o.mu held).
@@ -925,8 +1032,12 @@ func (o *auditOverflow) retireLocked(e *auditOverflowEntry) {
 	if e.count <= 0 || e.emit == nil {
 		return
 	}
-	f, s, a, n := e.emit, append([]string(nil), e.sample...), e.accounts, e.count
-	o.due = append(o.due, func() { f(s, a, n) })
+	accounts := strconv.Itoa(len(e.seen))
+	if e.overflowed {
+		accounts = ">=" + accounts
+	}
+	f, s, n := e.emit, append([]string(nil), e.sample...), e.count
+	o.due = append(o.due, func() { StackGuard(); f(s, accounts, n) })
 	e.count = 0
 }
 
@@ -939,7 +1050,9 @@ func (o *auditOverflow) startLocked() {
 }
 
 func (o *auditOverflow) flush(all bool) {
-	now := auditClock()
+	StackGuard()
+
+	now := auditNow()
 	o.mu.Lock()
 	for el := o.lru.Front(); el != nil; el = el.Next() {
 		e := el.Value.(*auditOverflowEntry)
@@ -979,9 +1092,13 @@ func auditMergers() (signIn *auditCoalescer, overflow *auditOverflow, read *audi
 	defer auditMergeMu.Unlock()
 	if auditSignInMC == nil {
 		// Once per set of maps (one per process outside tests).
-		RegisterShutdownHook("audit merged events", func(context.Context) {
+		RegisterShutdownHook("audit merged events", func(ctx context.Context) {
 			auditMergeOff.Store(true)
-			auditFlushMerged()
+			d := 2 * time.Second
+			if dl, ok := ctx.Deadline(); ok {
+				d = time.Until(dl)
+			}
+			auditFlushMergedWithin(d)
 		})
 		auditSignInMC = newAuditCoalescer(auditFloodWindow, auditMergeCap)
 		auditOverflowMC = newAuditOverflow(auditFloodWindow, auditMergeCap)
@@ -1056,26 +1173,47 @@ func auditWithCount(detail [][2]string, n int) [][2]string {
 	return append(out, [2]string{"count", strconv.Itoa(n)})
 }
 
-// auditEmitMergedNow writes a merged event to the log installed when it is
-// written (not the one of the request that started the count).
-func auditEmitMergedNow(actor, action, target, outcome, source string, detail [][2]string) {
-	auditEmitMerged(auditLogFor(nil), actor, action, target, outcome, source, "", detail)
+// auditMergedRetries is how often a merged event whose write failed is tried
+// again (on later ticks) before its count is logged as not written.
+var auditMergedRetries = 3
+
+// auditMergedLost logs a merged count that could not be written: the
+// action, actor, source and count, nothing else.
+func auditMergedLost(action, actor, source string, n int, e any) {
+	logStructured("error", "audit.sink", "event", "audit.merged_not_written", "action", action,
+		"actor", actor, "source", source, "count", n, "error", fmt.Sprintf("%v", stackShallow(e)))
 }
 
 // auditMerged decides whether a runtime event is written now. It returns
 // write=false when the event is merged into a later one; otherwise the
 // detail to write (with a count when earlier events were merged into it)
-// and done, which the caller runs with the write's result.
+// and done, which the caller runs with the write's result. A merged event
+// is written to the log installed when it is written; when that write
+// fails its count is put back and tried again on a later tick, at most
+// auditMergedRetries times, then logged as not written.
 func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source string, detail [][2]string) (bool, [][2]string, func(ok bool)) {
+	StackGuard()
+
 	noop := func(bool) {}
 	if auditMergeOff.Load() {
 		return true, detail, noop
 	}
 	failed := l != nil && l.failed.Load()
 	base := append([][2]string(nil), detail...)
-	merged := func(a, t string) func(int) {
+	// merged makes the flush of key's merged count, with its retries.
+	var merged func(c *auditCoalescer, key, a, t string, attempt int) func(int)
+	merged = func(c *auditCoalescer, key, a, t string, attempt int) func(int) {
 		return func(n int) {
-			auditEmitMergedNow(a, action, t, outcome, source, append(auditWithCount(base, n), [2]string{"merged", "true"}))
+			StackGuard()
+
+			d := append(auditWithCount(base, n), [2]string{"merged", "true"})
+			if e := auditEmitMerged(auditLogFor(nil), a, action, t, outcome, source, "", d); e != nil {
+				if attempt < auditMergedRetries {
+					c.countN(key, n, merged(c, key, a, t, attempt+1))
+					return
+				}
+				auditMergedLost(action, a, source, n, e)
+			}
 		}
 	}
 	withCarried := func(carried int) [][2]string {
@@ -1089,7 +1227,8 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 		signIn, overflow, _, rate := auditMergers()
 		bucket := action + "|" + clientBucketKey(source)
 		key := action + "|" + actor + "|" + clientBucketKey(source)
-		write, carried := signIn.admit(key, merged(actor, target))
+		flush := merged(signIn, key, actor, target, 0)
+		write, carried := signIn.admit(key, flush)
 		if !write {
 			if !failed {
 				return false, nil, noop
@@ -1100,14 +1239,26 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 			// Too many accounts from this address in this window: count
 			// this refusal, and the ones carried with it, into the address's
 			// event, unless the account has been refused too often to hide.
-			signIn.remove(key)
-			promoted, move := overflow.add(bucket, actor, carried+1, func(sample []string, accounts, count int) {
-				d := append(auditWithCount(base, count), [2]string{"accounts", strconv.Itoa(accounts)},
-					[2]string{"sample", strings.Join(sample, ", ")}, [2]string{"merged", "true"})
-				auditEmitMergedNow("multiple", action, "", outcome, source, d)
-			})
+			signIn.abandon(key)
+			var emitOverflow func(attempt int) func(sample []string, accounts string, count int)
+			emitOverflow = func(attempt int) func(sample []string, accounts string, count int) {
+				return func(sample []string, accounts string, count int) {
+					StackGuard()
+
+					d := append(auditWithCount(base, count), [2]string{"accounts", accounts},
+						[2]string{"sample", strings.Join(sample, ", ")}, [2]string{"merged", "true"})
+					if e := auditEmitMerged(auditLogFor(nil), "multiple", action, "", outcome, source, "", d); e != nil {
+						if attempt < auditMergedRetries {
+							overflow.requeue(bucket, count, emitOverflow(attempt+1))
+							return
+						}
+						auditMergedLost(action, "multiple", source, count, e)
+					}
+				}
+			}
+			promoted, move := overflow.add(bucket, actor, carried+1, emitOverflow(0))
 			if promoted {
-				signIn.countN(key, move, merged(actor, target))
+				signIn.countN(key, move, flush)
 			}
 			return false, nil, noop
 		}
@@ -1116,13 +1267,14 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 				signIn.done(key)
 				return
 			}
-			signIn.undo(key, carried)
+			signIn.undo(key, carried, flush)
 			rate.undo(bucket)
 		}
 	case auditConsoleReads[action] && outcome == "success" && sessionKey != "":
 		_, _, read, _ := auditMergers()
 		key := action + "|" + sessionKey
-		write, carried := read.admit(key, merged(actor, target))
+		flush := merged(read, key, actor, target, 0)
+		write, carried := read.admit(key, flush)
 		if !write {
 			if !failed {
 				return false, nil, noop
@@ -1134,7 +1286,7 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 				read.done(key)
 				return
 			}
-			read.undo(key, carried)
+			read.undo(key, carried, flush)
 		}
 	}
 	return true, detail, noop
@@ -1153,6 +1305,8 @@ var (
 // repeats can be counted, and the text (a mistyped password, say) is not
 // written. Across restarts the tags differ.
 func auditAccountTag(id string) string {
+	StackGuard()
+
 	auditTagKeyOnce.Do(func() {
 		auditTagKey = make([]byte, 32)
 		if _, err := rand.Read(auditTagKey); err != nil {
@@ -1185,3 +1339,89 @@ func auditSessionKey(r *http.Request, actor string) string {
 	}
 	return "a:" + actor + "|" + clientBucketKey(clientIPOf(r))
 }
+
+// auditPendingCount is one merged count not yet written: what the shutdown
+// logs when it cannot wait for the write.
+type auditPendingCount struct {
+	action, actor, source string
+	n                     int
+}
+
+// auditPendingCounts lists the merged counts not yet written. A key is
+// action|actor|address (a sign-in) or action|session (a console read).
+func auditPendingCounts() []auditPendingCount {
+	auditMergeMu.Lock()
+	cs := []*auditCoalescer{auditSignInMC, auditReadMC}
+	o := auditOverflowMC
+	auditMergeMu.Unlock()
+	var out []auditPendingCount
+	for _, c := range cs {
+		if c == nil {
+			continue
+		}
+		c.mu.Lock()
+		for el := c.lru.Front(); el != nil; el = el.Next() {
+			if e := el.Value.(*auditMergeEntry); e.pending > 0 {
+				p := strings.SplitN(e.key, "|", 3)
+				pc := auditPendingCount{action: p[0], n: e.pending}
+				if len(p) == 3 {
+					pc.actor, pc.source = p[1], p[2]
+				} else if len(p) == 2 {
+					pc.actor = p[1]
+				}
+				out = append(out, pc)
+			}
+		}
+		c.mu.Unlock()
+	}
+	if o != nil {
+		o.mu.Lock()
+		for el := o.lru.Front(); el != nil; el = el.Next() {
+			if e := el.Value.(*auditOverflowEntry); e.count > 0 {
+				p := strings.SplitN(e.bucket, "|", 2)
+				pc := auditPendingCount{action: p[0], actor: "multiple", n: e.count}
+				if len(p) == 2 {
+					pc.source = p[1]
+				}
+				out = append(out, pc)
+			}
+		}
+		o.mu.Unlock()
+	}
+	return out
+}
+
+// auditFlushMergedWithin writes every merged count, waiting at most d (a
+// stalled sink must not hold up the shutdown). When the wait runs out it
+// logs each count it could not see written, and reports false.
+func auditFlushMergedWithin(d time.Duration) bool {
+	StackGuard()
+
+	pending := auditPendingCounts()
+	done := make(chan struct{})
+	goRecovered("audit shutdown flush", func() {
+		defer close(done)
+		auditFlushMerged()
+	})
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		for _, p := range pending {
+			logStructured("error", "audit.sink", "event", "audit.merged_not_written", "action", p.action,
+				"actor", p.actor, "source", p.source, "count", p.n, "error", "the shutdown did not wait longer for the audit sink")
+		}
+		return false
+	}
+}
+
+// auditClockFn is the clock the merge maps read; a test swaps it while
+// earlier tests' merge goroutines may still read it, so it is atomic.
+var auditClockFn atomic.Value
+
+func init() { StackGuard(); auditClockFn.Store(time.Now) }
+
+// auditNow is the merge maps' time.
+func auditNow() time.Time { StackGuard(); return auditClockFn.Load().(func() time.Time)() }

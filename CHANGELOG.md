@@ -52,17 +52,25 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     minute ends. One address writes events for at most 5 accounts a minute;
     its refusals for further accounts are one event a minute with the actor
     `multiple` and the details `count`, `accounts` and `sample` (the first
-    ten accounts), and an account with more than 5 refusals in it gets its
-    own merged event again, by name. A refusal with no client address
+    ten accounts; `accounts` reads `>=` once the table of 64 accounts per
+    address has replaced one), and an account with more than 5 refusals
+    counted for it there gets its own merged event again, by name, however
+    many decoys came first. A refusal with no client address
     (`Auth.login`, a TOTP, recovery or passkey check) is never merged. Sky
     Console page views, API reads and the console's own polling are merged
     per session per five minutes. Merging happens before any sink; the
     counting maps are bounded (4096 keys) and a background task writes
-    evicted counts. After a graceful shutdown starts nothing is merged, and
-    the counts not yet written are written by the shutdown hook and again
-    just before the stores close.
+    evicted counts (an entry with a write in flight is never evicted). After
+    a graceful shutdown starts nothing is merged, and the counts not yet
+    written are written by the shutdown hook and again just before the
+    stores close, each within what is left of the shutdown budget (counts a
+    stalled sink did not take are logged). A merged event whose write fails
+    is tried again on a later tick, up to 3 times, then logged.
   - A refused `auth.signIn` names the account as typed only when an
-    account with that email exists. Other typed text is recorded as
+    account with that email exists (the login's own lookup decides; a
+    refusal by the attempt limit looks the email up once, the same for a
+    known and an unknown email). Other typed
+    text is recorded as
     `unknown:` and 16 hex digits of HMAC-SHA256 under a random key of the
     process (the same text gives the same tag until a restart).
   - Fail closed: a merged event counts as written only when the last write
@@ -70,7 +78,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     failed write puts its window and count back, so when the sink cannot
     write every audited action is refused until a write succeeds.
   - A failed file rotation is logged and the event is written to the
-    current file; a later write tries again. Two store logs on one database
+    current file; a later write tries again, and a rotation moves the older
+    files up before it replaces the oldest, so a retry never deletes a kept
+    file. `SKY_AUDIT_MAX_MB` (1 to 1048576) and `SKY_AUDIT_KEEP` (1 to 1000)
+    outside their bounds are an `InvalidSetting` naming the variable, and
+    `withRetention` / `keepForever` on a file or `withRotation` on a store
+    are refused when the log opens. Two store logs on one database
     must have the same retention and key (`InvalidSetting` otherwise), and a
     role that may not create `sky_audit_checkpoint` prunes nothing and says
     once how to create it.

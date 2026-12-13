@@ -3178,19 +3178,20 @@ func authLoginTask(db, email, password any, ip, rawIP string, attempts, windowSe
 	return func() any {
 		StackGuard()
 
+		exists := false
 		return authAudited(capDb, "auth.signIn", func() any {
-			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds)
+			return authLoginBody(capDb, capEmail, capPw, ip, attempts, windowSeconds, &exists)
 		}, func(res any) auditFields {
 			_, id, _ := anyResultView(res)
-			em := fmt.Sprintf("%v", stackShallow(capEmail))
-			outcome := auditOutcomeOf(res)
-			return auditFields{actor: em, target: authUserTarget(id), outcome: outcome, source: rawIP,
-				exists: outcome == "success" || authAccountExists(capDb, em)}
+			return auditFields{actor: fmt.Sprintf("%v", stackShallow(capEmail)), target: authUserTarget(id),
+				outcome: auditOutcomeOf(res), source: rawIP, exists: exists}
 		})
 	}
 }
 
-func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSeconds int) any {
+// exists is set when the email names an account (the audit event of a refusal
+// writes the typed id as text only then; auditLoginActor).
+func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSeconds int, exists *bool) any {
 	{
 		return WithAuthSpan("login", func() any {
 			StackGuard()
@@ -3209,6 +3210,14 @@ func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSecond
 			if over, err := authAttemptsExceeded(d, keys, lim, now); err != nil {
 				return Err[any, any](ErrFfi("auth.login: " + err.Error()))
 			} else if over {
+				// The limit refuses before the account is read: one lookup,
+				// the same for a known and an unknown email, so the audit
+				// event names an existing account by the same text as its
+				// other refusals (auditLoginActor).
+				var one int
+				*exists = d.conn.QueryRow(
+					fmt.Sprintf("SELECT 1 FROM users WHERE email = %s", d.placeholder(1)), em,
+				).Scan(&one) == nil
 				return authTooManyAttempts(lim)
 			}
 			row := d.conn.QueryRow(
@@ -3228,6 +3237,7 @@ func authLoginBody(capDb, capEmail, capPw any, ip string, attempts, windowSecond
 				authRecordFailure(d, keys, now)
 				return authInvalidCredentials()
 			}
+			*exists = true
 			matched, needsRehash := authPasswordVerify(pw, hash)
 			if !matched {
 				authRecordFailure(d, keys, now)
