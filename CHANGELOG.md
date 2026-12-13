@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## v0.34.1 — Bounded audit events, and a generic function reads a record field at its own type (2026-12-13)
+## v0.34.2 — Bounded audit events, and a generic function reads a record field at its own type (2026-12-13)
 
 ### Security
 
@@ -59,7 +59,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 - **Where the runtime's audit events go with no `Audit.install`.** v0.34.0:
   the table `sky_audit_events` (Std.Auth) and `.sky/audit/audit.jsonl` (the
-  console). v0.34.1: stdout. An app that relied on the table installs a log
+  console). v0.34.2: stdout. An app that relied on the table installs a log
   at start: `Audit.config (Audit.store db) |> Audit.open |> Task.andThen
   Audit.install` (rows already in the table stay, and the chain continues).
   An app that relied on the file sets `SKY_AUDIT_PATH` to a writable path
@@ -91,6 +91,19 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `rust/crates/project/tests/generic_def_typed_emit.rs` cover the read and
   the pattern, the three shapes with `Std.Html` and `Std.Ui` results, in one
   module and across two, with an erased callee and one that may be generic.
+
+## v0.34.1 — Fix a start-up deadlock on PostgreSQL (2026-12-13)
+
+### Fixes
+
+- **An app with console telemetry on PostgreSQL no longer deadlocks at
+  start-up.** v0.34.0 held the telemetry lock while it opened the shared
+  PostgreSQL pool. The new TLS report (#415) writes a log line from that
+  step, and the log line waited for the same lock. The process stopped with
+  "all goroutines are asleep - deadlock" before it served a request. Now the
+  lock is held only to read and to publish the persistence state, never
+  across the pool open or the schema migration. A regression test logs from
+  the connection hook while persistence opens. SQLite is not affected.
 
 ## v0.34.0 — Stable line: release gates, typed generics, signed releases and audit (2026-12-12)
 

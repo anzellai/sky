@@ -98,6 +98,7 @@ type Store struct {
 	// Enabled when SKY_CONSOLE_DB_PATH is set — a private deploy platform injects it
 	// on Pro+ tenants.  Nil = in-RAM only.  See persist.go.
 	persistMu           sync.RWMutex
+	enableMu            sync.Mutex // serialises EnablePersistence; see persist.go
 	persist             *persistence
 	persistOverflowOnce sync.Map
 }

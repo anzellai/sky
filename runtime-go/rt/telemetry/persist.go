@@ -552,9 +552,17 @@ func (s *Store) EnablePersistence(path string) error {
 // for SQLite or a remote/external Postgres. Setting it lets the size report
 // statfs the embedded cluster's disk for a real free-space + danger signal.
 func (s *Store) EnablePersistenceWithLocalDir(path, localDataDir string) error {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
-	if s.persist != nil {
+	// enableMu serialises enable calls. persistMu is held only to read and to
+	// publish s.persist, never across the pool open or the schema migration:
+	// those steps can log (for example the PostgreSQL TLS report), and a log
+	// line calls enqueuePersist, which takes persistMu.RLock. Holding
+	// persistMu.Lock here deadlocked the process at start-up (v0.34.0).
+	s.enableMu.Lock()
+	defer s.enableMu.Unlock()
+	s.persistMu.RLock()
+	enabled := s.persist != nil
+	s.persistMu.RUnlock()
+	if enabled {
 		return nil // already enabled
 	}
 	if path == "" {
@@ -603,8 +611,10 @@ func (s *Store) EnablePersistenceWithLocalDir(path, localDataDir string) error {
 		flushReq:      make(chan chan struct{}),
 		stop:          make(chan struct{}),
 	}
+	p.wg.Add(2) // before publishing, so a concurrent close waits for both
+	s.persistMu.Lock()
 	s.persist = p
-	p.wg.Add(2)
+	s.persistMu.Unlock()
 	go p.flusher(s)
 	go p.pruner(s)
 	return nil
