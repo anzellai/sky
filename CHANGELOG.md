@@ -16,6 +16,27 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.1 — A generic function reads a record field at its own type (2026-12-13)
+
+### Fixed
+
+- **A program that passed `sky check` on v0.33 no longer fails `go build`
+  on v0.34.0 (#229).** v0.34.0 emits a qualifying annotated polymorphic
+  function as a Go generic (`func row[T1 any](f Facts_R[T1])`). A field read
+  on its record argument (`f.actions`), and a record pattern on it
+  (`{ actions } ->`), were typed with the record's variables erased
+  (`[]Action_R[any]`), but Go types the read at the argument's own
+  instantiation (`[]Action_R[T1]`). When the function passed that field to a
+  function that stays erased, the lowering saw no conversion, so the check
+  that keeps such a body erased did not see one either, and `go build`
+  failed with `cannot use v_0.Actions (variable of type []Action_R[T1]) as
+  []Action_R[any] value`. A field read and a record pattern now have the
+  type of the base's instantiation, as a record update and a record literal
+  already did, and such a function is emitted in the erased form, which is
+  always sound. A production app found it. Two tests in
+  `rust/crates/project/tests/generic_def_typed_emit.rs` cover the read and
+  the pattern.
+
 ## v0.34.0 — Stable line: release gates, typed generics, signed releases and audit (2026-12-12)
 
 ### Security

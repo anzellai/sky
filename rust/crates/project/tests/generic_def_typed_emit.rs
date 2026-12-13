@@ -554,3 +554,141 @@ main =
         "the handler is the erased func(any) any adapter the runtime dispatches:\n{call}"
     );
 }
+
+/// The two modules shared by the field-read cases below: a view type that
+/// carries `msg` only through an ADT, a record alias `Action msg`, and an
+/// erased `group` (its body reads only `.label`, so it does not qualify).
+const CONTROLS: &str = r#"module Controls exposing (Action, Target(..), View(..), group, render)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.String as String
+
+
+type Target msg
+    = Send msg
+    | Go String
+
+
+type View msg
+    = Text String
+    | Many (List (View msg))
+    | On (Target msg)
+
+
+type alias Action msg =
+    { label : String
+    , target : Target msg
+    }
+
+
+group : Int -> List (Action msg) -> View msg
+group extra actions =
+    Many (Text (String.fromInt extra) :: List.map (\a -> Text a.label) actions)
+
+
+render : View msg -> String
+render v =
+    case v of
+        Text s ->
+            s
+
+        Many vs ->
+            String.join "," (List.map render vs)
+
+        On _ ->
+            "on"
+"#;
+
+/// A field read in a generic def has the type of the BASE'S instantiation.
+/// `row : Facts msg -> View msg` qualifies (it reads every field), so its
+/// base is `Main_Facts_R[T1]` and `f.actions` is `[]Action_R[T1]`. v0.34.0
+/// typed that read with the record's variables erased (`[]Action_R[any]`),
+/// so passing it to the erased `group` looked like no conversion, the B3
+/// check let the body through, and `go build` failed (`cannot use
+/// v_0.Actions (variable of type []Controls_Action_R[T1]) as
+/// []Controls_Action_R[any]`). Found in a production app. With the read
+/// typed at `T1` the widening is visible, B3 refuses it, and `row` is erased.
+#[test]
+fn a_field_read_has_the_base_instantiation_type() {
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Std.Log exposing (println)
+import Controls as Controls exposing (View(..))
+
+
+type alias Facts msg =
+    { who : View msg
+    , actions : List (Controls.Action msg)
+    , line : String
+    }
+
+
+row : Facts msg -> View msg
+row f =
+    Many
+        [ f.who
+        , Text f.line
+        , if List.isEmpty f.actions then
+              Many []
+
+          else
+              Controls.group 1 f.actions
+        ]
+
+
+main =
+    println (Controls.render (row { who = Text "w", actions = [ { label = "a", target = Controls.Go "/x" } ], line = "n" }))
+"#;
+    build_run(
+        "field-read-inst",
+        &[("Main.sky", main), ("Controls.sky", CONTROLS)],
+        &["w,n,1,a"],
+    );
+}
+
+/// The same rule for a record pattern: `{ who, actions, line }` binds
+/// `actions := v_0.Actions`, which Go types `[]Action_R[T1]`.
+#[test]
+fn a_record_pattern_binds_at_the_base_instantiation_type() {
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Std.Log exposing (println)
+import Controls as Controls exposing (View(..))
+
+
+type alias Facts msg =
+    { who : View msg
+    , actions : List (Controls.Action msg)
+    , line : String
+    }
+
+
+row : Facts msg -> View msg
+row facts =
+    case facts of
+        { who, actions, line } ->
+            Many
+                [ who
+                , Text line
+                , if List.isEmpty actions then
+                      Many []
+
+                  else
+                      Controls.group 2 actions
+                ]
+
+
+main =
+    println (Controls.render (row { who = Text "w", actions = [ { label = "b", target = Controls.Go "/y" } ], line = "m" }))
+"#;
+    build_run(
+        "record-pattern-inst",
+        &[("Main.sky", main), ("Controls.sky", CONTROLS)],
+        &["w,m,2,b"],
+    );
+}

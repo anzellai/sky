@@ -5233,13 +5233,40 @@ impl<'a> Ctx<'a> {
                         .iter()
                         .find(|(n, _)| n.as_str() == cap)
                         .map(|(_, t)| t.clone()),
-                    GoTy::Named(n, _) => {
+                    GoTy::Named(n, args) => {
                         let sky = self
                             .record_fields
                             .get(n)
                             .and_then(|fs| fs.iter().find(|(fn_, _)| fn_.as_str() == cap))
                             .map(|(_, t)| t.clone());
-                        sky.map(|t| self.goty(&t))
+                        // The declared field type is over the record's OWN
+                        // type variables; the selector has the type of the
+                        // BASE'S instantiation, as `lower_update` and
+                        // `lower_record` write it. In a generic def the base
+                        // is `Facts_R[T1]` and `v_0.Actions` is
+                        // `[]Action_R[T1]`: typing it with the variables
+                        // erased (`[]Action_R[any]`) hid the widening into an
+                        // erased callee's slot from the B3 check, and the
+                        // generic def failed `go build` (v0.34.0, #229).
+                        let inst: HashMap<Name, GoTy> = if args.is_empty() {
+                            HashMap::new()
+                        } else {
+                            self.env
+                                .record_params
+                                .get(n)
+                                .map(|ps| ps.iter().cloned().zip(args.iter().cloned()).collect())
+                                .unwrap_or_default()
+                        };
+                        sky.map(|t| {
+                            if inst.is_empty() {
+                                self.goty(&t)
+                            } else {
+                                let m = self.cur_module.clone();
+                                let gt = sky_ty_to_go_params(&t, self.env, Some(&m), &inst);
+                                self.register_used(std::slice::from_ref(&gt));
+                                gt
+                            }
+                        })
                     }
                     _ => None,
                 };
@@ -11532,22 +11559,43 @@ impl<'a> Ctx<'a> {
             }
             Pattern::Record(fields) => {
                 let fields = fields.clone();
-                // field Go-types from the nominal `_R` struct when known.
+                // field Go-types from the nominal `_R` struct when known, at
+                // the SUBJECT'S instantiation (`Facts_R[T1]` in a generic def):
+                // the binder `x := v.F` has the struct's field type there, so
+                // typing it with the variables erased hid a widening from the
+                // B3 check (v0.34.0, #229; see `Expr::Access`).
                 let field_tys: HashMap<String, GoTy> = match subj_ty {
-                    GoTy::Named(gn, _) => self
-                        .record_fields
-                        .get(gn)
-                        .map(|fs| {
-                            fs.iter()
-                                .map(|(cap, t)| {
-                                    (
-                                        cap.clone(),
-                                        sky_ty_to_go_in(t, self.env, Some(&self.cur_module)),
-                                    )
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    GoTy::Named(gn, args) => {
+                        let inst: HashMap<Name, GoTy> = if args.is_empty() {
+                            HashMap::new()
+                        } else {
+                            self.env
+                                .record_params
+                                .get(gn)
+                                .map(|ps| ps.iter().cloned().zip(args.iter().cloned()).collect())
+                                .unwrap_or_default()
+                        };
+                        self.record_fields
+                            .get(gn)
+                            .map(|fs| {
+                                fs.iter()
+                                    .map(|(cap, t)| {
+                                        let gt = if inst.is_empty() {
+                                            sky_ty_to_go_in(t, self.env, Some(&self.cur_module))
+                                        } else {
+                                            sky_ty_to_go_params(
+                                                t,
+                                                self.env,
+                                                Some(&self.cur_module),
+                                                &inst,
+                                            )
+                                        };
+                                        (cap.clone(), gt)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    }
                     _ => HashMap::new(),
                 };
                 // An `any` subject (a generic ADT payload extracted as `any`:
