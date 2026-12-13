@@ -658,7 +658,11 @@ type auditMergeEntry struct {
 	pending  int
 	inflight int // admitted writes not yet confirmed
 	failures int // failed writes of the merged count in a row (kept when flush is replaced)
-	flush    func(n int)
+	// sources: the distinct client addresses of the merged events (up to
+	// auditMergedSources), and how many others.
+	sources     []string
+	sourcesMore int
+	flush       func(n int)
 }
 
 func newAuditCoalescer(window time.Duration, capacity int) *auditCoalescer {
@@ -1245,7 +1249,9 @@ func auditMergedLost(action, actor, source string, n int, e any) {
 // is written to the log installed when it is written; when that write
 // fails its count is put back and tried again on a later tick, at most
 // auditMergedRetries times, then logged as not written.
-func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source string, named bool, detail [][2]string) (bool, [][2]string, func(ok bool)) {
+// accountKey is what the merge keys use for the account (auditAccountKey for
+// a sign-in; the actor otherwise).
+func auditMerged(l *auditLog, action, outcome, actor, accountKey, target, sessionKey, source string, named bool, detail [][2]string) (bool, [][2]string, func(ok bool)) {
 	StackGuard()
 
 	noop := func(bool) {}
@@ -1264,6 +1270,14 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 			StackGuard()
 
 			d := append(auditWithCount(base, n), [2]string{"merged", "true"})
+			// The client addresses merged into this event (a named account
+			// refused from many addresses), bounded.
+			if srcs, more := c.takeSources(key); len(srcs) > 0 {
+				d = append(d, [2]string{"sources", strings.Join(srcs, ", ")})
+				if more > 0 {
+					d = append(d, [2]string{"other_sources", strconv.Itoa(more)})
+				}
+			}
 			if e := auditEmitMerged(auditLogFor(nil), a, action, t, outcome, source, "", d); e != nil {
 				if !c.retryFailed(key, n, merged(c, key, a, t)) {
 					auditMergedLost(action, a, source, n, e)
@@ -1285,11 +1299,12 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 		// per account per minute, never part of "multiple" and not subject
 		// to the per-address limit.
 		signIn, _, _, _ := auditMergers()
-		key := action + "|" + actor + "|named"
+		key := action + "|" + accountKey + "|named"
 		flush := merged(signIn, key, actor, target)
 		write, carried := signIn.admit(key, flush)
 		if !write {
 			if !failed {
+				signIn.noteSource(key, source)
 				return false, nil, noop
 			}
 			carried = signIn.claim(key)
@@ -1304,7 +1319,7 @@ func auditMerged(l *auditLog, action, outcome, actor, target, sessionKey, source
 	case auditSignInActions[action] && outcome != "success" && strings.TrimSpace(source) != "":
 		signIn, overflow, _, rate := auditMergers()
 		bucket := action + "|" + clientBucketKey(source)
-		key := action + "|" + actor + "|" + clientBucketKey(source)
+		key := action + "|" + accountKey + "|" + clientBucketKey(source)
 		flush := merged(signIn, key, actor, target)
 		write, carried := signIn.admit(key, flush)
 		if !write {
@@ -1397,8 +1412,13 @@ func auditLoginActor(id string, exists bool) string {
 	if exists {
 		return id
 	}
-	return auditAccountTag(id)
+	return auditAccountTag(auditAccountKey(id))
 }
+
+// auditAccountKey is an email as Std.Auth's limit counts it (trimmed, lower
+// case: authAttemptKeys), so every spelling of one email is one key and one
+// tag.
+func auditAccountKey(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
 
 // auditSessionKey names a console session for merging its reads: a digest of
 // its console cookie (never the cookie), else the actor and address.
@@ -1498,3 +1518,47 @@ func init() { StackGuard(); auditClockFn.Store(time.Now) }
 
 // auditNow is the merge maps' time.
 func auditNow() time.Time { StackGuard(); return auditClockFn.Load().(func() time.Time)() }
+
+// auditMergedSources is how many distinct client addresses a merged event
+// lists (the rest are counted).
+const auditMergedSources = 10
+
+// noteSource records the client address (its bucket) of an event merged
+// into key.
+func (c *auditCoalescer) noteSource(key, source string) {
+	if strings.TrimSpace(source) == "" {
+		return
+	}
+	b := clientBucketKey(source)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.m[key]
+	if !ok {
+		return
+	}
+	e := el.Value.(*auditMergeEntry)
+	for _, s := range e.sources {
+		if s == b {
+			return
+		}
+	}
+	if len(e.sources) < auditMergedSources {
+		e.sources = append(e.sources, b)
+	} else {
+		e.sourcesMore++
+	}
+}
+
+// takeSources returns and clears the addresses recorded for key.
+func (c *auditCoalescer) takeSources(key string) ([]string, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.m[key]
+	if !ok {
+		return nil, 0
+	}
+	e := el.Value.(*auditMergeEntry)
+	s, n := e.sources, e.sourcesMore
+	e.sources, e.sourcesMore = nil, 0
+	return s, n
+}

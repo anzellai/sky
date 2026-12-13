@@ -1232,7 +1232,7 @@ func consoleAudit(r *http.Request, action, subject, outcome string, detail [][2]
 	}
 	target, source, reqID := consoleAuditPath(r), clientIPOf(r), RequestIDFromContext(r.Context())
 	l := auditLogFor(nil)
-	write, detail, done := auditMerged(l, action, outcome, actor, target, auditSessionKey(r, actor), source, false, detail)
+	write, detail, done := auditMerged(l, action, outcome, actor, actor, target, auditSessionKey(r, actor), source, false, detail)
 	if !write {
 		return true
 	}

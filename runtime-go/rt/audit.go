@@ -819,11 +819,16 @@ func auditAround(db *SkyDb, action string, run func() any, describe func(res any
 	if strings.TrimSpace(f.actor) == "" {
 		f.actor = "anonymous"
 	}
+	// The merge key of a refused sign-in is the account as Std.Auth's limit
+	// counts it (auditAccountKey), so every spelling of one email (case,
+	// spaces) is one key and, when it names no account, one tag.
+	accountKey := f.actor
 	if action == "auth.signIn" && f.outcome != "success" {
+		accountKey = auditAccountKey(f.actor)
 		f.actor = auditLoginActor(f.actor, f.exists)
 	}
 	named := action == "auth.signIn" && f.outcome != "success" && f.failures > auditNamedFailures
-	write, detail, done := auditMerged(l, action, f.outcome, f.actor, f.target, "", f.source, named, f.detail)
+	write, detail, done := auditMerged(l, action, f.outcome, f.actor, accountKey, f.target, "", f.source, named, f.detail)
 	if !write {
 		t.release()
 		return res

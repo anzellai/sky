@@ -193,7 +193,14 @@ Std.Auth's limit window (Std.Auth's own exact count in `sky_auth_attempts`,
 the count its limit check reads, shared by every replica) is its own named
 event, merged per account per minute: never part of `multiple`, and not
 subject to the per-address limit, however many decoys or addresses an
-attacker uses. **The Sky Console counts the rest.** It has no account table,
+attacker uses. A sign-in that Std.Auth refuses at a per-address limit
+checks no password, so it counts toward that address only, not toward the
+account's failures. The account key is the email as the limit counts it
+(trimmed, lower case), so every spelling of one email is one key and, when
+it names no account, one tag. A named event merged from several addresses
+lists them in the detail `sources` (up to 10 client addresses, an IPv6
+client by its /64) and counts the refusals from other addresses in
+`other_sources`. **The Sky Console counts the rest.** It has no account table,
 so its refused sign-ins follow only the per-address rule above: up to 5
 accounts per address are named, and the others are counted in `multiple`
 with a sample. Sky Console page views, API reads and the
@@ -216,8 +223,9 @@ when an account with that email exists (the login's own lookup decides;
 a refusal by the attempt limit looks the email up once, the same for a
 known and an unknown email). Any other typed text is recorded as
 `unknown:` and 16 hex digits: an HMAC-SHA256 of it under a random key of the
-process, so the same text gives the same tag within one process (repeats can
-be counted) and a password typed into the email field is not written. Tags
+process, taken over the email as Std.Auth's limit counts it (trimmed, lower
+case), so every spelling of the same text gives the same tag within one
+process (repeats can be counted) and a password typed into the email field is not written. Tags
 differ after a restart.
 
 **Fail closed.** A merged event counts as written only when the last write

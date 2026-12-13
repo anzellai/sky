@@ -1208,7 +1208,7 @@ func TestAuditNamedUnknownIdIsTagged(t *testing.T) {
 	if strings.Contains(buf.b.String(), "P@ssw0rd!") {
 		t.Fatal("the typed text of an unknown id reached a written line")
 	}
-	if found, _ := namedIn(t, buf, auditAccountTag("P@ssw0rd!")); !found {
+	if found, _ := namedIn(t, buf, auditLoginActor("P@ssw0rd!", false)); !found {
 		t.Fatal("the unknown id is named by its tag")
 	}
 }
@@ -1266,4 +1266,58 @@ func TestAuditRotatedFilesWithGlobCharacters(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("rotated files: %v, want %v", got, want)
 	}
+}
+
+// Every spelling of one email (case, spaces) that Std.Auth's limit counts as
+// one account is one named key and, when it names no account, one tag.
+func TestAuditEmailSpellingsShareOneKeyAndTag(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	if auditLoginActor("T@X.COM", false) != auditLoginActor(" t@x.com", false) ||
+		auditLoginActor(" t@x.com", false) != auditLoginActor("t@x.com", false) {
+		t.Fatal("the spellings of one email must give one tag")
+	}
+	authRefuse("T@X.COM", false, 6, "192.0.2.70")
+	authRefuse(" t@x.com", false, 7, "192.0.2.70")
+	authRefuse("t@x.com", false, 8, "192.0.2.70")
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	tag := auditLoginActor("t@x.com", false)
+	events, total := 0, 0
+	for _, m := range buf.lines() {
+		if m["action"] == "auth.signIn" {
+			events++
+			if m["actor"] != tag {
+				t.Fatalf("a spelling was written under another name: %v", m["actor"])
+			}
+			total += auditCountOf(t, m)
+		}
+	}
+	if events != 2 || total != 3 {
+		t.Fatalf("three spellings on one named key: want 1 written + 1 merged event for 3 refusals, got %d events, %d refusals", events, total)
+	}
+}
+
+// A named account refused from rotating addresses: the merged event lists
+// the distinct addresses (up to 10) and counts the rest.
+func TestAuditNamedEventListsItsSources(t *testing.T) {
+	buf := auditStdoutForTest(t)
+	clock := useFakeClock(t)
+	for a := 0; a < 13; a++ {
+		authRefuse("ada@example.com", true, 6+a, fmt.Sprintf("2001:db8:%x::1", a+1))
+	}
+	clock.add(61 * time.Second)
+	auditFlushDue()
+	for _, m := range buf.lines() {
+		if m["actor"] != "ada@example.com" || detailOf(m, "merged") != "true" {
+			continue
+		}
+		srcs := strings.Split(detailOf(m, "sources"), ", ")
+		if len(srcs) != auditMergedSources || detailOf(m, "other_sources") != "2" {
+			t.Fatalf("12 merged refusals from 12 addresses: want 10 sources and 2 others, got %v / %q",
+				srcs, detailOf(m, "other_sources"))
+		}
+		return
+	}
+	t.Fatal("no merged named event")
 }

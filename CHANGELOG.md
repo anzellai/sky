@@ -57,7 +57,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     whose account has more than 5 failed sign-ins (Std.Auth's own count in
     `sky_auth_attempts`, the one its limit check reads) is its own named
     event, merged per account per minute, never part of `multiple`, however
-    many decoys or addresses an attacker uses. The Sky Console has no
+    many decoys or addresses an attacker uses. The account key is the email
+    as the limit counts it (trimmed, lower case), so every spelling is one
+    key, and the named event lists the client addresses merged into it
+    (`sources`, up to 10, then `other_sources`). A sign-in refused at a
+    per-address limit checks no password and counts toward that address
+    only. The Sky Console has no
     account table and keeps only the per-address rule. A refusal with no
     client address (`Auth.login`, a TOTP, recovery or passkey check) is not
     merged by address. Sky
@@ -78,7 +83,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
     known and an unknown email). Other typed
     text is recorded as
     `unknown:` and 16 hex digits of HMAC-SHA256 under a random key of the
-    process (the same text gives the same tag until a restart).
+    process, over the trimmed lower-case email (every spelling of one text
+    gives one tag until a restart).
   - Fail closed: a merged event counts as written only when the last write
     for its key was confirmed and the log's last write succeeded, and a
     failed write puts its window and count back, so when the sink cannot
