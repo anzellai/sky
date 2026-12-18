@@ -39,7 +39,7 @@
 # propose a new digest; keep the two lines the same.
 
 # ── Build stage: the interpreter and the virtual environment ────────────
-FROM --platform=linux/amd64 nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:97d085a7423ee18ec483a2878b9be2c976dc4ba908aef96518beb00e1899dcc4 AS build
+FROM --platform=linux/amd64 nvidia/cuda:13.5.1-base-ubuntu24.04@sha256:57861610a87ffeb3848e414cf2ca3acf4c634298fce6af15ddaca0fae3420a43 AS build
 
 # aiPythonTag 20260924, aiPythonVersion 3.12.14 (install_only_stripped).
 ADD --checksum=sha256:269b2c99e4db15b242bf01832f4fea1e8f1a664f273cff519393f296e9820b41 \
@@ -68,7 +68,7 @@ RUN set -eu; \
     rm -rf /tmp/uv /tmp/uv.tar.gz /tmp/cpython.tar.gz /tmp/unsloth.lock /root/.cache
 
 # ── Runtime stage ────────────────────────────────────────────────────────
-FROM --platform=linux/amd64 nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:97d085a7423ee18ec483a2878b9be2c976dc4ba908aef96518beb00e1899dcc4
+FROM --platform=linux/amd64 nvidia/cuda:13.5.1-base-ubuntu24.04@sha256:57861610a87ffeb3848e414cf2ca3acf4c634298fce6af15ddaca0fae3420a43
 
 COPY --from=build /opt/sky/cpython /opt/sky/cpython
 COPY --from=build /opt/sky/venv /opt/sky/venv
