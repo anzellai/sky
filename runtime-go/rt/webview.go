@@ -67,6 +67,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -145,6 +146,66 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	if windowCfg == nil {
 		return Err[any, any](ErrInvalidInput("Webview.url: window cfg required"))
 	}
+	return webviewOpen(url, windowCfg, false)
+}
+
+// Webview_bundled implements:
+//
+//	Std.Webview.bundled : String -> String -> WindowCfg -> Task Error ()
+//
+// The desktop shell of a client bundled inside the app (App.withBundledClient,
+// webview_bundle.go): it serves the folder `dir` from a loopback listener on
+// the port `appID` names, and opens the window on it. Blocks until the
+// window closes.
+func Webview_bundled(appIDArg any, dirArg any, windowCfg any) any {
+	return func() any {
+		StackGuard()
+		appID := strings.TrimSpace(fmt.Sprintf("%v", stackShallow(appIDArg)))
+		dir := strings.TrimSpace(fmt.Sprintf("%v", stackShallow(dirArg)))
+		if appID == "" || dir == "" {
+			return Err[any, any](ErrInvalidInput("Webview.bundled: the app id and the folder must be non-empty"))
+		}
+		if windowCfg == nil {
+			return Err[any, any](ErrInvalidInput("Webview.bundled: window cfg required"))
+		}
+		root, err := webviewBundleDir(dir)
+		if err != nil {
+			return Err[any, any](ErrIo(err.Error()))
+		}
+		ln, err := webviewBundleListen(appID)
+		if err != nil {
+			return Err[any, any](ErrIo(err.Error()))
+		}
+		readHeaderTimeout, idleTimeout := liveListenerTimeouts()
+		srv := &http.Server{
+			Handler:           webviewLoopbackGuard(webviewBundleHandler(root)),
+			ReadHeaderTimeout: readHeaderTimeout,
+			IdleTimeout:       idleTimeout,
+			MaxHeaderBytes:    1 << 20,
+		}
+		safeGo("Webview.bundled loopback server", func() {
+			if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				fmt.Fprintf(os.Stderr, "[sky.webview] bundled client server: %v\n", err)
+			}
+		})
+		defer srv.Close()
+		url := fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port)
+		return webviewOpen(url, windowCfg, true)
+	}
+}
+
+// openInSystemBrowser hands an address the window does not load to the
+// system (the default browser, the mail app). webview.go builds on macOS only.
+func openInSystemBrowser(href string) {
+	if err := exec.Command("open", "--", href).Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "[sky.webview] open %s: %v\n", href, err)
+	}
+}
+
+// webviewOpen opens the shell window on `url` with the native-shell protocol
+// bound. A bundled client (`bundled`) also keeps the window on its own
+// origin: a link to another one opens in the system browser.
+func webviewOpen(url string, windowCfg any, bundled bool) any {
 	title := webviewFieldString(windowCfg, "Title", "Sky.Webview")
 	width, height := webviewWindowSize(windowCfg)
 
@@ -178,6 +239,17 @@ func webviewURLRun(urlArg any, windowCfg any) any {
 	// window's event loop.
 	store := newKeychainStore()
 	w.Init(desktopNativeInitJS)
+	if bundled {
+		w.Init(webviewBundleExternalJS)
+		if err := w.Bind("__skyOpenExternal", func(href string) {
+			StackGuard()
+			if webviewBundleExternalOK(href) {
+				openInSystemBrowser(href)
+			}
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "[sky.webview] Bind __skyOpenExternal failed: %v\n", err)
+		}
+	}
 	if err := w.Bind("__skyNativeStart", func(op, payload, id string) {
 		StackGuard()
 		go func() {

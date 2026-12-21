@@ -1835,6 +1835,22 @@ pub fn builder_string_arg(src: &str, builder: &str) -> Result<Option<String>, St
     static_string(src, &step.args[0]).map(Some)
 }
 
+/// True when the app value carries a `builder` step that takes no argument
+/// besides the app (`App.withBundledClient`), read like
+/// [`builder_string_arg`]. A step applied to an argument is an `Err`.
+pub fn has_builder(src: &str, builder: &str) -> Result<bool, String> {
+    let value = read_app_value(src, &|_: &str| false)?;
+    let q = value.import.qualifier_or_default();
+    match value.steps.iter().rev().find(|s| s.name == builder) {
+        None => Ok(false),
+        Some(step) if step.arity == 0 => Ok(true),
+        Some(step) => Err(format!(
+            "`{q}.{builder}` takes no argument besides the app, but is applied to {}",
+            step.arity
+        )),
+    }
+}
+
 /// Evaluate `arg` to a `String` without running the program: a string literal,
 /// or a zero-parameter top-level binding in `src` whose body is (in turn) one of
 /// these. Anything else is an `Err` saying why the build cannot know its value.
@@ -2178,6 +2194,19 @@ mod tests {
         );
         let none = url_app("", "");
         assert_eq!(builder_string_arg(&none, "withAppUrl").unwrap(), None);
+    }
+
+    #[test]
+    fn a_no_argument_builder_is_found_directly_and_through_a_helper() {
+        let direct = url_app("        |> App.withBundledClient", "");
+        assert!(has_builder(&direct, "withBundledClient").unwrap());
+        let helper = url_app(
+            "        |> offline",
+            "offline a =\n    a |> App.withBundledClient\n\n\n",
+        );
+        assert!(has_builder(&helper, "withBundledClient").unwrap());
+        let none = url_app("", "");
+        assert!(!has_builder(&none, "withBundledClient").unwrap());
     }
 
     #[test]

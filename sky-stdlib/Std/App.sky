@@ -75,6 +75,7 @@ module Std.App exposing
     , withAdmission
     , withRpcError
     , withAppUrl
+    , withBundledClient
     , withClientCrypto
     , withDurable
     , withDurableId
@@ -1864,6 +1865,39 @@ withClientCrypto appVal =
 -- builder does nothing.
 withAppUrl : String -> App fallback seed page model msg key -> App fallback seed page model msg key
 withAppUrl _ appVal =
+    appVal
+
+
+-- | Carry the client INSIDE the native app and load it from a private in-app
+-- origin, with no backend server: `mobile:ios`, `mobile:android` and
+-- `desktop:<os>` copy the built client (index.html, the hashed wasm, the
+-- loader and the static assets) into the app bundle.
+--
+--     app { init = init, update = update, view = view, subscriptions = subs }
+--         |> withNotFound NotFound
+--         |> withBundledClient
+--
+-- The iOS shell serves it from `sky-app://app/` (a WKURLSchemeHandler), the
+-- Android shell from `https://appassets.androidplatform.net/` (answered from
+-- the APK's assets), the desktop window from its own loopback listener. Each
+-- answer has the right MIME type (`application/wasm`) and the strict
+-- Content-Security-Policy. No remote origin is part of the app's code: only
+-- the bundled page can call `Native.*` and `Native.bridge` handlers, a link to
+-- another site opens in the system browser, and the app opens offline. The
+-- saved model is kept on the device as before.
+--
+-- The app must need no server. The build fails, naming each cause, when the
+-- client split finds an `update` arm or an `init` command that runs on the
+-- server, an `App.api` route, a server push (`Cmd.publish` /
+-- `Sub.subscribeTopic`), a signed session field or `App.withConsoleAuth`.
+-- Make each one client-only, or remove `withBundledClient` and load the client
+-- from a backend with `withAppUrl`. `withBundledClient` with `withAppUrl`, or
+-- with `SKY_APP_URL` set at build time, is a build error too.
+--
+-- On the `web`, `tablet` and terminal targets there is no shell, and this
+-- builder does nothing.
+withBundledClient : App fallback seed page model msg key -> App fallback seed page model msg key
+withBundledClient appVal =
     appVal
 
 

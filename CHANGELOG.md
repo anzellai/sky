@@ -16,6 +16,39 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.3 — A native app can carry its client inside the app (2026-12-21)
+
+### Added
+
+- **`App.withBundledClient` (#440).** A native shell (`mobile:ios`,
+  `mobile:android`, `desktop:<os>`) can now carry the built client inside the
+  app and load it from a private in-app origin, with no backend server. Before,
+  every shell loaded its client from `App.withAppUrl` / `SKY_APP_URL`, so that
+  remote origin was part of the app's trusted code (any page it served could
+  call `Native.*` and the app's `Native.bridge` handlers, such as a camera), and
+  the app could not open offline.
+  - iOS / iPadOS serve `<App>.app/sky-client/` from `sky-app://app/` (a
+    `WKURLSchemeHandler`). Android serves `assets/sky-client/` from
+    `https://appassets.androidplatform.net/` (the shell's `WebViewClient`, no
+    new library). The desktop window serves `sky-client/` from its own
+    loopback listener (`Webview.bundled`, new), on a port chosen from the
+    bundle id so the saved model stays between launches.
+  - Every answer has its MIME type (`application/wasm`), `nosniff` and the
+    strict Content-Security-Policy. A client route gets `index.html`, a
+    missing asset is 404, a path that leaves the folder is refused, a `POST`
+    is 405. A link to another origin opens in the system browser, and on iOS
+    the native bridge refuses a call from any page that is not the bundled
+    client's main frame. The iOS app gets no App Transport Security exception.
+  - The build fails, naming each cause and the two ways out, when the split
+    finds anything that needs the server: a server `update` arm, a server
+    `init` command, an `App.api` route, server push, a session or
+    server-signed field, `App.withConsoleAuth`, or boot setup in `main`.
+    `withBundledClient` with `App.withAppUrl` or `SKY_APP_URL` is an error.
+    `sky check` refuses the same things.
+  - `sky package --release` packages it for `mobile:ios`, `mobile:android` and
+    `desktop:mac` (the client is copied in before signing), and
+    `--upload testflight` uploads it. See `docs/skyapp/native.md`.
+
 ## v0.34.2 — Bounded audit events, and a generic function reads a record field at its own type (2026-12-13)
 
 ### Security

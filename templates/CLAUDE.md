@@ -216,6 +216,15 @@ transiently failing request, shows "Reconnecting…" after 3 s and the Retry
 bar only once its budget is spent; `App.withRpcError` sees FINAL errors only.
 For an app-owned indicator use `Sub.connection` (see AGENTS.md).
 
+### A native app with no server carries its client
+
+For a `mobile:ios` / `mobile:android` / `desktop` app whose client needs no
+server, add `App.withBundledClient` instead of `App.withAppUrl`: the client
+goes inside the app, no remote origin can call `Native.*`, and the app opens
+offline. Do not add a backend arm to such an app: the build refuses
+`withBundledClient` when any `update` arm, `App.api` route or push needs the
+server, naming each one.
+
 ### A local model slot starts a process
 
 An `Std.Ai.Endpoint` slot with `Endpoint.withLocal` starts a `llama-server`

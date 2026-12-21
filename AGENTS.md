@@ -512,7 +512,14 @@ The native shells (`mobile:ios|android`, `desktop:<os>`) load the backend at
 `App.withAppUrl "https://app.example.test/"` (a literal or top-level `String`
 constant, read at build time), else `SKY_APP_URL` at build time (which wins over
 the builder), else the dev default `localhost` / `10.0.2.2` / `127.0.0.1` on
-`PORT` (8951). A device that must hold its own end-to-end keys (Noise, CPace,
+`PORT` (8951). A client that needs no server (every `update` arm client-only, no
+`App.api`, no server push, no signed session) can instead carry its client
+INSIDE the app with `App.withBundledClient` (v0.34.3): the shell serves it from
+a private in-app origin (`sky-app://app/` on iOS, `https://appassets.androidplatform.net/`
+on Android, a loopback listener in the desktop window), so no remote origin can
+drive `Native.*` and the app opens offline. The build fails, naming each arm,
+if the split finds anything that needs the server, and `withBundledClient` with
+`withAppUrl` or `SKY_APP_URL` is an error (`docs/skyapp/native.md`). A device that must hold its own end-to-end keys (Noise, CPace,
 Kx, Sign, Kdf) opts in with `App.withClientCrypto`: those run in the wasm client
 and the build refuses any flow that would send a key to the server (a key field
 must be a `Maybe`, which the first paint and the saved model leave out); see

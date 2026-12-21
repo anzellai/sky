@@ -33,3 +33,10 @@ func Webview_app(cfg any) any {
 				"Rebuild with CGO_ENABLED=1 on a supported platform."))
 	}
 }
+
+// Webview_bundled is the bundled-client shell (App.withBundledClient); the
+// stub refuses it the same way.
+func Webview_bundled(appID any, dir any, windowCfg any) any {
+	_, _, _ = appID, dir, windowCfg
+	return Webview_app(nil)
+}

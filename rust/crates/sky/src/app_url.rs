@@ -20,6 +20,11 @@
 //! is normalised (scheme and host lower-cased, a trailing `/` added to a bare
 //! path) and baked into the shell source. The desktop shell can also read
 //! `SKY_APP_URL` at run time, because it runs on the machine that sets it.
+//!
+//! `App.withBundledClient` replaces all three: the shell carries the built
+//! client inside the app bundle and loads it from a private in-app origin
+//! ([`Source::Bundled`], [`bundled_origin`]). It needs no backend, so an
+//! address from `SKY_APP_URL` or `App.withAppUrl` beside it is an error.
 
 pub const ENV_VAR: &str = "SKY_APP_URL";
 pub const BUILDER: &str = "App.withAppUrl";
@@ -27,6 +32,28 @@ pub const BUILDER: &str = "App.withAppUrl";
 /// no longer has the user's entry to read the builder from.
 pub const BUILDER_FLAG: &str = "--builder-app-url=";
 pub const DEFAULT_PORT: u16 = 8951;
+/// The builder that bundles the client into the native shell.
+pub const BUNDLED_BUILDER: &str = "App.withBundledClient";
+/// The value the build hands along its `builder_app_url` channel (and the
+/// frontend leg's `--builder-app-url=` flag) for a bundled client. It is not a
+/// URL, so no `App.withAppUrl` value can be mistaken for it (the builder's
+/// value is refused unless it is an http or https URL).
+pub const BUNDLED_SENTINEL: &str = "sky-bundled-client";
+/// The scheme and host of the iOS and macOS in-app origin (WKURLSchemeHandler).
+pub const IOS_BUNDLED_ORIGIN: &str = "sky-app://app/";
+/// The Android in-app origin: a host the shell's WebViewClient answers from the
+/// APK's assets (`appassets.androidplatform.net` is the host Android reserves
+/// for this, as androidx WebViewAssetLoader uses it). It is https, so the page
+/// is a secure context.
+pub const ANDROID_BUNDLED_ORIGIN: &str = "https://appassets.androidplatform.net/";
+/// The desktop in-app origin. The window serves the client from a loopback
+/// listener on a port the runtime picks per app (Webview.bundled), so the
+/// address here is only the summary's label.
+pub const DESKTOP_BUNDLED_ORIGIN: &str = "http://127.0.0.1/";
+/// The directory of the bundled client inside the app (iOS `.app`, macOS
+/// `Contents/Resources`, the desktop binary's folder) and under the Android
+/// APK's `assets/`.
+pub const BUNDLED_DIR: &str = "sky-client";
 
 /// The native shell that embeds the backend address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +97,11 @@ impl Shell {
 pub enum Source {
     Env,
     Builder,
-    Default { port: u16 },
+    Default {
+        port: u16,
+    },
+    /// `App.withBundledClient`: the client is inside the app bundle.
+    Bundled,
 }
 
 /// A resolved, validated backend address.
@@ -93,12 +124,28 @@ impl AppUrl {
             Source::Env => ENV_VAR.to_string(),
             Source::Builder => BUILDER.to_string(),
             Source::Default { port } => format!("default, PORT={port}"),
+            Source::Bundled => BUNDLED_BUILDER.to_string(),
         }
     }
 
     /// `loads <url> (<source>)` for the build summary.
     pub fn summary(&self) -> String {
+        if self.is_bundled() {
+            let from = match self.shell {
+                Shell::Desktop => "its own loopback listener".to_string(),
+                _ => self.url.clone(),
+            };
+            return format!(
+                "loads the client bundled inside the app from {from} ({}); it needs no backend",
+                self.source_label()
+            );
+        }
         format!("loads {} ({})", self.url, self.source_label())
+    }
+
+    /// True when the shell carries the client itself (`App.withBundledClient`).
+    pub fn is_bundled(&self) -> bool {
+        matches!(self.source, Source::Bundled)
     }
 
     /// True for a host the development defaults already cover.
@@ -117,6 +164,9 @@ impl AppUrl {
     /// private ranges (RFC 1918, carrier-grade NAT, IPv6 unique-local). An
     /// internal deployment names its backend by a host name instead (F-4).
     pub fn release_unreachable_reason(&self) -> Option<&'static str> {
+        if self.is_bundled() {
+            return None;
+        }
         let host = self
             .host
             .trim_start_matches('[')
@@ -152,7 +202,7 @@ impl AppUrl {
     /// The host that needs a cleartext exception: plain `http` to a host that
     /// is not local. `None` for `https` and for the local development hosts.
     pub fn cleartext_host(&self) -> Option<&str> {
-        if self.scheme == "http" && !self.is_local() {
+        if self.scheme == "http" && !self.is_local() && !self.is_bundled() {
             Some(self.host.trim_start_matches('[').trim_end_matches(']'))
         } else {
             None
@@ -251,6 +301,16 @@ pub fn resolve(
     builder: Option<&str>,
     port: Option<&str>,
 ) -> Result<AppUrl, String> {
+    if builder == Some(BUNDLED_SENTINEL) {
+        if let Some(v) = env {
+            return Err(format!(
+                "{BUNDLED_BUILDER} carries the client inside the app, so it loads no backend, \
+                 but {ENV_VAR} = {v:?} is set at build time. Unset {ENV_VAR}, or remove \
+                 {BUNDLED_BUILDER} to load the client from that backend."
+            ));
+        }
+        return Ok(bundled_origin(shell));
+    }
     if let Some(v) = env {
         return validate(v, Source::Env, shell);
     }
@@ -266,6 +326,26 @@ pub fn resolve(
         source: Source::Default { port },
         shell,
     })
+}
+
+/// The in-app origin a shell serves its bundled client from.
+pub fn bundled_origin(shell: Shell) -> AppUrl {
+    let (url, scheme, host) = match shell {
+        Shell::Ios => (IOS_BUNDLED_ORIGIN, "sky-app", "app"),
+        Shell::Android => (
+            ANDROID_BUNDLED_ORIGIN,
+            "https",
+            "appassets.androidplatform.net",
+        ),
+        Shell::Desktop => (DESKTOP_BUNDLED_ORIGIN, "http", "127.0.0.1"),
+    };
+    AppUrl {
+        url: url.to_string(),
+        scheme: scheme.to_string(),
+        host: host.to_string(),
+        source: Source::Bundled,
+        shell,
+    }
 }
 
 /// [`resolve`] against this process's environment.
@@ -765,5 +845,56 @@ mod tests {
         assert_eq!(Shell::from_frontend_shell("desktop"), Some(Shell::Desktop));
         assert_eq!(Shell::from_frontend_shell("web"), None);
         assert_eq!(Shell::from_frontend_shell("tablet"), None);
+    }
+
+    // ---- App.withBundledClient: the client inside the app ----
+
+    #[test]
+    fn a_bundled_client_loads_a_private_in_app_origin_per_shell() {
+        let ios = ok(Shell::Ios, None, Some(BUNDLED_SENTINEL), Some("8000"));
+        assert_eq!(ios.url, "sky-app://app/");
+        assert_eq!(ios.source, Source::Bundled);
+        assert!(ios.is_bundled());
+        let android = ok(Shell::Android, None, Some(BUNDLED_SENTINEL), None);
+        assert_eq!(android.url, "https://appassets.androidplatform.net/");
+        assert_eq!(android.scheme, "https");
+        let desktop = ok(Shell::Desktop, None, Some(BUNDLED_SENTINEL), None);
+        assert!(desktop.is_bundled());
+        for u in [&ios, &android, &desktop] {
+            assert!(
+                u.summary().contains("App.withBundledClient"),
+                "{}",
+                u.summary()
+            );
+            assert!(u.summary().contains("no backend"), "{}", u.summary());
+            // No cleartext exception, and a release accepts it: nothing is
+            // loaded over the network.
+            assert_eq!(u.cleartext_host(), None);
+            assert_eq!(u.release_unreachable_reason(), None);
+        }
+        let (attr, cfg) = android_cleartext(&android);
+        assert!(attr.is_empty() && cfg.is_none(), "{attr}");
+    }
+
+    #[test]
+    fn a_bundled_client_refuses_sky_app_url_naming_both() {
+        let e = resolve(
+            Shell::Ios,
+            Some("https://example.test/"),
+            Some(BUNDLED_SENTINEL),
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("App.withBundledClient") && e.contains("SKY_APP_URL"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn the_bundled_sentinel_is_not_a_url_the_builder_accepts() {
+        // The builder value goes through `validate`, which needs http(s).
+        let e = validate(BUNDLED_SENTINEL, Source::Builder, Shell::Ios).unwrap_err();
+        assert!(e.contains("App.withAppUrl"), "{e}");
     }
 }

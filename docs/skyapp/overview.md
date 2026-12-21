@@ -770,6 +770,19 @@ warning that a production device build should use `https://`. If the shell
 cannot load the address, it shows a native message with the URL and the error
 instead of a blank page. Full rules: `docs/sky-toml.md` (`SKY_APP_URL`).
 
+### A client inside the app — `App.withBundledClient`
+
+An app that needs no server can carry its client inside the native app
+instead of loading it from a backend: add `|> App.withBundledClient`. The iOS
+shell serves it from `sky-app://app/`, the Android shell from
+`https://appassets.androidplatform.net/`, the desktop window from its own
+loopback listener. No remote origin is part of the app's code, so no other
+page can drive the app's `Native.*` capabilities, and the app opens offline.
+The build fails, naming each cause, when the split finds anything that runs
+on the server (a server `update` arm, `App.api`, server push, a signed
+session), and `withBundledClient` with `withAppUrl` or `SKY_APP_URL` is an
+error. Full rules: [`native.md`](native.md#a-client-inside-the-app--appwithbundledclient).
+
 ### Permissions, entitlements, secure storage and release — `docs/skyapp/native.md`
 
 A native shell needs more than the web build. [`native.md`](native.md) covers:

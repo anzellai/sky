@@ -1158,7 +1158,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3589,
+    "stdlib_entries": 3591,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -22100,7 +22100,7 @@
           ]
         },
         "Std.App": {
-          "count": 42,
+          "count": 43,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -22124,6 +22124,7 @@
             "terminalDefaults",
             "withAppUrl",
             "withBase",
+            "withBundledClient",
             "withClientInput",
             "withConsoleEmbedOrigin",
             "withConsoleOidc",
@@ -23052,12 +23053,13 @@
           ]
         },
         "Std.Webview": {
-          "count": 8,
+          "count": 9,
           "symbols": [
             "AppCfg",
             "WindowCfg",
             "app",
             "appWithDocument",
+            "bundled",
             "defaultWindow",
             "url",
             "withSize",
@@ -23105,7 +23107,7 @@
           ]
         }
       },
-      "count": 1012,
+      "count": 1014,
       "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
@@ -23767,7 +23769,7 @@
           ]
         },
         "Std.App": {
-          "count": 45,
+          "count": 46,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23794,6 +23796,7 @@
             "terminalDefaults",
             "withAppUrl",
             "withBase",
+            "withBundledClient",
             "withClientInput",
             "withConsoleEmbedOrigin",
             "withConsoleOidc",
@@ -24816,12 +24819,13 @@
           ]
         },
         "Std.Webview": {
-          "count": 8,
+          "count": 9,
           "symbols": [
             "AppCfg",
             "WindowCfg",
             "app",
             "appWithDocument",
+            "bundled",
             "defaultWindow",
             "url",
             "withSize",
@@ -24869,7 +24873,7 @@
           ]
         }
       },
-      "count": 1133,
+      "count": 1135,
       "pct_of_denominator": 31.6
     }
   },

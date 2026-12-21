@@ -155,6 +155,65 @@ identity, a restricted entitlement needs `SKY_MACOS_PROVISIONING_PROFILE`: the
 profile is embedded in the `.app` and must grant every entitlement the app asks
 for.
 
+## A client inside the app — `App.withBundledClient`
+
+By default a native shell loads its client from a backend (`App.withAppUrl`).
+That backend's origin is then part of the app's trusted code: any page it
+serves can call the app's `Native.*` capabilities and its own
+`Native.bridge` handlers, such as a camera. The app also cannot open without
+the network. An app that needs no server can carry its client inside the app
+instead:
+
+```elm
+-- doc-example: skip  (fragment — init/update/view/subscriptions elided)
+app =
+    App.app { init = init, update = update, view = view, subscriptions = subscriptions }
+        |> App.withNotFound NotFound
+        |> App.withBundledClient
+```
+
+`withBundledClient : App … -> App …` takes no argument. On a native shell
+target the build copies the built client (`index.html`, the hashed wasm, the
+boot loader, `wasm_exec.js` and the app's static files; not the `.br` / `.gz`
+variants) into the app, and the shell serves it from a private in-app origin:
+
+| Shell | Where the client is | Origin |
+|---|---|---|
+| iOS / iPadOS | `<App>.app/sky-client/` | `sky-app://app/` (a `WKURLSchemeHandler`) |
+| Android | `assets/sky-client/` in the APK | `https://appassets.androidplatform.net/` (answered by the shell's `WebViewClient`, no extra library) |
+| Desktop | `sky-client/` beside the binary, `Contents/Resources/sky-client/` in a `.app` | `http://127.0.0.1:<port>/`, a loopback listener inside the window's process (`Webview.bundled`); the port comes from the bundle id, so the saved model stays between launches |
+
+Every answer has its MIME type (`application/wasm` for the wasm, which
+`WebAssembly.instantiateStreaming` needs), `nosniff` and the strict
+Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`,
+`connect-src 'self'`, `frame-ancestors 'none'`). A path with no file and no
+extension is a client route and gets `index.html`; a missing asset is 404; a
+path that leaves the folder is refused; a `POST` gets 405, because there is no
+server. The web view stays on its origin: a link to any other address opens
+in the system browser (or Mail, Phone), and on iOS the native bridge refuses
+a call from any page that is not the bundled client's main frame. The iOS
+`Info.plist` gets no App Transport Security exception, because nothing is
+loaded over the network. The saved model (`localStorage`) and the secure store
+work as before, and the app opens offline.
+
+The app must need no server. When the client split finds any part that runs
+on the server, the build fails and names each one: an `update` arm whose
+command reaches a server-only effect (the split routes `Std.Db`, `File`,
+`Log`, `Http`, `Time.now` and the like to the server), an `init` command that
+does, an `App.api` route, server push (`Cmd.publish` / `Sub.subscribeTopic`), a
+session or server-signed model field, `App.withConsoleAuth`, or boot setup in
+`main`. Make each part client-only (pure Tasks and `Native.*` run in the
+client), or remove `withBundledClient` and load the client from a backend.
+`withBundledClient` together with `App.withAppUrl`, or with `SKY_APP_URL` set
+at build time, is a build error too. `sky check --target mobile:ios` refuses
+the same things as `sky build`. On the `web`, `tablet` and terminal targets
+the builder does nothing.
+
+`sky package --release` packages a bundled app for `mobile:ios`,
+`mobile:android` and `desktop:mac` as it packages any other: the client is
+copied in before signing, and the release check for a backend address does
+not apply. `--upload testflight` validates and uploads it the same way.
+
 ## On-device models — `Std.Ai.Device`
 
 An app that asks `Device.provider "<slot>"` runs that slot's model in the
@@ -500,7 +559,8 @@ debug key.
   `desktop:mac`;
 - a backend address that is the development default or a local host (set
   `App.withAppUrl "https://…"` or `SKY_APP_URL`), or plain `http` (serve the
-  backend over https);
+  backend over https). An app with `App.withBundledClient` loads no backend,
+  so this check does not apply to it;
 - a declared permission whose purpose string is the generic default;
 - an Android release without its signing variables, or an iOS identity
   without a provisioning profile (or the reverse);
