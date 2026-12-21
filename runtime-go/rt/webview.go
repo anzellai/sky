@@ -206,6 +206,7 @@ func openInSystemBrowser(href string) {
 // bound. A bundled client (`bundled`) also keeps the window on its own
 // origin: a link to another one opens in the system browser.
 func webviewOpen(url string, windowCfg any, bundled bool) any {
+	StackGuard()
 	title := webviewFieldString(windowCfg, "Title", "Sky.Webview")
 	width, height := webviewWindowSize(windowCfg)
 

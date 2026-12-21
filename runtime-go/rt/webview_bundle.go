@@ -157,11 +157,22 @@ func webviewBundleHandler(root string) http.Handler {
 		if len(parts) > 0 {
 			rel = strings.Join(parts, "/")
 		}
-		file := filepath.Join(root, filepath.FromSlash(rel))
-		st, err := os.Stat(file)
+		if !filepath.IsLocal(rel) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		// Every open goes through the os.Root of the folder, so no path (and
+		// no symlink inside it) reaches a file outside the bundle.
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			http.Error(w, "the bundled client is missing", http.StatusNotFound)
+			return
+		}
+		defer dir.Close()
+		st, err := dir.Stat(rel)
 		if err == nil && st.IsDir() {
-			file, rel = filepath.Join(file, "index.html"), rel+"/index.html"
-			st, err = os.Stat(file)
+			rel += "/index.html"
+			st, err = dir.Stat(rel)
 		}
 		if err != nil {
 			if len(parts) > 0 && strings.Contains(parts[len(parts)-1], ".") {
@@ -169,9 +180,9 @@ func webviewBundleHandler(root string) http.Handler {
 				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
-			file, rel = filepath.Join(root, "index.html"), "index.html"
+			rel = "index.html"
 		}
-		f, err := os.Open(file)
+		f, err := dir.Open(rel)
 		if err != nil {
 			http.Error(w, "not found", http.StatusNotFound)
 			return

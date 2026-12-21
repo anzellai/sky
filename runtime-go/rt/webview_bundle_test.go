@@ -86,7 +86,14 @@ func TestWebviewBundleRefusesMissingAssetsEscapesAndWrites(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A symlink inside the bundle that points out of it is not followed.
+	if err := os.Symlink(outside, filepath.Join(root, "static", "leak.txt")); err != nil {
+		t.Fatal(err)
+	}
 	h := webviewBundleHandler(root)
+	if rec := webviewBundleGet(t, h, http.MethodGet, "/static/leak.txt"); strings.Contains(rec.Body.String(), "secret") {
+		t.Errorf("a symlink out of the bundle was followed: %d", rec.Code)
+	}
 	if rec := webviewBundleGet(t, h, http.MethodGet, "/main.ffffffffffff.wasm"); rec.Code != http.StatusNotFound {
 		t.Errorf("missing asset: status %d, want 404", rec.Code)
 	}
