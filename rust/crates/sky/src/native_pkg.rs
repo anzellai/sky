@@ -1559,6 +1559,11 @@ pub fn release_dir() -> Option<PathBuf> {
 /// text. Both are refused, naming the fix.
 pub fn check_release_url(url: &crate::app_url::AppUrl) -> Result<(), String> {
     use crate::app_url::{Source, BUILDER, ENV_VAR};
+    // `App.withBundledClient`: the client is inside the app and nothing is
+    // loaded over the network, so there is no address to refuse.
+    if url.is_bundled() {
+        return Ok(());
+    }
     let fix = format!(
         "Set the deployed backend's address: `|> {BUILDER} \"https://app.example.com/\"` on \
          the App value, or {ENV_VAR}=https://app.example.com/ when you package."
@@ -2591,6 +2596,11 @@ mod tests {
         use crate::app_url::{resolve, Shell};
         let ok = resolve(Shell::Ios, None, Some("https://app.example.com/"), None).unwrap();
         assert!(check_release_url(&ok).is_ok());
+        // App.withBundledClient: every shell's in-app origin is releasable.
+        for shell in [Shell::Ios, Shell::Android, Shell::Desktop] {
+            let b = resolve(shell, None, Some(crate::app_url::BUNDLED_SENTINEL), None).unwrap();
+            assert!(check_release_url(&b).is_ok(), "{shell:?}");
+        }
         let dflt = resolve(Shell::Ios, None, None, None).unwrap();
         let e = check_release_url(&dflt).unwrap_err();
         assert!(

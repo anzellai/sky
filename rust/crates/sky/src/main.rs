@@ -669,10 +669,21 @@ fn cmd_package(args: &[String]) -> ExitCode {
     // The release policy, before any build: the backend address and the
     // purpose strings / signing (`native_preflight`).
     let shell = tgt.frontend_shell().unwrap_or("web");
-    let builder = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|src| project::app_entry::builder_string_arg(&src, "withAppUrl").ok())
-        .flatten();
+    // `App.withAppUrl` / `App.withBundledClient`, read as the build reads
+    // them. An entry that is not a Std.App value reads as neither.
+    let builder = match std::fs::read_to_string(&file) {
+        Ok(src) if is_std_app_dispatched_entry(&file) => match std_app_builder_url(&src, tgt) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("sky package --target {canonical}: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        Ok(src) => project::app_entry::builder_string_arg(&src, "withAppUrl")
+            .ok()
+            .flatten(),
+        Err(_) => None,
+    };
     let url = match app_url::Shell::from_frontend_shell(shell)
         .map(|sh| app_url::resolve_from_process(sh, builder.as_deref()))
     {
@@ -2623,13 +2634,17 @@ fn check_std_app(
 
 /// `Std.App` builders the BUILD reads for the native shell around the client
 /// (not carried into the synthesised entry, and not warned about as dropped):
-/// `withAppUrl` is read by [`std_app_builder_url`].
-const SPA_SHELL_BUILDERS: &[&str] = &["withAppUrl"];
+/// `withAppUrl` and `withBundledClient` are read by [`std_app_builder_url`].
+const SPA_SHELL_BUILDERS: &[&str] = &["withAppUrl", "withBundledClient"];
 
-/// Read `App.withAppUrl` from a Std.App entry statically, and validate the
-/// address the target's native shell would load (so a bad value fails before
-/// the build). `Ok(None)` when the app has no such builder.
+/// Read `App.withAppUrl` and `App.withBundledClient` from a Std.App entry
+/// statically, and validate the address the target's native shell would load
+/// (so a bad value fails before the build). `Ok(None)` when the app has
+/// neither builder. A bundled client on a native shell target is
+/// `Some(app_url::BUNDLED_SENTINEL)`, which the frontend leg resolves to the
+/// shell's in-app origin; on any other target the builder does nothing.
 fn std_app_builder_url(entry_src: &str, tgt: target::Target) -> Result<Option<String>, String> {
+    let bundled = project::app_entry::has_builder(entry_src, "withBundledClient")?;
     let url = project::app_entry::builder_string_arg(entry_src, "withAppUrl").map_err(|e| {
         format!(
             "`{b}` needs a value the build can read: {e}.\n  \
@@ -2640,10 +2655,33 @@ fn std_app_builder_url(entry_src: &str, tgt: target::Target) -> Result<Option<St
             env = app_url::ENV_VAR
         )
     })?;
-    if let Some(shell) = tgt
+    let shell = tgt
         .frontend_shell()
-        .and_then(app_url::Shell::from_frontend_shell)
-    {
+        .and_then(app_url::Shell::from_frontend_shell);
+    if bundled {
+        if let Some(u) = &url {
+            return Err(format!(
+                "`{b}` carries the client inside the app, so it loads no backend, but the \
+                 app also sets `{a} {u:?}`. Remove `{a}` to bundle the client, or remove \
+                 `{b}` to load the client from that backend.",
+                b = app_url::BUNDLED_BUILDER,
+                a = app_url::BUILDER
+            ));
+        }
+        let Some(shell) = shell else {
+            return Ok(None);
+        };
+        app_url::resolve_from_process(shell, Some(app_url::BUNDLED_SENTINEL))?;
+        return Ok(Some(app_url::BUNDLED_SENTINEL.to_string()));
+    }
+    if url.as_deref() == Some(app_url::BUNDLED_SENTINEL) {
+        return Err(format!(
+            "`{} {:?}` is not a backend address: give an absolute http:// or https:// URL",
+            app_url::BUILDER,
+            app_url::BUNDLED_SENTINEL
+        ));
+    }
+    if let Some(shell) = shell {
         app_url::resolve_from_process(shell, url.as_deref())?;
     }
     Ok(url)
@@ -4676,6 +4714,11 @@ fn spa_split_and_build(
     front_check: Option<FrontCheck>,
 ) -> Result<PathBuf, ExitCode> {
     let t_split = project::timings::phase("spa split (partition + generate)");
+    // `App.withBundledClient` on a native shell: the client runs alone inside
+    // the app, so the split must find nothing that needs the backend.
+    let bundled = builder_app_url == Some(app_url::BUNDLED_SENTINEL)
+        && app_url::Shell::from_frontend_shell(target).is_some();
+    let bundled_static = if bundled { static_mount.clone() } else { None };
     let generated = match loaded {
         Some(loaded) => project::spa_split::generate_with(
             repo_root,
@@ -4725,7 +4768,21 @@ fn spa_split_and_build(
     for w in &report.warnings {
         eprintln!("  warning [sky.spa]: {w}");
     }
+    if bundled {
+        if let Err(e) = bundled_client_needs_no_server(&report.server_needs) {
+            eprintln!("sky {} --target {target}: {e}", split_verb());
+            return Err(ExitCode::FAILURE);
+        }
+    }
     let od = PathBuf::from(&report.out_dir);
+    // The shell copies the frontend `dist/` into the app when the frontend leg
+    // builds it, so the app's own static files go in first.
+    if let (Some(mount), Some(user)) = (&bundled_static, user_project) {
+        if let Err(e) = project::spa_split::stage_static_mount_into_dist(mount, user, &od) {
+            eprintln!("sky {} --target {target}: {e}", split_verb());
+            return Err(ExitCode::FAILURE);
+        }
+    }
     if !do_build {
         return Ok(od);
     }
@@ -4756,6 +4813,25 @@ fn spa_split_and_build(
         front_check.as_ref(),
     )?;
     Ok(od)
+}
+
+/// `App.withBundledClient` needs a client that runs alone: refuse each part
+/// of the app the split found needing the backend, naming it and the two
+/// ways out.
+fn bundled_client_needs_no_server(needs: &[String]) -> Result<(), String> {
+    if needs.is_empty() {
+        return Ok(());
+    }
+    let list: String = needs.iter().map(|n| format!("\n  - {n}")).collect();
+    Err(format!(
+        "`{b}` carries the client inside the app with no backend, but this app needs \
+         the server for:{list}\n\
+         Make each of them client-only (an `update` arm whose command uses only \
+         client effects, such as `Native.*` and pure Tasks), or remove `{b}` and load \
+         the client from a backend with `{a}`.",
+        b = app_url::BUNDLED_BUILDER,
+        a = app_url::BUILDER
+    ))
 }
 
 /// The app a split build checked without lowering it
@@ -4955,6 +5031,23 @@ fn finish_split(finish: &SplitFinish, od: &Path) -> Result<(), ExitCode> {
                 project_dir,
                 &format!("sky build --target {target}"),
             )?;
+            let bundled = project::app_entry::has_builder(entry_src, "withBundledClient")
+                .unwrap_or(false)
+                && target::Target::parse(target)
+                    .ok()
+                    .and_then(|t| t.frontend_shell())
+                    .and_then(app_url::Shell::from_frontend_shell)
+                    .is_some();
+            if bundled {
+                // `App.withBundledClient`: the app is the shell, with the
+                // client inside it. The static backend is not needed.
+                println!(
+                    "\nBuilt Std.App entry ({target}) → the native app under {}  (the client is \
+                     inside the app; no backend is needed).",
+                    od.join("frontend").join("sky-out").display()
+                );
+                return Ok(());
+            }
             let backend = od.join("backend").join("sky-out").join("app");
             println!(
                 "\nBuilt Std.App entry ({target}) → {}  (wasm frontend + /_rpc).",
@@ -7020,6 +7113,38 @@ fn cmd_build_target(
                 }
             }
         }
+        (shell, Some(url)) if url.is_bundled() => {
+            // `App.withBundledClient`: the client goes inside the app and no
+            // backend is started or needed.
+            let built = match shell {
+                "desktop" => build_desktop_shell(project_dir, out_dir, url),
+                "ios" => build_ios_app(project_dir, out_dir, url),
+                "android" => build_android_apk(project_dir, out_dir, url),
+                _ => return ExitCode::SUCCESS,
+            };
+            match built {
+                Ok(p) => {
+                    println!(
+                        "\n{shell} app built → {}\n  It {}.",
+                        p.display(),
+                        url.summary()
+                    );
+                    match shell {
+                        "ios" => {
+                            println!("  Install:  xcrun simctl install booted {}", p.display())
+                        }
+                        "android" => println!("  Install:  adb install -r {}", p.display()),
+                        _ => println!(
+                            "  Run the binary: it opens the window over the bundled client."
+                        ),
+                    }
+                }
+                Err(e) => {
+                    eprintln!("sky build --target {target}: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         ("desktop", Some(url)) => {
             // Generate a tiny Sky.Webview shell and build it to a native binary.
             match build_desktop_shell(project_dir, out_dir, url) {
@@ -7419,11 +7544,13 @@ fn build_desktop_shell(
     // `app` (the display name) goes into a Sky string literal — escape it so a
     // name containing `"` or `\` can't break the generated source.
     let title = sky_str_escape(&format!("{app} — Desktop"));
-    write_if_changed(
-        &shell.join("src").join("Main.sky"),
-        &render_desktop_shell(&title, url),
-    )
-    .map_err(|e| format!("write Main.sky: {e}"))?;
+    let main_src = if url.is_bundled() {
+        render_desktop_bundled_shell(&title, &sky_str_escape(&id.bundle_id))
+    } else {
+        render_desktop_shell(&title, url)
+    };
+    write_if_changed(&shell.join("src").join("Main.sky"), &main_src)
+        .map_err(|e| format!("write Main.sky: {e}"))?;
 
     // Build the shell with THIS compiler (cgo-WebKit path via Webview.url).
     let sky = std::env::current_exe().map_err(|e| format!("locate the sky binary: {e}"))?;
@@ -7452,6 +7579,16 @@ fn build_desktop_shell(
     // `--ai-embed`: the slot's files beside the binary, in sky-ai/.
     let _ = std::fs::remove_dir_all(dest_dir.join("sky-ai"));
     copy_ai_embedded(&dest_dir.join("sky-ai"), &ai_embedded_files(project_dir)?)?;
+    // `App.withBundledClient`: the built client beside the binary, in
+    // sky-client/, which the window serves (Webview.bundled). A shell that
+    // loads a backend carries none.
+    let client = dest_dir.join(app_url::BUNDLED_DIR);
+    if url.is_bundled() {
+        let n = copy_bundled_client(&project_dir.join("dist"), &client)?;
+        eprintln!("  App.withBundledClient: {n} client file(s) bundled beside the binary");
+    } else {
+        let _ = std::fs::remove_dir_all(&client);
+    }
     if let Some(release_dir) = native_pkg::release_dir() {
         return package_macos_release(project_dir, out_dir, &dest, &id, &release_dir);
     }
@@ -7586,6 +7723,12 @@ fn package_macos_release(
     // `--ai-embed`: the slot's files in Resources/sky-ai, where the desktop
     // app's device bridge reads them (ai_device_desktop.go).
     copy_ai_embedded(&resources.join("sky-ai"), &ai_embedded_files(project_dir)?)?;
+    // `App.withBundledClient`: the client in Resources/sky-client, which the
+    // window serves (Webview.bundled finds it there).
+    let client = bin.with_file_name(app_url::BUNDLED_DIR);
+    if client.join("index.html").is_file() {
+        copy_bundled_client(&client, &resources.join(app_url::BUNDLED_DIR))?;
+    }
 
     let icon = bundle_icon_source(project_dir, id)?;
     if let Some(icon) = &icon {
@@ -7880,6 +8023,31 @@ waitForBackend url attempts =
                         retry
                 )
             |> Task.onError (\_ -> retry)
+"#;
+
+/// Desktop shell template for a client bundled inside the app
+/// (`App.withBundledClient`). `{{TITLE}}` is the window title and `{{APP_ID}}`
+/// the bundle id, which names the window's loopback port.
+const DESKTOP_BUNDLED_SHELL_MAIN: &str = r#"module Main exposing (main)
+
+-- Native desktop shell for a Sky.Spa client BUNDLED inside the app (generated
+-- by `sky build --target desktop` for `App.withBundledClient`). The built
+-- client is in `sky-client/` beside this binary (or in the .app's Resources),
+-- and the window serves it from its own loopback listener: there is no
+-- backend, and the app opens offline. Do not edit: the next build regenerates
+-- it.
+
+import Std.Webview as Webview
+
+
+main : Task Error ()
+main =
+    Webview.bundled "{{APP_ID}}"
+        "sky-client"
+        (Webview.defaultWindow
+            |> Webview.withTitle "{{TITLE}}"
+            |> Webview.withSize 480 760
+        )
 "#;
 
 /// Lowercase-alnum sanitisation for a Java/Android package segment; empty →
@@ -8859,6 +9027,16 @@ fn build_android_apk_in(
     let assets = root.join("app/src/main/assets");
     let _ = std::fs::remove_dir_all(&assets);
     copy_ai_embedded(&assets.join("sky-ai"), &ai_embedded_files(project_dir)?)?;
+    // `App.withBundledClient`: the built client in the APK's assets, in
+    // sky-client/, served from https://appassets.androidplatform.net
+    // (MainActivity's shouldInterceptRequest).
+    if url.is_bundled() {
+        let n = copy_bundled_client(
+            &project_dir.join("dist"),
+            &assets.join(app_url::BUNDLED_DIR),
+        )?;
+        eprintln!("  App.withBundledClient: {n} client file(s) bundled into the APK");
+    }
     let libs = root.join("app/libs");
     let mut lib_files = std::collections::BTreeSet::new();
     let scans = decl.capabilities.contains("scanCode");
@@ -9699,6 +9877,9 @@ fn build_ios_app_in(
         );
     }
 
+    // `App.withBundledClient`: the built client goes into the app as
+    // `sky-client/`, served from sky-app://app (WebView.swift).
+    let bundled_dist = url.is_bundled().then(|| project_dir.join("dist"));
     let root = out_dir.join("ios");
     let src = root.join(name);
     std::fs::create_dir_all(&src).map_err(|e| format!("create {}: {e}", src.display()))?;
@@ -9726,6 +9907,10 @@ fn build_ios_app_in(
                 .replace(
                     "{{INSPECTABLE}}",
                     if release.is_some() { "false" } else { "true" },
+                )
+                .replace(
+                    "{{BUNDLED}}",
+                    if url.is_bundled() { "true" } else { "false" },
                 )
                 .into_bytes(),
         ),
@@ -9870,6 +10055,7 @@ fn build_ios_app_in(
             &release_dir,
             &ios_ai_flags("ios-arm64", ai_native),
             &ai_embedded,
+            bundled_dist.as_deref(),
         );
     }
 
@@ -9945,6 +10131,9 @@ fn build_ios_app_in(
             .collect::<Vec<_>>()
             .join(","),
     );
+    if let Some(dist) = &bundled_dist {
+        inputs.tree("bundled client", dist);
+    }
     shell_inputs::ios_tools(&mut inputs, env, &developer_dir);
     let digest = inputs.finish();
     if shell_inputs::up_to_date(
@@ -9972,6 +10161,10 @@ fn build_ios_app_in(
         generate_ios_app_icons(icon, &app)?;
     }
     copy_ai_embedded(&app.join("sky-ai"), &ai_embedded)?;
+    if let Some(dist) = &bundled_dist {
+        let n = copy_bundled_client(dist, &app.join(app_url::BUNDLED_DIR))?;
+        eprintln!("  App.withBundledClient: {n} client file(s) bundled into the app");
+    }
     // Sign the simulator build ad hoc with no entitlements, as Xcode does: the
     // entitlements are in the executable's sections (above), where the
     // simulator reads them. The app must carry a signature for the Keychain.
@@ -10003,6 +10196,52 @@ fn ios_ai_flags(slice: &str, native: bool) -> String {
         h = dir.join("Headers").display(),
         l = dir.display()
     )
+}
+
+/// `App.withBundledClient`: copy the built web client (`dist`: index.html, the
+/// hashed wasm, the loader, `wasm_exec.js` and the static assets) into a
+/// native app's `sky-client/` folder, which the shell serves from its private
+/// in-app origin. The precompressed `.br` / `.gz` variants and their manifest
+/// stay out: the shell reads the files from the app itself, not over a
+/// network. The folder is replaced, so no file of an earlier build stays.
+fn copy_bundled_client(dist: &Path, dest: &Path) -> Result<usize, String> {
+    if !dist.join("index.html").is_file() {
+        return Err(format!(
+            "{}: the built client has no index.html to bundle (internal error: the web \
+             bundle is staged before the shell)",
+            dist.display()
+        ));
+    }
+    let _ = std::fs::remove_dir_all(dest);
+    fn walk(from: &Path, to: &Path, n: &mut usize) -> Result<(), String> {
+        std::fs::create_dir_all(to).map_err(|e| format!("create {}: {e}", to.display()))?;
+        let rd = std::fs::read_dir(from).map_err(|e| format!("read {}: {e}", from.display()))?;
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.')
+                || name.ends_with(".br")
+                || name.ends_with(".gz")
+                || name == "sky-precompress.json"
+            {
+                continue;
+            }
+            let p = e.path();
+            let ft = e.file_type().map_err(|e| format!("{}: {e}", p.display()))?;
+            if ft.is_dir() {
+                walk(&p, &to.join(&name), n)?;
+            } else if ft.is_file() {
+                std::fs::copy(&p, to.join(&name))
+                    .map_err(|e| format!("bundle {}: {e}", p.display()))?;
+                *n += 1;
+            }
+        }
+        Ok(())
+    }
+    let mut n = 0;
+    walk(dist, dest, &mut n)?;
+    Ok(n)
 }
 
 /// Copy the `--ai-embed` files into a native app's `sky-ai/` folder as
@@ -10129,7 +10368,11 @@ fn ios_generated_info(
             IOS_ICON_PLIST
         })?);
     }
-    out.extend(plist::parse_entries(&render_ios_ats(url))?);
+    // A bundled client loads nothing over the network, so it needs no
+    // transport exception (not even local networking).
+    if !url.is_bundled() {
+        out.extend(plist::parse_entries(&render_ios_ats(url))?);
+    }
     Ok(out)
 }
 
@@ -10381,6 +10624,7 @@ fn package_ios_release(
     release_dir: &Path,
     ai_flags: &str,
     ai_embedded: &[(String, PathBuf)],
+    bundled_dist: Option<&Path>,
 ) -> Result<PathBuf, String> {
     std::fs::write(
         root.join("build-release.sh"),
@@ -10413,6 +10657,12 @@ fn package_ios_release(
     let toolchain = read_ios_toolchain(&developer_dir)?;
     add_to_info_plist(&app.join("Info.plist"), &ios_toolchain_entries(&toolchain)?)?;
     copy_ai_embedded(&app.join("sky-ai"), ai_embedded)?;
+    // `App.withBundledClient`: the client goes in before signing, which seals
+    // every file of the app.
+    if let Some(dist) = bundled_dist {
+        let n = copy_bundled_client(dist, &app.join(app_url::BUNDLED_DIR))?;
+        eprintln!("  App.withBundledClient: {n} client file(s) bundled into the app");
+    }
     let ipa_name = match signing {
         Some(sign) => {
             std::fs::copy(&sign.profile, app.join("embedded.mobileprovision"))
@@ -10556,9 +10806,21 @@ fn render_android_main_activity(package: &str, url: &app_url::AppUrl) -> String 
     ANDROID_MAIN_ACTIVITY
         .replace("{{PACKAGE}}", package)
         .replace("{{APP_URL}}", &app_url::java_string_literal(&url.url))
+        .replace(
+            "{{BUNDLED}}",
+            if url.is_bundled() { "true" } else { "false" },
+        )
 }
 
 /// The desktop shell's `Main.sky`. `title` is already Sky-string-escaped.
+/// The desktop shell's `Main.sky` for a bundled client
+/// (`App.withBundledClient`). `title` and `app_id` are Sky-string-escaped.
+fn render_desktop_bundled_shell(title: &str, app_id: &str) -> String {
+    DESKTOP_BUNDLED_SHELL_MAIN
+        .replace("{{TITLE}}", title)
+        .replace("{{APP_ID}}", app_id)
+}
+
 fn render_desktop_shell(title: &str, url: &app_url::AppUrl) -> String {
     DESKTOP_SHELL_MAIN
         .replace("{{TITLE}}", title)
@@ -10635,6 +10897,125 @@ import UserNotifications
 import Security
 import LocalAuthentication
 
+/// `App.withBundledClient`: the client is inside the app (`sky-client/`) and
+/// is served from the private origin sky-app://app by SkyBundleSchemeHandler.
+/// No server is part of the app's code: only that origin may call the native
+/// bridge, and a link to any other address opens outside the app.
+let skyBundledClient = {{BUNDLED}}
+
+/// Serves the bundled client from the app's `sky-client/` folder on
+/// sky-app://app/. A path with no file and no extension is a client route and
+/// gets index.html; a missing asset is 404; a path that leaves the folder is
+/// refused. Each answer has its MIME type (application/wasm for the wasm) and
+/// the strict Content-Security-Policy.
+final class SkyBundleSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "sky-app"
+    static let host = "app"
+    static let csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+        + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+        + "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        + "frame-ancestors 'none'"
+    private let root = (Bundle.main.resourceURL ?? Bundle.main.bundleURL)
+        .appendingPathComponent("sky-client", isDirectory: true).standardizedFileURL
+
+    static func isApp(_ u: URL?) -> Bool {
+        u?.scheme?.lowercased() == scheme && u?.host?.lowercased() == host
+    }
+
+    static func mime(_ ext: String) -> String {
+        switch ext.lowercased() {
+        case "html", "htm": return "text/html; charset=utf-8"
+        case "js", "mjs": return "text/javascript; charset=utf-8"
+        case "wasm": return "application/wasm"
+        case "css": return "text/css; charset=utf-8"
+        case "json", "map": return "application/json"
+        case "svg": return "image/svg+xml"
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        case "avif": return "image/avif"
+        case "ico": return "image/x-icon"
+        case "woff": return "font/woff"
+        case "woff2": return "font/woff2"
+        case "ttf": return "font/ttf"
+        case "otf": return "font/otf"
+        case "txt": return "text/plain; charset=utf-8"
+        case "xml": return "application/xml"
+        case "pdf": return "application/pdf"
+        case "mp3": return "audio/mpeg"
+        case "wav": return "audio/wav"
+        case "mp4": return "video/mp4"
+        case "webm": return "video/webm"
+        case "gguf": return "application/octet-stream"
+        default: return "application/octet-stream"
+        }
+    }
+
+    /// The file for a request path, and the status to answer with.
+    func file(for path: String) -> (URL?, Int) {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        if parts.contains(where: { $0 == ".." || $0 == "." || $0.contains("\0") }) {
+            return (nil, 403)
+        }
+        let index = root.appendingPathComponent("index.html")
+        if parts.isEmpty { return (index, 200) }
+        var f = root
+        for p in parts { f.appendPathComponent(p) }
+        f = f.standardizedFileURL
+        guard f.path.hasPrefix(root.path + "/") else { return (nil, 403) }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: f.path, isDirectory: &isDir) {
+            return isDir.boolValue ? (f.appendingPathComponent("index.html"), 200) : (f, 200)
+        }
+        // A client route (no extension) is the app's page; a missing asset is not.
+        return parts.last!.contains(".") ? (nil, 404) : (index, 200)
+    }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let req = task.request
+        guard let url = req.url, Self.isApp(url) else {
+            respond(task, req.url, 404, "text/plain; charset=utf-8", Data("not found".utf8))
+            return
+        }
+        let method = (req.httpMethod ?? "GET").uppercased()
+        guard method == "GET" || method == "HEAD" else {
+            // The bundled client has no server: nothing answers a POST.
+            respond(task, url, 405, "text/plain; charset=utf-8", Data("no server".utf8))
+            return
+        }
+        let (f, status) = file(for: url.path)
+        guard let f = f, let data = try? Data(contentsOf: f) else {
+            // A client asset the app does not carry: logged, so a missing file
+            // shows in the device log (Console.app / `log stream`).
+            NSLog("[sky-app] %d %@", status == 200 ? 404 : status, url.path)
+            respond(task, url, status == 200 ? 404 : status, "text/plain; charset=utf-8",
+                    Data("not found".utf8))
+            return
+        }
+        respond(task, url, 200, Self.mime(f.pathExtension), method == "HEAD" ? Data() : data,
+                length: data.count)
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    private func respond(_ task: WKURLSchemeTask, _ url: URL?, _ status: Int, _ type: String,
+                         _ body: Data, length: Int? = nil) {
+        let headers = [
+            "Content-Type": type,
+            "Content-Length": String(length ?? body.count),
+            "Content-Security-Policy": Self.csp,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-cache",
+        ]
+        let resp = HTTPURLResponse(url: url ?? URL(string: "sky-app://app/")!, statusCode: status,
+                                   httpVersion: "HTTP/1.1", headerFields: headers)!
+        task.didReceive(resp)
+        task.didReceive(body)
+        task.didFinish()
+    }
+}
+
 /// SwiftUI wrapper over WKWebView. JS + WebAssembly run by default. A
 /// WKUIDelegate grants in-page media-capture requests (getUserMedia for the
 /// camera / microphone), so a Sky app that declares `Bundle.withPermission
@@ -10663,6 +11044,9 @@ struct WebView: UIViewRepresentable {
         // set it explicitly so a later `.nonPersistent()` edit cannot silently
         // wipe scratch-state on every launch.
         cfg.websiteDataStore = WKWebsiteDataStore.default()
+        if skyBundledClient {
+            cfg.setURLSchemeHandler(SkyBundleSchemeHandler(), forURLScheme: SkyBundleSchemeHandler.scheme)
+        }
         cfg.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "skyNative")
         let web = WKWebView(frame: .zero, configuration: cfg)
@@ -10708,6 +11092,24 @@ struct WebView: UIViewRepresentable {
         let url: URL
         var lastLink: URL? = nil
         init(url: URL) { self.url = url }
+
+        // A bundled client keeps the web view on its own origin: a link to any
+        // other address opens in the system (Safari, Mail, Phone), never in
+        // this view, so no other page can reach the native bridge.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard skyBundledClient, let u = action.request.url else {
+                decisionHandler(.allow); return
+            }
+            let scheme = u.scheme?.lowercased() ?? ""
+            if SkyBundleSchemeHandler.isApp(u) || scheme == "about" {
+                decisionHandler(.allow); return
+            }
+            if ["http", "https", "mailto", "tel", "sms"].contains(scheme) {
+                UIApplication.shared.open(u)
+            }
+            decisionHandler(.cancel)
+        }
 
         // A load that fails (the backend is down, the address is wrong, ATS
         // refused it) shows a native message naming the address and the error,
@@ -10757,6 +11159,17 @@ struct WebView: UIViewRepresentable {
         func userContentController(_ ucc: WKUserContentController,
                                    didReceive message: WKScriptMessage,
                                    replyHandler: @escaping (Any?, String?) -> Void) {
+            // A bundled client: only the app's own page (the main frame on
+            // sky-app://app) may call the native side.
+            if skyBundledClient {
+                let o = message.frameInfo.securityOrigin
+                guard message.frameInfo.isMainFrame,
+                      o.protocol.lowercased() == SkyBundleSchemeHandler.scheme,
+                      o.host.lowercased() == SkyBundleSchemeHandler.host else {
+                    replyHandler(nil, "skyNative: refused a call from a page that is not the app's bundled client")
+                    return
+                }
+            }
             guard let dict = message.body as? [String: Any],
                   let type = dict["type"] as? String else {
                 replyHandler(nil, "skyNative: malformed message"); return
@@ -10977,6 +11390,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -11002,6 +11416,107 @@ import android.net.Uri;{{PERMISSION_IMPORTS}}
 public class MainActivity extends Activity {
 
     private static final String APP_URL = {{APP_URL}};
+
+    // App.withBundledClient: the client is in the APK's assets (sky-client/)
+    // and is served from this private https origin by shouldInterceptRequest
+    // below. No server is part of the app's code: a link to any other address
+    // opens outside the app, and no other host is fetched.
+    private static final boolean BUNDLED = {{BUNDLED}};
+    private static final String BUNDLED_HOST = "appassets.androidplatform.net";
+    private static final String BUNDLED_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+        + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+        + "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        + "frame-ancestors 'none'";
+
+    static boolean isBundledOrigin(Uri u) {
+        return u != null && "https".equalsIgnoreCase(u.getScheme())
+            && BUNDLED_HOST.equalsIgnoreCase(u.getHost());
+    }
+
+    static String mime(String name) {
+        int dot = name.lastIndexOf('.');
+        String ext = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        switch (ext) {
+            case "html": case "htm": return "text/html";
+            case "js": case "mjs": return "text/javascript";
+            case "wasm": return "application/wasm";
+            case "css": return "text/css";
+            case "json": case "map": return "application/json";
+            case "svg": return "image/svg+xml";
+            case "png": return "image/png";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "gif": return "image/gif";
+            case "webp": return "image/webp";
+            case "avif": return "image/avif";
+            case "ico": return "image/x-icon";
+            case "woff": return "font/woff";
+            case "woff2": return "font/woff2";
+            case "ttf": return "font/ttf";
+            case "otf": return "font/otf";
+            case "txt": return "text/plain";
+            case "xml": return "application/xml";
+            case "pdf": return "application/pdf";
+            case "mp3": return "audio/mpeg";
+            case "wav": return "audio/wav";
+            case "mp4": return "video/mp4";
+            case "webm": return "video/webm";
+            default: return "application/octet-stream";
+        }
+    }
+
+    private static WebResourceResponse answer(int status, String reason, String type,
+                                              java.io.InputStream body) {
+        java.util.Map<String, String> h = new java.util.HashMap<>();
+        h.put("Content-Security-Policy", BUNDLED_CSP);
+        h.put("X-Content-Type-Options", "nosniff");
+        h.put("Cache-Control", "no-cache");
+        boolean text = type.startsWith("text/") || type.equals("application/json")
+            || type.equals("image/svg+xml") || type.equals("application/xml");
+        return new WebResourceResponse(type, text ? "utf-8" : null, status, reason, h,
+            body != null ? body : new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
+    // The bundled client's files. A path with no file and no extension is a
+    // client route and gets index.html; a missing asset is 404; a path that
+    // leaves sky-client/ is refused; nothing answers a POST (there is no
+    // server); any other host is refused.
+    WebResourceResponse bundledResponse(WebResourceRequest request) {
+        Uri u = request.getUrl();
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!isBundledOrigin(u)) {
+            if (scheme.equals("http") || scheme.equals("https")) {
+                return answer(403, "Forbidden", "text/plain", null);
+            }
+            return null;
+        }
+        String method = request.getMethod() == null ? "GET" : request.getMethod();
+        if (!method.equalsIgnoreCase("GET") && !method.equalsIgnoreCase("HEAD")) {
+            return answer(405, "Method Not Allowed", "text/plain", null);
+        }
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (String p : (u.getPath() == null ? "" : u.getPath()).split("/")) {
+            if (p.isEmpty()) continue;
+            if (p.equals("..") || p.equals(".") || p.indexOf('\0') >= 0 || p.indexOf('\\') >= 0) {
+                return answer(403, "Forbidden", "text/plain", null);
+            }
+            parts.add(p);
+        }
+        String rel = parts.isEmpty() ? "index.html" : String.join("/", parts);
+        try {
+            return answer(200, "OK", mime(rel), getAssets().open("sky-client/" + rel));
+        } catch (java.io.IOException e) {
+            String last = parts.isEmpty() ? "" : parts.get(parts.size() - 1);
+            if (!last.contains(".")) {
+                try {
+                    return answer(200, "OK", "text/html", getAssets().open("sky-client/index.html"));
+                } catch (java.io.IOException e2) {
+                    return answer(404, "Not Found", "text/plain", null);
+                }
+            }
+            android.util.Log.w("sky-app", "404 " + u.getPath());
+            return answer(404, "Not Found", "text/plain", null);
+        }
+    }
 
     // The hosts of the app's `applinks:` associated domains
     // (Bundle.AssociatedDomain): an App Link to one of them opens the app on
@@ -11091,7 +11606,31 @@ public class MainActivity extends Activity {
         // Keep navigation inside the WebView. A main-frame load that fails (the
         // backend is down, the address is wrong) shows a native message naming
         // the address and the error, instead of a blank page.
+        if (BUNDLED) {
+            // The bundled client reads nothing from the device's files.
+            s.setAllowFileAccess(false);
+            s.setAllowContentAccess(false);
+        }
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view,
+                                                              WebResourceRequest request) {
+                return BUNDLED ? bundledResponse(request) : null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (!BUNDLED || isBundledOrigin(request.getUrl())) return false;
+                // A bundled client stays on its own origin: any other address
+                // opens outside the app, so no other page reaches SkyNative.
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (android.content.ActivityNotFoundException e) {
+                    // Nothing handles it: the link does nothing.
+                }
+                return true;
+            }
+
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request,
                                         WebResourceError error) {
@@ -24643,6 +25182,169 @@ echo key > "$ks"
                 ANDROID_MAIN_ACTIVITY.contains(needle),
                 "Android shell: missing `{needle}`"
             );
+        }
+    }
+
+    /// `App.withBundledClient`: each shell serves the client from a private
+    /// in-app origin with the wasm's MIME type and the strict policy, keeps
+    /// the web view on that origin, and (iOS) lets only that origin call the
+    /// native bridge. A shell that loads a backend keeps its behaviour: the
+    /// flag is off and nothing intercepts.
+    #[test]
+    fn mobile_shells_serve_a_bundled_client_from_a_private_origin() {
+        for needle in [
+            "final class SkyBundleSchemeHandler: NSObject, WKURLSchemeHandler",
+            "cfg.setURLSchemeHandler(SkyBundleSchemeHandler(), forURLScheme: SkyBundleSchemeHandler.scheme)",
+            "case \"wasm\": return \"application/wasm\"",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "\"Content-Security-Policy\": Self.csp",
+            "message.frameInfo.isMainFrame",
+            "o.protocol.lowercased() == SkyBundleSchemeHandler.scheme",
+            "decidePolicyFor action: WKNavigationAction",
+            "UIApplication.shared.open(u)",
+            "(nil, 403)",
+            "\"sky-client\"",
+        ] {
+            assert!(
+                IOS_WEBVIEW_SWIFT.contains(needle),
+                "iOS shell: missing `{needle}`"
+            );
+        }
+        for needle in [
+            "public WebResourceResponse shouldInterceptRequest(",
+            "return BUNDLED ? bundledResponse(request) : null;",
+            "case \"wasm\": return \"application/wasm\";",
+            "BUNDLED_HOST = \"appassets.androidplatform.net\"",
+            "getAssets().open(\"sky-client/\" + rel)",
+            "h.put(\"Content-Security-Policy\", BUNDLED_CSP);",
+            "public boolean shouldOverrideUrlLoading(",
+            "s.setAllowFileAccess(false);",
+            "answer(405, ",
+        ] {
+            assert!(
+                ANDROID_MAIN_ACTIVITY.contains(needle),
+                "Android shell: missing `{needle}`"
+            );
+        }
+        use app_url::{resolve, Shell, BUNDLED_SENTINEL};
+        let ios = resolve(Shell::Ios, None, Some(BUNDLED_SENTINEL), None).unwrap();
+        let app_swift = render_ios_app_swift("Probe", &ios);
+        assert!(
+            app_swift.contains("URL(string: \"sky-app://app/\")!"),
+            "{app_swift}"
+        );
+        let remote = resolve(Shell::Android, None, Some("https://example.test/"), None).unwrap();
+        let android = resolve(Shell::Android, None, Some(BUNDLED_SENTINEL), None).unwrap();
+        let on = render_android_main_activity("com.example.probe", &android);
+        assert!(on.contains("private static final boolean BUNDLED = true;"));
+        assert!(on.contains("\"https://appassets.androidplatform.net/\""));
+        let off = render_android_main_activity("com.example.probe", &remote);
+        assert!(off.contains("private static final boolean BUNDLED = false;"));
+        assert!(!off.contains("{{BUNDLED}}") && !on.contains("{{BUNDLED}}"));
+        // A bundled iOS app loads nothing over the network: no ATS exception.
+        let id = BundleIdentity {
+            display_name: "Probe".into(),
+            exe_name: "Probe".into(),
+            bundle_id: "com.example.probe".into(),
+            short_version: "1.0".into(),
+            build_number: "1".into(),
+            icon: None,
+        };
+        let info = ios_generated_info(&id, &ios, false, false).unwrap();
+        assert!(
+            !info.iter().any(|(k, _)| k == "NSAppTransportSecurity"),
+            "{info:?}"
+        );
+        let dflt = resolve(Shell::Ios, None, None, None).unwrap();
+        let info = ios_generated_info(&id, &dflt, false, false).unwrap();
+        assert!(info.iter().any(|(k, _)| k == "NSAppTransportSecurity"));
+    }
+
+    /// The desktop shell of a bundled client opens `Webview.bundled` on the
+    /// `sky-client` folder, keyed by the bundle id, with no backend poll.
+    #[test]
+    fn the_desktop_shell_of_a_bundled_client_serves_its_folder() {
+        let src = render_desktop_bundled_shell("Probe \u{2014} Desktop", "com.example.probe");
+        assert!(
+            src.contains("Webview.bundled \"com.example.probe\"") && src.contains("\"sky-client\""),
+            "{src}"
+        );
+        assert!(
+            !src.contains("waitForBackend") && !src.contains("{{"),
+            "{src}"
+        );
+    }
+
+    /// The bundled client is the built `dist/` minus the precompressed
+    /// variants and their manifest, and a rebuild leaves no stale file.
+    #[test]
+    fn copy_bundled_client_takes_the_dist_without_precompressed_files() {
+        let base = std::env::temp_dir().join(format!(
+            "sky-bundle-copy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dist = base.join("dist");
+        std::fs::create_dir_all(dist.join("static")).unwrap();
+        for f in [
+            "index.html",
+            "main.0123456789ab.wasm",
+            "main.0123456789ab.wasm.br",
+            "main.0123456789ab.wasm.gz",
+            "sky-precompress.json",
+            "wasm_exec.js",
+            "static/logo.png",
+        ] {
+            std::fs::write(dist.join(f), f).unwrap();
+        }
+        let dest = base.join("app").join("sky-client");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("stale.txt"), "old").unwrap();
+        let n = copy_bundled_client(&dist, &dest).unwrap();
+        assert_eq!(n, 4);
+        for kept in [
+            "index.html",
+            "main.0123456789ab.wasm",
+            "wasm_exec.js",
+            "static/logo.png",
+        ] {
+            assert!(dest.join(kept).is_file(), "{kept} must be bundled");
+        }
+        for dropped in [
+            "main.0123456789ab.wasm.br",
+            "main.0123456789ab.wasm.gz",
+            "sky-precompress.json",
+            "stale.txt",
+        ] {
+            assert!(
+                !dest.join(dropped).exists(),
+                "{dropped} must not be bundled"
+            );
+        }
+        std::fs::remove_file(dist.join("index.html")).unwrap();
+        assert!(copy_bundled_client(&dist, &dest).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The refusal names each part that needs the server and both ways out.
+    #[test]
+    fn a_bundled_client_refusal_names_each_server_need() {
+        assert!(bundled_client_needs_no_server(&[]).is_ok());
+        let e = bundled_client_needs_no_server(&[
+            "the `update` arm `Save` (it runs on the server)".to_string(),
+            "the `App.api` routes (the backend serves them)".to_string(),
+        ])
+        .unwrap_err();
+        for needle in [
+            "App.withBundledClient",
+            "`update` arm `Save`",
+            "`App.api` routes",
+            "App.withAppUrl",
+        ] {
+            assert!(e.contains(needle), "missing `{needle}`: {e}");
         }
     }
 

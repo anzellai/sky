@@ -1785,6 +1785,11 @@ pub struct SpaSplitReport {
     /// the SSR model embed, caught at build time rather than as a runtime
     /// console.error + silent fall-back to `init`.
     pub warnings: Vec<String>,
+    /// Each part of the app that needs the backend at run time, as a phrase
+    /// that names it (`update arm \`Save\``, `App.api routes`, ...). Empty for an
+    /// app whose client runs alone, which a native shell can carry inside the
+    /// app (`App.withBundledClient`).
+    pub server_needs: Vec<String>,
 }
 
 /// Modules the frontend must NOT import — physically server-only effect
@@ -7563,6 +7568,60 @@ The command runs server-side during SSR and the client hydrates from it; a read 
     // `[E1010]` from a generated file.
     check_shared_acyclic(out_dir, &files)?;
 
+    // What needs the backend at run time (`App.withBundledClient` refuses
+    // each one): a server arm, init's server command, server push, a signed
+    // session field, and the synthesised server-only bindings (App.api routes,
+    // the console gate, main's boot setup).
+    let mut server_needs: Vec<String> = Vec::new();
+    for (n, _) in &server {
+        if n == INIT_RPC {
+            server_needs.push(
+                "`init`'s command (it reaches a server-only binding, so the client sends it to the server)".into(),
+            );
+        } else {
+            server_needs.push(format!("the `update` arm `{n}` (it runs on the server)"));
+        }
+    }
+    if push_mode {
+        server_needs.push(
+            "server push (`Cmd.publish` / `Sub.subscribeTopic` stream over `GET /_sky/sub`)".into(),
+        );
+    }
+    for p in &session_projection {
+        server_needs.push(format!(
+            "the session field `{}` (the server signs it)",
+            p.name
+        ));
+    }
+    if session_projection.is_empty() && !signed_plan.fields.is_empty() {
+        let mut names: Vec<&String> = signed_plan.fields.keys().collect();
+        names.sort();
+        server_needs.push(format!(
+            "the server-signed model field(s) {}",
+            names
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let top_level = |name: &str| {
+        src.lines().any(|l| {
+            l.strip_prefix(name)
+                .is_some_and(|r| r.starts_with(" =") || r.starts_with(" :") || r == " ")
+        })
+    };
+    if top_level("spaApiRoutes_") {
+        server_needs.push("the `App.api` routes (the backend serves them)".into());
+    }
+    if top_level("spaConsoleAuth_") {
+        server_needs.push("`App.withConsoleAuth` (the backend mounts the Sky Console)".into());
+    }
+    if top_level("spaBootSetup_") {
+        server_needs
+            .push("the boot setup in `main` (the backend runs it before it listens)".into());
+    }
+
     Ok((
         SpaSplitReport {
             out_dir: out_dir.to_string_lossy().to_string(),
@@ -7576,6 +7635,7 @@ The command runs server-side during SSR and the client hydrates from it; a read 
             excluded: excluded_names,
             notes,
             warnings,
+            server_needs,
         },
         arm_routes.plan_heads.clone(),
         arm_routes.plan_candidates.clone(),
@@ -8660,6 +8720,26 @@ pub fn stage_declared_static_into_dist(
         source_root,
         &out_dir.join("frontend").join("dist"),
     )
+}
+
+/// Copy a declared static mount `(dir, url-prefix)` from `source_root/dir`
+/// into `out_dir/frontend/dist/<prefix>` BEFORE the frontend leg builds, for a
+/// native shell that carries the client inside the app
+/// (`App.withBundledClient`): the shell copies `dist/` when the leg builds it,
+/// so the static files must be there first. No-op when the dir is absent.
+pub fn stage_static_mount_into_dist(
+    mount: &(String, String),
+    source_root: &Path,
+    out_dir: &Path,
+) -> Result<(), String> {
+    let (dir, rel) = mount;
+    let from = source_root.join(dir);
+    if !from.is_dir() {
+        return Ok(());
+    }
+    let dist = out_dir.join("frontend").join("dist");
+    let to = if rel.is_empty() { dist } else { dist.join(rel) };
+    copy_tree(&from, &to)
 }
 
 /// The app's declared static mount `(dir, url-prefix)`, read from the ORIGINAL
@@ -17373,6 +17453,7 @@ mod plan_tests {
             excluded: Vec::new(),
             notes: Vec::new(),
             warnings: Vec::new(),
+            server_needs: Vec::new(),
         }
     }
 

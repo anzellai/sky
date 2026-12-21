@@ -2040,7 +2040,9 @@ fn build_inner(
     // Sky.Webview: the stub (`webview_stub.go`, `!cgo || !darwin`) compiles fine
     // under CGO=0, producing a binary that silently no-ops on `Webview.app`,
     // so such a program builds with cgo first.
-    let force_cgo = source.contains("rt.Webview_app") || source.contains("rt.Webview_url");
+    let force_cgo = source.contains("rt.Webview_app")
+        || source.contains("rt.Webview_url")
+        || source.contains("rt.Webview_bundled");
     // The front end is done. Its memory is free but still held by the
     // allocator, so an armed `sky build` hands the `go build` to a fresh image
     // of itself and this one ends here (`crate::go_phase`, #350).

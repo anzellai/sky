@@ -1216,6 +1216,251 @@ fn ios_simulator_app_launches_and_round_trips_the_keychain() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// A client-only `Std.App` with `App.withBundledClient`: it counts its starts
+/// in the saved model and round-trips the secure store, and reports each
+/// result through its own `Native.bridge` handler (native/ios/ProbeReport.swift),
+/// which appends a line to `Documents/sky-probe.txt` in the app's container.
+/// There is no backend at all.
+#[cfg(target_os = "macos")]
+fn bundled_probe_app(dir: &Path) {
+    let src = r#"module Main exposing (main, bundle)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error as Error exposing (Error)
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.String as String
+import Sky.Core.Task as Task
+import Std.App as App
+import Std.Bundle as Bundle exposing (Bundle)
+import Std.Cmd as Cmd
+import Std.Native as Native
+import Std.Sub as Sub
+import Std.Ui as Ui exposing (Element)
+
+
+bundle : Bundle
+bundle =
+    Bundle.default
+        |> Bundle.withName "Sky Bundled"
+        |> Bundle.withId "com.example.bundled"
+
+
+type alias Model =
+    { starts : Int, status : String }
+
+
+type Msg
+    = Started
+    | Got (Result Error (Maybe Secret))
+    | Reported (Result Error String)
+
+
+roundTrip : Task Error (Maybe Secret)
+roundTrip =
+    Native.secureSet "probe-key" (Secret.fromString "probe-value")
+        |> Task.andThen (\_ -> Native.secureGet "probe-key")
+
+
+secureText : Result Error (Maybe Secret) -> String
+secureText r =
+    case r of
+        Ok (Just s) ->
+            "secure=ok:" ++ Secret.reveal s
+
+        Ok Nothing ->
+            "secure=none"
+
+        Err e ->
+            "secure=err:" ++ Error.toString e
+
+
+report : String -> Cmd.Cmd Msg
+report line =
+    Cmd.perform (Native.bridge "probeReport" line) Reported
+
+
+init : () -> ( Model, Cmd.Cmd Msg )
+init _ =
+    ( { starts = 0, status = "running" }, Cmd.perform (Task.succeed ()) (\_ -> Started) )
+
+
+update : Msg -> Model -> ( Model, Cmd.Cmd Msg )
+update msg model =
+    case msg of
+        Started ->
+            ( { model | starts = model.starts + 1 }
+            , Cmd.batch
+                [ report ("starts=" ++ String.fromInt (model.starts + 1))
+                , Cmd.perform roundTrip Got
+                ]
+            )
+
+        Got r ->
+            ( { model | status = secureText r }, report (secureText r) )
+
+        Reported _ ->
+            ( model, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.el [ Ui.padding 40 ] (Ui.text (model.status ++ " starts=" ++ String.fromInt model.starts))
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+appDef =
+    App.app { init = init, update = update, view = view, subscriptions = subscriptions }
+        |> App.withRoutes [ App.route "/" () ]
+        |> App.withNotFound ()
+        |> App.withBundledClient
+
+
+main =
+    App.run appDef
+"#;
+    std::fs::write(dir.join("src/Main.sky"), src).unwrap();
+    let native = dir.join("native/ios");
+    std::fs::create_dir_all(&native).unwrap();
+    std::fs::write(
+        native.join("ProbeReport.swift"),
+        r#"import Foundation
+
+// The bundled probe's report channel: each line goes to Documents/sky-probe.txt.
+func registerProbeReport(_ reg: SkyNativeRegistry) {
+    reg.on("probeReport") { payload, reply in
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let file = docs.appendingPathComponent("sky-probe.txt")
+        let line = Data((payload + "\n").utf8)
+        if let h = try? FileHandle(forWritingTo: file) {
+            h.seekToEndOfFile(); h.write(line); try? h.close()
+        } else {
+            try? line.write(to: file)
+        }
+        reply("\"ok\"", nil)
+    }
+}
+"#,
+    )
+    .unwrap();
+}
+
+/// The lines the bundled probe wrote, once `want` is among them or after
+/// `secs`.
+#[cfg(target_os = "macos")]
+fn bundled_probe_lines(udid: &str, want: &str, secs: u64) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let c = simctl(&["get_app_container", udid, "com.example.bundled", "data"]);
+        let text = std::fs::read_to_string(
+            PathBuf::from(String::from_utf8_lossy(&c.stdout).trim())
+                .join("Documents/sky-probe.txt"),
+        )
+        .unwrap_or_default();
+        if text.lines().any(|l| l == want) || std::time::Instant::now() > deadline {
+            return text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// `App.withBundledClient` on the iOS simulator: the app carries its client,
+/// starts with NO backend running, serves the wasm from sky-app://app, calls
+/// the built-in secure store and its own `Native.bridge` handler, and keeps
+/// its saved model between launches (the second launch counts 2).
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "native smoke: needs Go + Xcode + an iOS simulator runtime (release gate-native)"]
+fn ios_simulator_bundled_client_runs_with_no_backend() {
+    if !required(Need::Go, have_go()) || !required(Need::Xcode, have_xcode()) {
+        return;
+    }
+    let sim = boot_iphone();
+    assert!(
+        required(Need::Xcode, sim.is_some()),
+        "no available iPhone simulator"
+    );
+    let (udid, booted_here) = sim.unwrap();
+    let dir = scratch("ios-bundled");
+    bundled_probe_app(&dir);
+    let (ok, out) = run(
+        &dir,
+        &["build", "--target", "mobile:ios", "src/Main.sky"],
+        &[],
+    );
+    assert!(ok, "the bundled iOS build failed:\n{out}");
+    assert!(
+        out.contains("App.withBundledClient") && out.contains("sky-app://app/"),
+        "the summary must say the client is bundled:\n{out}"
+    );
+    let ios = dir.join(".skyapp/mobile-ios/.split/frontend/sky-out/ios");
+    let app = ios.join("build/Sky_Bundled.app");
+    let client = app.join("sky-client");
+    assert!(
+        client.join("index.html").is_file(),
+        "no bundled index.html:\n{out}"
+    );
+    let wasm = std::fs::read_dir(&client)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".wasm"));
+    assert!(wasm, "no bundled wasm in {}", client.display());
+    let info = std::fs::read_to_string(app.join("Info.plist")).unwrap();
+    assert!(
+        !info.contains("NSAppTransportSecurity"),
+        "a bundled app needs no transport exception:\n{info}"
+    );
+
+    let _ = simctl(&["uninstall", &udid, "com.example.bundled"]);
+    let inst = simctl(&["install", &udid, app.to_str().unwrap()]);
+    assert!(
+        inst.status.success(),
+        "simctl install: {}",
+        String::from_utf8_lossy(&inst.stderr)
+    );
+    let mut failures = Vec::new();
+    let launch = simctl(&["launch", &udid, "com.example.bundled"]);
+    if !launch.status.success() {
+        failures.push(format!(
+            "simctl launch failed: {}",
+            String::from_utf8_lossy(&launch.stderr)
+        ));
+    } else {
+        let first = bundled_probe_lines(&udid, "secure=ok:probe-value", 120);
+        if !first.lines().any(|l| l == "starts=1") {
+            failures.push(format!(
+                "the first launch did not report starts=1:\n{first}"
+            ));
+        }
+        if !first.lines().any(|l| l == "secure=ok:probe-value") {
+            failures.push(format!("the secure store did not round-trip:\n{first}"));
+        }
+        let _ = simctl(&["terminate", &udid, "com.example.bundled"]);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let again = simctl(&["launch", &udid, "com.example.bundled"]);
+        if !again.status.success() {
+            failures.push("the second launch failed".to_string());
+        } else {
+            let second = bundled_probe_lines(&udid, "starts=2", 60);
+            if !second.lines().any(|l| l == "starts=2") {
+                failures.push(format!(
+                    "the saved model did not survive a relaunch (want starts=2):\n{second}"
+                ));
+            }
+        }
+    }
+    let _ = simctl(&["terminate", &udid, "com.example.bundled"]);
+    let _ = simctl(&["uninstall", &udid, "com.example.bundled"]);
+    if booted_here {
+        let _ = simctl(&["shutdown", &udid]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
 /// The first `.app` bundle under `root`.
 #[cfg(target_os = "macos")]
 fn find_app_bundle(root: &Path) -> Option<PathBuf> {

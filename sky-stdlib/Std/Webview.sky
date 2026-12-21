@@ -29,6 +29,7 @@ module Std.Webview exposing
     ( app
     , appWithDocument
     , url
+    , bundled
     , WindowCfg
     , AppCfg
     , defaultWindow
@@ -138,3 +139,18 @@ appWithDocument =
 url : String -> WindowCfg -> Task Error ()
 url =
     Ffi.kernel "Webview_url"
+
+
+-- | Open a native desktop window over a Sky.Spa client BUNDLED inside the app
+-- (`App.withBundledClient`), with no backend. `bundled appId dir window`
+-- serves the folder `dir` (relative to the executable, or in a macOS app's
+-- `Contents/Resources`) from a listener on 127.0.0.1 inside this process and
+-- opens the window on it. The port comes from `appId`, so the origin and the
+-- saved model stay the same between launches. Every answer has its MIME type
+-- (`application/wasm` for the wasm) and the strict Content-Security-Policy; a
+-- link to another site opens in the system browser. `sky build --target
+-- desktop` writes this call; an app does not call it itself. Blocks until the
+-- window closes, like `url`.
+bundled : String -> String -> WindowCfg -> Task Error ()
+bundled =
+    Ffi.kernel "Webview_bundled"

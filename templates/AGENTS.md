@@ -821,7 +821,11 @@ and `--embed` (bundle PostgreSQL into the backend) COMPOSE with the split. A
 native shell (`mobile:ios|android`, `desktop:<os>`) loads the backend at
 `App.withAppUrl "https://app.example.test/"` (read at build time; a literal or
 a top-level `String` constant), or `SKY_APP_URL` at build time, which wins; with
-neither it loads the dev default on `PORT` (8951). If the device must hold its
+neither it loads the dev default on `PORT` (8951). An app with no server part
+(no server `update` arm, no `App.api`, no server push, no signed session) can
+carry its client inside the app instead: `App.withBundledClient` (no backend,
+opens offline, no remote origin reaches `Native.*`; the build names each arm
+that needs a server, and refuses it with `withAppUrl` / `SKY_APP_URL`). If the device must hold its
 own end-to-end keys (Noise, CPace, Kx, Sign, Kdf), add `App.withClientCrypto`:
 those run in the client, a key field must be a `Maybe`, and the build refuses
 any flow that sends a key to the server (docs/skyspa/client-crypto.md). The

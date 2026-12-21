@@ -306,6 +306,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Cmd", "toIsland", "rt.Cmd_toIsland"),
     ("Webview", "app", "rt.Webview_app"),
     ("Webview", "url", "rt.Webview_url"),
+    ("Webview", "bundled", "rt.Webview_bundled"),
     ("Time", "now", "rt.Time_now"),
     ("Time", "sleep", "rt.Time_sleep"),
     ("Time", "every", "rt.Time_every"),

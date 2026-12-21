@@ -819,6 +819,117 @@ fn app_url_checks_on_web_and_is_read_statically_by_a_client_check() {
     );
 }
 
+// ---- App.withBundledClient: the client inside the native app ----
+
+/// `withBundledClient` loads no backend, so an address beside it is a build
+/// error that names both builders (or `SKY_APP_URL`). It fails before any Go
+/// build, so no toolchain is needed.
+#[test]
+fn a_bundled_client_with_a_backend_address_is_a_build_error_naming_both() {
+    let dir = app_url_fixture(
+        "bundled-appurl",
+        "        |> App.withBundledClient\n        |> App.withAppUrl \"https://example.test/\"",
+        "",
+    );
+    let (ok, out) = build_output(&dir, "mobile:ios", &[]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!ok, "withBundledClient with withAppUrl must fail:\n{out}");
+    assert!(
+        out.contains("App.withBundledClient") && out.contains("App.withAppUrl"),
+        "the error must name both builders:\n{out}"
+    );
+
+    let dir = app_url_fixture("bundled-env", "        |> App.withBundledClient", "");
+    let (ok, out) = build_output(
+        &dir,
+        "mobile:android",
+        &[("SKY_APP_URL", "https://example.test/")],
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!ok, "withBundledClient with SKY_APP_URL must fail:\n{out}");
+    assert!(
+        out.contains("App.withBundledClient") && out.contains("SKY_APP_URL"),
+        "the error must name the builder and SKY_APP_URL:\n{out}"
+    );
+}
+
+/// A bundled client runs alone, so an `update` arm the split sends to the
+/// server is a build error that names the arm and the two ways out. The split
+/// refuses it before either leg builds, so no toolchain is needed; `sky check`
+/// refuses it the same way.
+#[test]
+fn a_bundled_client_with_a_server_arm_is_a_build_error_naming_the_arm() {
+    let dir = app_url_fixture("bundled-server-arm", "        |> App.withBundledClient", "");
+    let main = dir.join("src/Main.sky");
+    let src = std::fs::read_to_string(&main).unwrap();
+    let src = src
+        .replace(
+            "import Std.Ui as Ui\n",
+            "import Std.Ui as Ui\nimport Sky.Core.File as File\n",
+        )
+        .replace(
+            "        Line _ ->\n            ( model, Cmd.none )",
+            "        Line _ ->\n            ( model, Cmd.perform (File.readFile \"notes.txt\") (\\_ -> Tick) )",
+        );
+    assert!(
+        src.contains("File.readFile"),
+        "the server arm was not added"
+    );
+    std::fs::write(&main, src).unwrap();
+    for verb in ["build", "check"] {
+        let out = Command::new(SKY)
+            .arg(verb)
+            .arg("--target")
+            .arg("mobile:ios")
+            .arg(&main)
+            .env_remove("SKY_APP_URL")
+            .output()
+            .expect("sky");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            !out.status.success(),
+            "sky {verb}: a bundled client with a server arm must fail:\n{text}"
+        );
+        assert!(
+            text.contains("App.withBundledClient")
+                && text.contains("`update` arm `Line`")
+                && text.contains("App.withAppUrl"),
+            "sky {verb}: the error must name the builder, the arm and the way out:\n{text}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `withBundledClient` does nothing on `web`, so the client-only fixture
+/// type-checks there with it.
+#[test]
+fn a_bundled_client_checks_on_web() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let _build_guard = BUILD_LOCK.lock().unwrap();
+    let dir = app_url_fixture("bundled-web", "        |> App.withBundledClient", "");
+    let out = Command::new(SKY)
+        .arg("check")
+        .arg(dir.join("src/Main.sky"))
+        .output()
+        .expect("sky check");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "App.withBundledClient must type-check on web:\n{text}"
+    );
+}
+
 fn live_config_fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/std-app-live-config")
 }
