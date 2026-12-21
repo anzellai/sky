@@ -358,7 +358,17 @@ func TestAdmission_HookSeesTheVerifiedSpaSession(t *testing.T) {
 	spaEnd(t, ended)
 	get("")
 	get(tok)
-	get(tok[:len(tok)-2] + "xx")
+	// A tampered signature: one fully significant character changes (the
+	// last character of a base64url signature carries padding bits a lenient
+	// decoder ignores, so replacing the last two could leave the bytes as
+	// they were and the test flaky).
+	tampered := []byte(tok)
+	if tampered[len(tampered)-5] == 'A' {
+		tampered[len(tampered)-5] = 'B'
+	} else {
+		tampered[len(tampered)-5] = 'A'
+	}
+	get(string(tampered))
 	get(other.OkValue.(string))
 	get(ended)
 	if want := []string{"", sid, "", "", ""}; strings.Join(seen, "|") != strings.Join(want, "|") {
