@@ -571,7 +571,7 @@ fn assemble_and_emit_loaded(
     // The stdlib is trusted (never type-checked again), but a stdlib module
     // that does not parse is still reported as the parse error it is, naming
     // the stdlib file. Before this, a recovered ERROR node in a stdlib module
-    // (an operator section `(+)` written while editing it) reached lowering
+    // (a partial section `(+ 1)` written while editing it) reached lowering
     // and stopped the build with an internal compiler error that named no
     // file. The `roundtrip` gate keeps the shipped stdlib free of them; this
     // is for the person editing it.

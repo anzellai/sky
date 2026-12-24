@@ -169,6 +169,7 @@ func Config_list(inner any) any {
 // jsonObjectEntries does for Json.Decode.dict / keyValuePairs. The first
 // failing member, in that order, is the Err and names its key.
 func configTableEntries(what string, inner any, node any) ([]string, []any, any) {
+	StackGuard()
 	m, ok := nodeAsMap(node)
 	if !ok {
 		return nil, nil, Err[any, any](ErrDecode("config." + what + ": expected a table"))

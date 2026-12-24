@@ -240,6 +240,7 @@ func (t *arrayTrie) set(i int, x any) *arrayTrie {
 
 // each calls f on every element in order; it stops early when f says false.
 func (t *arrayTrie) each(f func(i int, x any) bool) {
+	StackGuard()
 	if t == nil {
 		return
 	}

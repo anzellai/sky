@@ -719,8 +719,9 @@ fn driver_accepts_nested_shadowing() {
     let _ = std::fs::remove_dir_all(&project);
 }
 
-/// A bare operator section `(+)` (Sky has NO operator sections) is REJECTED
-/// before emit with `[E0001]`. The parser RECOVERS from `(+)` and produces an
+/// A partial operator section `(+ 1)` (Sky, like Elm, has operator sections
+/// `(+)` since v0.34.4 but no partial ones) is REJECTED before emit with
+/// `[E0001]`. The parser RECOVERS from `(+ 1)` and produces an
 /// `Expr::Error` node that lowers to Go `nil`; without a parse-error gate
 /// `sky check` reported success and `sky run` then panicked `NilDereference`
 /// inside `Sky_Core_List_foldl` — a check-clean program crashing at runtime,
@@ -736,14 +737,14 @@ fn driver_rejects_parse_error_op_section() {
          import Sky.Core.Prelude exposing (..)\n\
          import Sky.Core.List as List\n\
          import Std.Log exposing (println)\n\n\
-         main =\n    println (String.fromInt (List.foldl (+) 0 [ 1, 2, 3 ]))\n",
+         main =\n    println (String.fromInt (List.foldl (+ 1) 0 [ 1, 2, 3 ]))\n",
     );
     let out = project.join("sky-out-test");
     let report = build_example(&opts_for(&repo, &project, &out));
 
     assert!(
         !report.emitted,
-        "driver EMITTED a program with a bare operator section `(+)` — the parse-error gate is not wired in; note: {}",
+        "driver EMITTED a program with a partial operator section `(+ 1)` — the parse-error gate is not wired in; note: {}",
         report.note
     );
     assert!(

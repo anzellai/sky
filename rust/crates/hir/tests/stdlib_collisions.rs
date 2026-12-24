@@ -43,6 +43,11 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     // `Config.keyValuePairs`. Listed in docs/migration/v0.34.md, "New stdlib
     // names" (`Config.dict` joins the `dict` entry below).
     "value keyValuePairs",
+    // v0.34.4 (#452): Sky.Core.String.map (Elm's name) beside List.map, Dict.map,
+    // Maybe.map and the other `map`s. A program that exposes String and one of
+    // them with `(..)` and uses the bare name gets `[E1012]`: write
+    // `String.map`. Listed in docs/migration/v0.34.md, "New stdlib names".
+    "value map",
     // v0.33.0: the security builders. Std.App, its Std.Live twins and the
     // Sky.Http.Server settings / routes share the builder names
     // (`withMaxBody`, `withHsts`, `withCsp`, …). A program that exposes two
