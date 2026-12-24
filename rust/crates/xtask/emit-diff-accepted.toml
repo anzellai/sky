@@ -6818,16 +6818,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 09-live-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/09-live-counter"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 09-live-counter: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -6926,16 +6916,6 @@ project = "examples/10-live-component"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 10-live-component: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/10-live-component"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 10-live-component: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -7366,16 +7346,6 @@ project = "examples/12-skyvote"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 12-skyvote: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/12-skyvote"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 12-skyvote: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -7818,16 +7788,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 13-skyshop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/13-skyshop"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 13-skyshop: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -7996,16 +7956,6 @@ project = "examples/18-job-queue"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 18-job-queue: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/18-job-queue"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 18-job-queue: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -8188,16 +8138,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 19-skyforum: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/19-skyforum"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 19-skyforum: old func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {...
 #     new func Sky_Core_List_any_[T1 any](v_0 func(T1) bool, v_1 []T1) bool {...
 [[accept]]
@@ -8238,16 +8178,6 @@ old_sha256 = "704bcf17b2145848e94e517deff8b604c7c2413c0f64b2095efddbbb7604ef92"
 new_sha256 = "81091bb4b8f82500425227ea15f5612f7899cdcd62c8b3f390154199858f6d9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 20-cli-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/20-cli-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "bdb09849582eddde5eb27c5f05c6db7e9d6cadb8d16d7c0fe8a649a29c9abe26"
-new_sha256 = "13d6627306df755de24efb1e1bbf1f3aa0050b9004a86a5d9212e012fe6373d3"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 21-tui-stopwatch: old _skyEntry := rt.AnyTaskRun(Std_App_runTui(Std_App_withOnKey(func(_e0 any) any { return Main_onKey(/*...
 #     new _skyEntry := rt.AnyTaskRun(Std_App_runTui(Std_App_withOnKey(func(_e0 any) any { return Main_onKey(/*...
 [[accept]]
@@ -8266,16 +8196,6 @@ project = "examples/21-tui-stopwatch"
 file = ".skyapp/terminal-tui/sky-out/main.go"
 old_sha256 = "368279f94f4a3ab252a02c508fcd78dccede4764e494e292867156f091840369"
 new_sha256 = "9248d17f503f4b82e75906d31b3ac1aa9ce2e90425094060484bb07e8c42f34d"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 21-tui-stopwatch: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/21-tui-stopwatch"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "bdb09849582eddde5eb27c5f05c6db7e9d6cadb8d16d7c0fe8a649a29c9abe26"
-new_sha256 = "13d6627306df755de24efb1e1bbf1f3aa0050b9004a86a5d9212e012fe6373d3"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 22-tui-stopwatch-ui: old return Std_App_withOnKey(func(_e0 any) any { return Main_onKey(/* generic erase */ rt.Coerce[Main_Ke...
@@ -8336,16 +8256,6 @@ project = "examples/22-tui-stopwatch-ui"
 file = ".skyapp/terminal-tui/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 22-tui-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/22-tui-stopwatch-ui"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 23-tui-todo: old return Std_App_withOnKey(func(_e0 any) any { return Main_onKey(/* generic erase */ rt.Coerce[Main_Ke...
@@ -8466,16 +8376,6 @@ project = "examples/23-tui-todo"
 file = ".skyapp/terminal-tui/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 23-tui-todo: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/23-tui-todo"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 24-tui-kitchen-sink: old return Std_App_withOnKey(func(_e0 any) any { return Main_onKey(/* generic erase */ rt.Coerce[Main_Ke...
@@ -8618,16 +8518,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 24-tui-kitchen-sink: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/24-tui-kitchen-sink"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 24-tui-kitchen-sink: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -8706,16 +8596,6 @@ project = "examples/25-sky-console"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 25-sky-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/25-sky-console"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 25-sky-console: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -8896,16 +8776,6 @@ project = "examples/26-ui-showcase"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 26-ui-showcase: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/26-ui-showcase"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 26-ui-showcase: old func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {...
@@ -9128,16 +8998,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 27-multi-session-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/27-multi-session-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 27-multi-session-chat: old func Std_App_routeParam(v_0 string, v_1 func(string) any) Std_App_Route {...
 #     new func Std_App_routeParam[T1 any](v_0 string, v_1 func(string) T1) Std_App_Route {...
 [[accept]]
@@ -9218,16 +9078,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 28-streaming-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/28-streaming-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 28-streaming-chat: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -9276,16 +9126,6 @@ project = "examples/29-webview-threejs-spike"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 29-webview-threejs-spike: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/29-webview-threejs-spike"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 29-webview-threejs-spike: old func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {...
@@ -9368,16 +9208,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 31-webview-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/31-webview-stopwatch-ui"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 31-webview-stopwatch-ui: old func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {...
 #     new func Sky_Core_List_any_[T1 any](v_0 func(T1) bool, v_1 []T1) bool {...
 [[accept]]
@@ -9456,16 +9286,6 @@ project = "examples/34-multi-tier-console"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 34-multi-tier-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/34-multi-tier-console"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 34-multi-tier-console: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -9938,16 +9758,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 37-composite-live-shop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/37-composite-live-shop"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 37-composite-live-shop: old func Std_App_routeParam(v_0 string, v_1 func(string) any) Std_App_Route {...
 #     new func Std_App_routeParam[T1 any](v_0 string, v_1 func(string) T1) Std_App_Route {...
 [[accept]]
@@ -10106,16 +9916,6 @@ project = "examples/38-composite-ui-multibackend"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 38-composite-ui-multibackend: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/38-composite-ui-multibackend"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 38-composite-ui-multibackend: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -10508,16 +10308,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 52-blog-analytics: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/52-blog-analytics"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 52-blog-analytics: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -10746,16 +10536,6 @@ project = "examples/61-app-kanban"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 61-app-kanban: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/61-app-kanban"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 62-app-notes: old return Std_App_withNotFound(struct{}{}, rt.AppWithLiveMsgType(Std_App_web(/* primitive join */ func(...
@@ -10996,16 +10776,6 @@ project = "examples/62-app-notes"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 62-app-notes: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/62-app-notes"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 63-app-chat: old return Std_App_withNotFound(struct{}{}, Std_App_web(/* primitive join */ func(_s any) struct{ Init f...
@@ -11258,16 +11028,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 63-app-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/63-app-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 64-app-native: old return Std_App_withNotFound(struct{}{}, rt.AppWithLiveMsgType(Std_App_web(/* primitive join */ func(...
 #     new return Std_App_withNotFound(struct{}{}, rt.AppWithLiveMsgType(Std_App_web[any, any](/* primitive joi...
 [[accept]]
@@ -11366,16 +11126,6 @@ project = "examples/64-app-native"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 64-app-native: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/64-app-native"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 66-slack-agent: old return Std_Codec_auto(Std_Ai_Provider_RawResponse_R{Choices: []Std_Ai_Provider_RawChoice_R{Std_Ai_Pr...
@@ -11568,16 +11318,6 @@ old_sha256 = "704bcf17b2145848e94e517deff8b604c7c2413c0f64b2095efddbbb7604ef92"
 new_sha256 = "81091bb4b8f82500425227ea15f5612f7899cdcd62c8b3f390154199858f6d9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 67-durable-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/67-durable-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "bdb09849582eddde5eb27c5f05c6db7e9d6cadb8d16d7c0fe8a649a29c9abe26"
-new_sha256 = "13d6627306df755de24efb1e1bbf1f3aa0050b9004a86a5d9212e012fe6373d3"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 67-durable-counter: old return Std_Codec_auto(Main_Model_R{Count: 0})...
 #     new return Std_Codec_auto[Main_Model_R](Main_Model_R{Count: 0})...
 [[accept]]
@@ -11596,16 +11336,6 @@ project = "examples/67-durable-counter"
 file = ".skyapp/terminal-cli/sky-out/main.go"
 old_sha256 = "39c1aabbd6a86c680b2506a01a27c92f894b733423fd98698588e2d6c958d68a"
 new_sha256 = "3e41553261a236caddfb68577592f32239365d9ec21dabe93c8d1cfbda5752f9"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 67-durable-counter: old return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
-#     new return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/67-durable-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "afabb5f5b9d49a522d5c6373acee088a97b0191643eb498d76f0f41cf6f39780"
-new_sha256 = "f84b9803bb96ef510d3c5cec3b56e67e86d8653295e68729d4095d564ef18295"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 67-durable-counter: old func Std_App_applyRestoreDefault(v_0 rt.SkyResult[Sky_Core_Error_Error, rt.SkyMaybe[any]], v_1 any) ...
@@ -12688,16 +12418,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 72-ai-support-desk: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/72-ai-support-desk"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 72-ai-support-desk: old return Std_Ai_Tool_typed("ticket_status", "The status and subject of a ticket, by its id", Std_Codec...
 #     new return Std_Ai_Tool_typed("ticket_status", "The status and subject of a ticket, by its id", Std_Codec...
 [[accept]]
@@ -13358,16 +13078,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 73-ai-train: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/73-ai-train"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 74-ai-cloud: old return Std_App_withConfig(Std_App_Config_WebConfig(func() Std_App_WebOpts_R { _u := Std_App_webDefau...
 #     new return Std_App_withConfig(Std_App_Config_WebConfig(func() Std_App_WebOpts_R { _u := Std_App_webDefau...
 [[accept]]
@@ -13938,16 +13648,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 74-ai-cloud: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/74-ai-cloud"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 75-ai-everywhere: old func Sky_Core_List_foldl(v_0 func(any) func(any) any, v_1 any, v_2 []any) any {...
 #     new func Sky_Core_List_foldl[T1 any, T2 any](v_0 func(T1) func(T2) T2, v_1 T2, v_2 []T1) T2 {...
 [[accept]]
@@ -14268,16 +13968,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 75-ai-everywhere: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/75-ai-everywhere"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 75-ai-everywhere: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -14528,16 +14218,6 @@ old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 77-demo-expenses: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/77-demo-expenses"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 77-demo-expenses: old func Sky_Core_List_any_(v_0 func(any) bool, v_1 []any) bool {...
 #     new func Sky_Core_List_any_[T1 any](v_0 func(T1) bool, v_1 []T1) bool {...
 [[accept]]
@@ -14606,16 +14286,6 @@ project = "examples/78-i18n-booking"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "27d0ade08c9026abf25be2c86d169b7076b81fece6b5ef507806eb6ef63ff671"
 new_sha256 = "9f2b594e5017a50eecefce1ef81ecdd9d77285eda6895c3fb40c295e5f4cd241"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 78-i18n-booking: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/78-i18n-booking"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "c0eb6756a8b2ede5577ec5b62ca186dc78eb20d76ad6325d185abc22006b86fe"
-new_sha256 = "c89ac36774c5355954062abf7b2bc49cf2d1823ddceb72500202c8ecb13095fc"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 78-i18n-booking: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -14795,16 +14465,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# billing-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/39-hub-demo/billing-app"
-file = "billing-app/.skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # billing-app: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -14865,16 +14525,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# frontend-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/39-hub-demo/frontend-app"
-file = "frontend-app/.skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # frontend-app: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -14908,24 +14558,10 @@ reason = "#229 an annotated polymorphic def is a Go generic and a direct call in
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-24"
-file = ".skyapp/web-app/.split/backend/sky-out/main.go"
-old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
-new_sha256 = "048ea0d5f807a5c62751f24d246a3fe242091bd04915f8b70b370620d1c47958"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
-[[accept_file]]
-base_tag = "v0.32.4"
-project = "bench-spa-24"
 file = ".skyapp/web-app/.split/frontend/sky-out/main.go"
 old_sha256 = "4efd13abb3fdf2720a9a64a6be3791d9a79e340e2ce349bca965e9fa2bd43ce9"
 new_sha256 = "92237c79903047570abea2cf7048da8657a0cf5358d780f3894f98f0e461954e"
 reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). Each Applied arm's union payload of a Resp alias that aliases another Resp record lowers to that record's Go type (rt.SkyResult[Sky_Core_Error_Error, Shared_Save3Resp_R]), not any (World::expand_variant_payload). Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs, rust/crates/codegen/tests/variant_alias_payload_and_set_declared.rs, tests/conformance/tests/CodecSetAndAliasPayloadConformanceTest.sky v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
-[[accept_file]]
-base_tag = "v0.32.4"
-project = "bench-spa-160"
-file = ".skyapp/web-app/.split/backend/sky-out/main.go"
-old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
-new_sha256 = "9a214c236c3c1d49aea1e2d61beec7771d868a5ecbee5236cad56adfb920fc80"
-reason = "v0.33.0 Sky.Spa trust redesign v2: promotion makes the arms Inc6, Toggle8 and Inc23 server arms (their RPC codecs, handlers, routes and Applied arms), and signed values add the tag check, claim and issue in each handler, the literal reach checks, the carry route, the signed field types, the seed-wins fields, the sky-tag-routes meta and a new wire hash. The file also carries the earlier line changes (v0.32.5 hold-free groups, checked Int, Error redaction, route limits, depth and stack guards, forge arm, security boot). The carry route reads the model through the kernels Spa_modelToJson and Spa_modelFromJson, so a model with a device key builds. Tests: rust/crates/sky/tests/spa_signed_flow.rs, rust/crates/sky/tests/spa_trust_flow.rs, runtime-go/rt/spa_trust_test.go, runtime-go/rt/spa_trust_carry_test.go, rust/crates/sky/tests/spa_hold_free_table.rs v0.33.1: the routed page field is Free (the client router sets it from the URL), so it has no tag check and no signed type. Test: spa_trust::tests::the_routed_page_field_is_free_even_when_a_server_arm_writes_it v0.33.3: the gob boot line also registers each stdlib-ADT container type as a nil pointer ((*T)(nil)), so a Sky.Live session store keeps translated text. Read diff: only that line changes, and it only gains (*T)(nil) entries. Tests: rust/crates/codegen/tests/gob_registration.rs, runtime-go/rt/live_store_adt_container_gob_test.go, rust/crates/sky/tests/stdlib_adt_payload_gob_boot.rs #230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-160"
@@ -15322,16 +14958,6 @@ project = "examples/16-skychess"
 file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
-# 16-skychess: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/16-skychess"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
 # 16-skychess: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
@@ -15934,16 +15560,6 @@ old_sha256 = "7645773ba180577d18a2eb8fbd83932b4e47aef0a061829366d39132bceffe34"
 new_sha256 = "25be204f7dc205792a592b6d541e16092b6e8b9de5ea2bb615739700ac94ab29"
 reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
 
-# 17-skymon: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/17-skymon"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "b371daf4b936c226489a9213337ac086f0c6afb3f054529450d33fa79489f49c"
-new_sha256 = "405390c80af97a02ee31a4787384162f19d757936f904cc16c5173634663dd9a"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
-
 # 17-skymon: old func Std_App_route(v_0 string, v_1 any) Std_App_Route {...
 #     new func Std_App_route[T1 any](v_0 string, v_1 T1) Std_App_Route {...
 [[accept]]
@@ -16045,4 +15661,391 @@ file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "169aa561068e2577fb9c87948f43ee191a15b88244ffbae0ac15f2375cf839b7"
 new_sha256 = "9eba1d83edf4886fb1aea3369090c92bbfacaabe4bdca7137597908be91359b7"
 reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
+
+
+# ---- v0.34.4 (#447): the Std.App record gains escapeTimeout ----
+
+# 09-live-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/09-live-counter"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 10-live-component: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/10-live-component"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 12-skyvote: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/12-skyvote"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 18-job-queue: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/18-job-queue"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 19-skyforum: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/19-skyforum"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 20-cli-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/20-cli-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
+new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 21-tui-stopwatch: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/21-tui-stopwatch"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
+new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 22-tui-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/22-tui-stopwatch-ui"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 23-tui-todo: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/23-tui-todo"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 24-tui-kitchen-sink: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/24-tui-kitchen-sink"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 25-sky-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/25-sky-console"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 26-ui-showcase: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/26-ui-showcase"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 27-multi-session-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/27-multi-session-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 28-streaming-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/28-streaming-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 29-webview-threejs-spike: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/29-webview-threejs-spike"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 31-webview-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/31-webview-stopwatch-ui"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 34-multi-tier-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/34-multi-tier-console"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 37-composite-live-shop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/37-composite-live-shop"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 38-composite-ui-multibackend: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/38-composite-ui-multibackend"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 52-blog-analytics: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/52-blog-analytics"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 61-app-kanban: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/61-app-kanban"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 62-app-notes: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/62-app-notes"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 63-app-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/63-app-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 64-app-native: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/64-app-native"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 67-durable-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/67-durable-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
+new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 67-durable-counter: old return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
+#     new return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/67-durable-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "0a051973dc03f5189df0313deb4b0449ebfa5c0b4699caf277b60576f96a060c"
+new_sha256 = "cf047153ac9cdac99d9e5baf2da388095b74a716f4280e93196200e82e6934d8"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 72-ai-support-desk: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/72-ai-support-desk"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 73-ai-train: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/73-ai-train"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 74-ai-cloud: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/74-ai-cloud"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 75-ai-everywhere: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 77-demo-expenses: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/77-demo-expenses"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 78-i18n-booking: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/78-i18n-booking"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
+new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# billing-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/39-hub-demo/billing-app"
+file = "billing-app/.skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# frontend-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/39-hub-demo/frontend-app"
+file = "frontend-app/.skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
+new_sha256 = "0f6c7aa479ab6f4c9d39d8b3b80d5353a5901fd3b0f95315adbbd064469dd436"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
+new_sha256 = "522f71406eb763984f1ab4445a9f34e318158527cefa37379a34e2bd54b43ca6"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
+# 13-skyshop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/13-skyshop"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 16-skychess: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/16-skychess"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+
+# 17-skymon: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/17-skymon"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
+new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
+reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
 
