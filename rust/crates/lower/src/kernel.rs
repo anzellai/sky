@@ -253,6 +253,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Dict", "fromList", "rt.Dict_fromList"),
     ("Dict", "map", "rt.Dict_map"),
     ("Dict", "foldl", "rt.Dict_foldl"),
+    // v0.34.4 (#454).
+    ("Dict", "filter", "rt.Dict_filter"),
     ("Dict", "union", "rt.Dict_union"),
     ("Dict", "size", "rt.Dict_size"),
     ("Dict", "isEmpty", "rt.Dict_isEmpty"),

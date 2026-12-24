@@ -454,12 +454,12 @@ laneHeader accent name countStr =
         [ Ui.width Ui.fill, Ui.spacing 8, Ui.centerY ]
         [ -- A small accent chip so each lane reads as its own column at a glance.
           Ui.el
-            [ Ui.width (Ui.px 10)
-            , Ui.height (Ui.px 10)
-            , Background.color accent
-            , Border.rounded 999
-            ]
-            Ui.none
+              [ Ui.width (Ui.px 10)
+              , Ui.height (Ui.px 10)
+              , Background.color accent
+              , Border.rounded 999
+              ]
+              Ui.none
         , Ui.el [ Font.size 15, Font.bold, Font.color ink ] (Ui.text name)
         , Ui.el [ Ui.width Ui.fill ] Ui.none
         , pill (Ui.rgb 226 232 240) muted countStr

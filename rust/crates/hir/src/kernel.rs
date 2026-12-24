@@ -239,7 +239,7 @@ pub const PRELUDE_QUALIFIERS: &[(&str, &[&str])] = &[
         "Dict",
         &[
             "empty", "insert", "get", "remove", "member", "keys", "values", "toList", "fromList",
-            "map", "foldl", "union",
+            "map", "foldl", "filter", "union",
         ],
     ),
     (

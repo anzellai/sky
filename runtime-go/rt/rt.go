@@ -6247,6 +6247,36 @@ func dictMapKeyed(fn any, dict any, kind dictKeyKind) any {
 	return dictBuild(keys, vals, asSkyDict(dict).dictForeign())
 }
 
+// dictFilterKeyed keeps the entries for which fn key value is True (Elm's
+// Dict.filter, #454), handing fn the key decoded to its Sky type as
+// dictMapKeyed does. The result is built from the kept entries, so the old
+// dict is unchanged.
+func dictFilterKeyed(fn any, dict any, kind dictKeyKind) any {
+	StackGuard()
+	ents := dictEntries(dict, kind)
+	keys := make([]string, 0, len(ents))
+	vals := make([]any, 0, len(ents))
+	for _, e := range ents {
+		requireDecodableDictKey("Dict.filter", fn, e.key)
+		if AsBool(SkyCall(SkyCall(fn, e.key), e.val)) {
+			keys = append(keys, e.raw)
+			vals = append(vals, e.val)
+		}
+	}
+	return dictBuild(keys, vals, asSkyDict(dict).dictForeign())
+}
+
+// Dict_filter — the un-routed entry point; see Dict_map for why the key type
+// comes off the callback.
+func Dict_filter(fn any, dict any) any {
+	return dictFilterKeyed(fn, dict, dictKeyKindForFn(fn))
+}
+
+func Dict_filterIntKey(fn any, dict any) any   { return dictFilterKeyed(fn, dict, dictKeyInt) }
+func Dict_filterFloatKey(fn any, dict any) any { return dictFilterKeyed(fn, dict, dictKeyFloat) }
+func Dict_filterCharKey(fn any, dict any) any  { return dictFilterKeyed(fn, dict, dictKeyChar) }
+func Dict_filterBoolKey(fn any, dict any) any  { return dictFilterKeyed(fn, dict, dictKeyBool) }
+
 // ── Compiler-routed entry points ───────────────────────────────────
 //
 // One per (operation, key type). The compiler emits these in place of the

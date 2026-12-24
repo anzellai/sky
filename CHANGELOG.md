@@ -45,6 +45,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   for every operator. It is now the operator as a two-argument function, as
   in Elm: `List.map2 (::) heads tails`, `List.foldl (+) 0 xs`,
   `List.foldr (::) [] xs`. `(::) : a -> List a -> List a`.
+- **`sky fmt` formats a list or record with a comment after `[` or `,`
+  (#455).** A line comment right after `[`, `(`, `{` or `,` made `sky fmt`
+  keep the whole declaration as written, with a warning. The declaration is
+  now formatted and the comment stays after its separator, with the element
+  on the next line. Files with such a comment change the first time they are
+  formatted.
 - **A Msg payload record that has some of the Model's fields is its own type.**
   Found while testing `Sub.terminalSize`: `Resized { cols : Int, rows : Int }`
   beside a Model with `cols` and `rows` was typed as the Model in the
@@ -60,6 +66,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   last line with no newline too) and `Ok Nothing` at the end of input.
   `readLine` is unchanged, and its doc comment now says what it gives at the
   end of input.
+- **`Dict.filter` (#454).** `Dict.filter : (k -> v -> Bool) -> Dict k v ->
+  Dict k v`, as in Elm: keep the entries whose test is `True`. The test
+  gets each key as its Sky type, also in a key-polymorphic helper.
 - **`String.map` (#452).** `String.map : (Char -> Char) -> String -> String`,
   as in Elm, O(n).
 
@@ -87,7 +96,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### New names
 
-- `String.map` shares its name with `List.map` and the other `map`s, and
+- `String.map` shares its name with `List.map` and the other `map`s,
+  `Dict.filter` with `List.filter` and the other `filter`s, and
   `Config.dict` and `Config.keyValuePairs` share their names with
   `Json.Decode`. A module that imports both `Std.Config` and
   `Sky.Core.Json.Decode` with `exposing (..)` and writes a bare `dict` or

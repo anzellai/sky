@@ -19,7 +19,7 @@
 -- Lookup-shaped operations (`get`, `member`, `insert`, `remove`) encode
 -- the probe the same way and so agree for any key type. The operations
 -- that let the key back OUT — `toList`, `keys`, `values`, `foldl`,
--- `map` — decode it back to the Sky type. The encoded key carries its
+-- `map`, `filter` — decode it back to the Sky type. The encoded key carries its
 -- own kind tag, so the decode needs no type information from the call
 -- site: it is just as correct inside a key-polymorphic helper
 -- (`f : Dict k v -> …`), where the compiler has erased `k`, as it is
@@ -54,6 +54,7 @@ module Sky.Core.Dict exposing
     , fromList
     , map
     , foldl
+    , filter
     , union
     )
 
@@ -178,6 +179,19 @@ map =
 foldl : (k -> v -> a -> a) -> a -> Dict k v -> a
 foldl =
     Ffi.kernel "Dict_foldl"
+
+
+-- | `filter test d` — keep the entries for which `test k v` is `True`.
+-- `test` receives each key as its Sky type.
+--
+--     Dict.filter (\k _ -> k > 1) (Dict.fromList [ ( 1, "a" ), ( 2, "b" ) ])
+--         == Dict.fromList [ ( 2, "b" ) ]
+--
+-- Cost: O(n log n): the keys are sorted on every call, and the result is
+-- built from the kept entries.
+filter : (k -> v -> Bool) -> Dict k v -> Dict k v
+filter =
+    Ffi.kernel "Dict_filter"
 
 
 -- | `union a b` — merge two dictionaries. `a`'s bindings win on

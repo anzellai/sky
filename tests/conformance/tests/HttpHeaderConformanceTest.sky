@@ -59,43 +59,66 @@ tests : List Test
 tests =
     [ -- ─── Server.header ─────────────────────────────────────────
       Test.test
-        "Server.header: the canonical name finds a canonical key"
-        (\_ -> Test.equal (Just "k1") (Server.header "X-Sky-Api-Key" canonicalRequest))
+          "Server.header: the canonical name finds a canonical key"
+          (\_ ->
+              Test.equal
+                  (Just "k1")
+                  (Server.header "X-Sky-Api-Key" canonicalRequest))
     , Test.test
-        "Server.header: a lower-case name finds a canonical key"
-        (\_ -> Test.equal (Just "k1") (Server.header "x-sky-api-key" canonicalRequest))
+          "Server.header: a lower-case name finds a canonical key"
+          (\_ ->
+              Test.equal
+                  (Just "k1")
+                  (Server.header "x-sky-api-key" canonicalRequest))
     , Test.test
-        "Server.header: an upper-case name finds a canonical key"
-        (\_ -> Test.equal (Just "k1") (Server.header "X-SKY-API-KEY" canonicalRequest))
+          "Server.header: an upper-case name finds a canonical key"
+          (\_ ->
+              Test.equal
+                  (Just "k1")
+                  (Server.header "X-SKY-API-KEY" canonicalRequest))
     , Test.test
-        "Server.header: the canonical name finds a lower-case key in a hand-built request"
-        (\_ -> Test.equal (Just "k2") (Server.header "X-Sky-Api-Key" lowerRequest))
+          "Server.header: the canonical name finds a lower-case key in a hand-built request"
+          (\_ ->
+              Test.equal
+                  (Just "k2")
+                  (Server.header "X-Sky-Api-Key" lowerRequest))
     , Test.test
-        "Server.header: a webhook signature header in any case"
-        (\_ -> Test.equal (Just "t=1,v1=abc") (Server.header "Stripe-Signature" lowerRequest))
+          "Server.header: a webhook signature header in any case"
+          (\_ ->
+              Test.equal
+                  (Just "t=1,v1=abc")
+                  (Server.header "Stripe-Signature" lowerRequest))
     , Test.test
-        "Server.header: an absent header is Nothing"
-        (\_ -> Test.equal Nothing (Server.header "Authorization" lowerRequest))
-
+          "Server.header: an absent header is Nothing"
+          (\_ -> Test.equal Nothing (Server.header "Authorization" lowerRequest))
     -- ─── Http.header ───────────────────────────────────────────
     , Test.test
-        "Http.header: the canonical name finds a canonical key"
-        (\_ -> Test.equal (Just "r1") (Http.header "X-Request-Id" canonicalResponse))
+          "Http.header: the canonical name finds a canonical key"
+          (\_ ->
+              Test.equal
+                  (Just "r1")
+                  (Http.header "X-Request-Id" canonicalResponse))
     , Test.test
-        "Http.header: a lower-case name finds a canonical key"
-        (\_ -> Test.equal (Just "r1") (Http.header "x-request-id" canonicalResponse))
+          "Http.header: a lower-case name finds a canonical key"
+          (\_ ->
+              Test.equal
+                  (Just "r1")
+                  (Http.header "x-request-id" canonicalResponse))
     , Test.test
-        "Http.header: the spelling a server uses (ETag) finds the canonical Etag"
-        (\_ -> Test.equal (Just "\"v1\"") (Http.header "ETag" canonicalResponse))
+          "Http.header: the spelling a server uses (ETag) finds the canonical Etag"
+          (\_ ->
+              Test.equal (Just "\"v1\"") (Http.header "ETag" canonicalResponse))
     , Test.test
-        "Http.header: the canonical name finds a lower-case key in a mocked response"
-        (\_ ->
-            Test.equal
-                (Just "text/csv")
-                (Http.header "Content-Type" (response [ ( "content-type", "text/csv" ) ])))
+          "Http.header: the canonical name finds a lower-case key in a mocked response"
+          (\_ ->
+              Test.equal
+                  (Just "text/csv")
+                  (Http.header
+                      "Content-Type"
+                      (response [ ( "content-type", "text/csv" ) ])))
     , Test.test
-        "Http.header: an absent header is Nothing"
-        (\_ -> Test.equal Nothing (Http.header "Retry-After" canonicalResponse))
+          "Http.header: an absent header is Nothing"
+          (\_ -> Test.equal Nothing (Http.header "Retry-After" canonicalResponse))
     ]
 
 

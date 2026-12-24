@@ -957,12 +957,24 @@ impl Printer {
                     None => "()".to_string(),
                 }
             }
-            Expr::List(l) => {
-                self.fmt_collection(col, "[ ", ", ", "]", "[]", expr_children(l.syntax()))
-            }
-            Expr::Tuple(t) => {
-                self.fmt_collection(col, "( ", ", ", ")", "()", expr_children(t.syntax()))
-            }
+            Expr::List(l) => self.fmt_collection(
+                col,
+                "[ ",
+                ", ",
+                "]",
+                "[]",
+                expr_children(l.syntax()),
+                l.syntax(),
+            ),
+            Expr::Tuple(t) => self.fmt_collection(
+                col,
+                "( ",
+                ", ",
+                ")",
+                "()",
+                expr_children(t.syntax()),
+                t.syntax(),
+            ),
             Expr::Record(r) => self.fmt_record(col, r),
             Expr::RecordUpdate(r) => self.fmt_record_update(col, r),
             Expr::Call(c) => self.fmt_call(col, c),
@@ -983,19 +995,22 @@ impl Printer {
         close: &str,
         empty: &str,
         elems: Vec<Expr>,
+        node: &SyntaxNode,
     ) -> String {
         if elems.is_empty() {
             return empty.to_string();
         }
         let elem_col = col + 2;
+        let seps = separator_comments(node);
         let mut pairs: Vec<(String, String)> = Vec::new();
-        for e in &elems {
+        for (k, e) in elems.iter().enumerate() {
             let line = self.line_of_node(e.syntax());
             let drained = self.drain_before(col, line);
-            let s = self.fmt_expr(elem_col, e);
+            let s = after_separator(seps.get(k), elem_col, self.fmt_expr(elem_col, e));
             pairs.push((drained, s));
         }
-        let any_drained = pairs.iter().any(|(d, _)| !d.is_empty());
+        let any_drained =
+            pairs.iter().any(|(d, _)| !d.is_empty()) || seps.iter().any(Option::is_some);
         let items: Vec<&str> = pairs.iter().map(|(_, s)| s.as_str()).collect();
         let one_line = format!("{open}{} {}", items.join(sep), close.trim());
         let fits = !any_drained
@@ -1014,8 +1029,9 @@ impl Printer {
             return "{}".to_string();
         }
         let elem_col = col + 2;
+        let seps = separator_comments(r.syntax());
         let mut pairs: Vec<(String, String)> = Vec::new();
-        for (name_node, value) in &fields {
+        for (k, (name_node, value)) in fields.iter().enumerate() {
             let line = line_of(
                 &self.line_starts,
                 usize::from(name_node.text_range().start()),
@@ -1048,9 +1064,11 @@ impl Printer {
                 }
                 None => name,
             };
+            let s = after_separator(seps.get(k), elem_col, s);
             pairs.push((drained, s));
         }
-        let any_drained = pairs.iter().any(|(d, _)| !d.is_empty());
+        let any_drained =
+            pairs.iter().any(|(d, _)| !d.is_empty()) || seps.iter().any(Option::is_some);
         let items: Vec<&String> = pairs.iter().map(|(_, s)| s).collect();
         let one_line = format!(
             "{{ {} }}",
@@ -1575,6 +1593,53 @@ fn strip_leading_indent(col: usize, s: &str) -> String {
         s.chars().skip(col).collect()
     } else {
         s.to_string()
+    }
+}
+
+/// For each element of a list, tuple or record `node`, the line comment that
+/// follows its separator (the opening `[` / `(` / `{` for the first element, the
+/// `,` before it for the others) on the separator's own line, if any (#455):
+///
+/// ```text
+/// [ -- movement
+///   "h"
+/// , -- editing
+///   "i"
+/// ]
+/// ```
+///
+/// The printer writes it back right after the separator, so it keeps both of
+/// its anchors (the separator and the element) and the declaration is formatted
+/// instead of kept as written.
+fn separator_comments(node: &SyntaxNode) -> Vec<Option<String>> {
+    node.children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| {
+            matches!(
+                t.kind(),
+                SyntaxKind::LBrack | SyntaxKind::LParen | SyntaxKind::LBrace | SyntaxKind::Comma
+            )
+        })
+        .map(|sep| {
+            let mut cur = sep.next_token();
+            while let Some(t) = cur {
+                match t.kind() {
+                    SyntaxKind::Whitespace => cur = t.next_token(),
+                    SyntaxKind::LineComment => return Some(t.text().trim_end().to_string()),
+                    _ => return None,
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// An element rendered after its separator comment: the comment on the
+/// separator's line, the element on the next line at `elem_col`.
+fn after_separator(comment: Option<&Option<String>>, elem_col: usize, elem: String) -> String {
+    match comment {
+        Some(Some(c)) => format!("{c}\n{}{elem}", indent(elem_col)),
+        _ => elem,
     }
 }
 

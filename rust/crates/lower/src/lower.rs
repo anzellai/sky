@@ -3428,7 +3428,7 @@ impl<'a> Ctx<'a> {
     ///
     /// * `toList` / `keys` hand the key to the caller — undecoded, the caller's
     ///   `rt.AsListT[rune]` turned "97" into char code 0 (issue #174).
-    /// * `foldl` / `map` hand the key to a user function whose first parameter
+    /// * `foldl` / `map` / `filter` hand the key to a user function whose first parameter
     ///   the lowering already typed `int` / `rune` — undecoded, that is a
     ///   `skyCallDirect` panic from well-typed Sky (issue #174).
     /// * `values` returns no key, but its ORDER is the key order, and "10"
@@ -3444,7 +3444,7 @@ impl<'a> Ctx<'a> {
         // some other argument sits at that index — off this path.
         let (arity, dict_arg) = match base {
             "rt.Dict_toList" | "rt.Dict_keys" | "rt.Dict_values" => (1, 0),
-            "rt.Dict_map" => (2, 1),
+            "rt.Dict_map" | "rt.Dict_filter" => (2, 1),
             "rt.Dict_foldl" => (3, 2),
             _ => return None,
         };

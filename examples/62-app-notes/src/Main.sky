@@ -346,49 +346,47 @@ sidebar model =
         , Ui.clip
         ]
         [ -- search box
-          Ui.el [ Ui.width Ui.fill, Ui.paddingXY 12 12 ]
-            (Ui.input
-                [ hid "search-input"
-                , Ui.width Ui.fill
-                , Ui.paddingXY 12 10
-                , Font.size 14
-                , Background.color pageBg
-                , Border.width 1
-                , Border.color borderCol
-                , Border.rounded 8
-                , Ui.htmlAttribute "value" model.query
-                , Ui.htmlAttribute "placeholder" "Search notes"
-                , Ev.onInput Search
-                ]
-            )
-
+          Ui.el
+              [ Ui.width Ui.fill, Ui.paddingXY 12 12 ]
+              (Ui.input
+                  [ hid "search-input"
+                  , Ui.width Ui.fill
+                  , Ui.paddingXY 12 10
+                  , Font.size 14
+                  , Background.color pageBg
+                  , Border.width 1
+                  , Border.color borderCol
+                  , Border.rounded 8
+                  , Ui.htmlAttribute "value" model.query
+                  , Ui.htmlAttribute "placeholder" "Search notes"
+                  , Ev.onInput Search
+                  ])
         -- the note list SCROLLS inside the sidebar (not the page): height fill +
         -- scrollbarY, so a long list never grows the viewport.
         , Ui.column
-            [ hid "note-list"
-            , Ui.width Ui.fill
-            , Ui.height Ui.fill
-            , Ui.scrollbarY
-            , Ui.spacing 8
-            , Ui.paddingXY 12 4
-            ]
-            (List.map (noteCard model) (visibleNotes model))
-
+              [ hid "note-list"
+              , Ui.width Ui.fill
+              , Ui.height Ui.fill
+              , Ui.scrollbarY
+              , Ui.spacing 8
+              , Ui.paddingXY 12 4
+              ]
+              (List.map (noteCard model) (visibleNotes model))
         -- "New note" button pinned at the bottom of the sidebar.
-        , Ui.el [ Ui.width Ui.fill, Ui.padding 12 ]
-            (Ui.button
-                [ hid "new-btn"
-                , Ui.width Ui.fill
-                , Ui.paddingXY 16 12
-                , Font.center
-                , Font.semiBold
-                , Font.color white
-                , Background.color accent
-                , Border.rounded 10
-                , Background.hoverColor (Ui.rgb255 67 56 202)
-                ]
-                { onPress = Just Create, label = Ui.text "+  New note" }
-            )
+        , Ui.el
+              [ Ui.width Ui.fill, Ui.padding 12 ]
+              (Ui.button
+                  [ hid "new-btn"
+                  , Ui.width Ui.fill
+                  , Ui.paddingXY 16 12
+                  , Font.center
+                  , Font.semiBold
+                  , Font.color white
+                  , Background.color accent
+                  , Border.rounded 10
+                  , Background.hoverColor (Ui.rgb255 67 56 202)
+                  ]
+                  { onPress = Just Create, label = Ui.text "+  New note" })
         ]
 
 

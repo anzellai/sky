@@ -191,9 +191,24 @@ buildDict173 items =
         items
 
 
+keepAbove : comparable -> Dict comparable v -> Dict comparable v
+keepAbove low d =
+    Dict.filter (\k _ -> k > low) d
+
+
 tests : List Test
 tests =
-    [ -- #173: annotated `Dict k (List Record)` return must NOT come back empty.
+    [ Test.test "Dict.filter keeps the entries whose test is True, with an Int key as an Int (#454)"
+        (\_ ->
+            Test.equal
+                ( [ ( 2, "b" ), ( 10, "c" ) ], [ ( "x", 1 ) ], 0 )
+                ( Dict.toList (Dict.filter (\k _ -> k > 1) (Dict.fromList [ ( 1, "a" ), ( 2, "b" ), ( 10, "c" ) ]))
+                , Dict.toList (Dict.filter (\_ v -> v < 2) (Dict.fromList [ ( "x", 1 ), ( "y", 2 ) ]))
+                , Dict.size (Dict.filter (\_ _ -> True) Dict.empty)
+                ))
+    , Test.test "Dict.filter in a key-polymorphic helper decodes the key"
+        (\_ -> Test.equal [ 'b' ] (Dict.keys (keepAbove 'a' (Dict.fromList [ ( 'a', 1 ), ( 'b', 2 ) ]))))
+    , -- #173: annotated `Dict k (List Record)` return must NOT come back empty.
       Test.test "#173 annotated Dict Int (List Record) is non-empty"
         (\_ -> Test.equal False (Dict.isEmpty (buildDict173 [ { name = "a", value = 10 } ])))
     , Test.test "#173 annotated Dict Int (List Record) has the inserted entry"

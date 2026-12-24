@@ -233,124 +233,232 @@ bytesRoundTrip =
 tests : List Test
 tests =
     [ -- ─── Sky.Core.File ───────────────────────────────────────────
-      Test.test "writeBytes then readFileBytes keeps non-UTF-8 bytes"
-        (\_ -> Test.equal (Ok [ 137, 80, 78, 71, 0, 255, 254, 128, 10 ]) bytesRoundTrip)
-    , Test.test "writeBytes then readFile keeps the exact length in bytes"
-        (\_ ->
-            Test.equal (Ok 9)
-                (case Bytes.fromBase64 "iVBORwD//oAK" of
-                    Nothing ->
-                        Ok 0
+      Test.test
+          "writeBytes then readFileBytes keeps non-UTF-8 bytes"
+          (\_ ->
+              Test.equal
+                  (Ok [ 137, 80, 78, 71, 0, 255, 254, 128, 10 ])
+                  bytesRoundTrip)
+    , Test.test
+          "writeBytes then readFile keeps the exact length in bytes"
+          (\_ ->
+              Test.equal
+                  (Ok 9)
+                  (case Bytes.fromBase64 "iVBORwD//oAK" of
 
-                    Just blob ->
-                        fixture
-                            (\dir ->
-                                File.writeBytes (dir ++ "/b2.bin") blob
-                                    |> Task.andThen (\_ -> File.readFile (dir ++ "/b2.bin"))
-                                    |> Task.map Bytes.length)))
-    , Test.test "stat: a regular file is File, with its size"
-        (\_ ->
-            Test.equal (Ok ( File, 5 ))
-                (fixture (\dir -> File.stat (dir ++ "/root/sub/f.txt") |> Task.map (\i -> ( i.kind, i.size )))))
-    , Test.test "stat: a directory is Directory"
-        (\_ -> Test.equal (Ok Directory) (kindOf "/root/sub" File.stat))
-    , Test.test "stat follows a symlink to its target"
-        (\_ -> Test.equal (Ok File) (kindOf "/root/link" File.stat))
-    , Test.test "lstat describes the symlink itself"
-        (\_ -> Test.equal (Ok Symlink) (kindOf "/root/link" File.lstat))
-    , Test.test "readLink returns the stored target"
-        (\_ -> Test.equal (Ok "sub/f.txt") (fixture (\dir -> File.readLink (dir ++ "/root/link"))))
-    , Test.test "realPath resolves the link"
-        (\_ ->
-            Test.equal (Ok True)
-                (fixture
-                    (\dir ->
-                        File.realPath (dir ++ "/root/./sub/../link")
-                            |> Task.map (\p -> p == dir ++ "/root/sub/f.txt"))))
-    , Test.test "chmod sets the permission bits stat reports"
-        (\_ ->
-            Test.equal (Ok 384)
-                (fixture
-                    (\dir ->
-                        File.chmod (File.permissions 6 0 0) (dir ++ "/root/sub/f.txt")
-                            |> Task.andThen (\_ -> File.stat (dir ++ "/root/sub/f.txt"))
-                            |> Task.map .mode)))
-    , Test.test "permissions 6 4 4 is octal 644"
-        (\_ -> Test.equal 420 (File.permissions 6 4 4))
-    , Test.test "permissions: a digit outside 0 to 7 gives a mode chmod refuses"
-        (\_ ->
-            Test.expectErrorKind Error.InvalidInput
-                (fixture (\dir -> File.chmod (File.permissions 9 -1 5) (dir ++ "/root/sub/f.txt"))))
-    , Test.test "readFileLimit: a limit below 1 is InvalidInput, not the whole file"
-        (\_ ->
-            Test.expectErrorKind Error.InvalidInput
-                (fixture (\dir -> File.readFileLimit (dir ++ "/root/sub/f.txt") -1)))
-    , Test.test "stat of a missing path is NotFound"
-        (\_ -> Test.expectErrorKind Error.NotFound (kindOf "/nope" File.stat))
-    , Test.test "remove of a missing path is NotFound, not Ffi"
-        (\_ -> Test.expectErrorKind Error.NotFound (fixture (\dir -> File.remove (dir ++ "/nope"))))
-    , Test.test "readDir of a missing path is NotFound, not Ffi"
-        (\_ -> Test.expectErrorKind Error.NotFound (fixture (\dir -> File.readDir (dir ++ "/nope"))))
-    , Test.test "readFile of a missing path is NotFound, not Ffi"
-        (\_ -> Test.expectErrorKind Error.NotFound (fixture (\dir -> File.readFile (dir ++ "/nope"))))
-    , Test.test "mkdirAll under a regular file is Io, not Ffi"
-        (\_ -> Test.expectErrorKind Error.Io (fixture (\dir -> File.mkdirAll (dir ++ "/root/sub/f.txt/x"))))
-    , Test.test "resolveWithin: a path inside the root"
-        (\_ -> Test.equal (Ok "/root/sub/f.txt") (withinRel "sub/f.txt"))
-    , Test.test "resolveWithin: a link inside the root is followed"
-        (\_ -> Test.equal (Ok "/root/sub/f.txt") (withinRel "link"))
-    , Test.test "resolveWithin: a path that does not exist yet"
-        (\_ -> Test.equal (Ok "/root/sub/new/file.txt") (withinRel "sub/new/file.txt"))
-    , Test.test "resolveWithin: .. out of the root is PermissionDenied"
-        (\_ -> Test.expectErrorKind Error.PermissionDenied (within "../outside/secret"))
-    , Test.test "resolveWithin: a symlink out of the root is PermissionDenied"
-        (\_ -> Test.expectErrorKind Error.PermissionDenied (within "escape/secret"))
-    , Test.test "resolveWithin: an absolute path outside is PermissionDenied"
-        (\_ -> Test.expectErrorKind Error.PermissionDenied (within "/"))
-    , Test.test "resolveWithin: an empty root is InvalidInput, not the working directory"
-        (\_ -> Test.expectErrorKind Error.InvalidInput (Task.run (File.resolveWithin "" "x")))
-    , Test.test "resolveWithin: .. after a missing component cannot hide a symlink"
-        (\_ ->
-            Test.expectErrorKind Error.PermissionDenied
-                (fixture (\dir -> File.resolveWithin (dir ++ "/root") (dir ++ "/root/nothere/../escape/secret"))))
+                      Nothing ->
+                          Ok 0
 
+                      Just blob ->
+                          fixture
+                              (\dir ->
+                                  File.writeBytes (dir ++ "/b2.bin") blob
+                                      |> Task.andThen
+                                             (\_ ->
+                                                 File.readFile
+                                                     (dir ++ "/b2.bin"))
+                                      |> Task.map Bytes.length)))
+    , Test.test
+          "stat: a regular file is File, with its size"
+          (\_ ->
+              Test.equal
+                  (Ok ( File, 5 ))
+                  (fixture
+                      (\dir ->
+                          File.stat (dir ++ "/root/sub/f.txt")
+                              |> Task.map (\i -> ( i.kind, i.size )))))
+    , Test.test
+          "stat: a directory is Directory"
+          (\_ -> Test.equal (Ok Directory) (kindOf "/root/sub" File.stat))
+    , Test.test
+          "stat follows a symlink to its target"
+          (\_ -> Test.equal (Ok File) (kindOf "/root/link" File.stat))
+    , Test.test
+          "lstat describes the symlink itself"
+          (\_ -> Test.equal (Ok Symlink) (kindOf "/root/link" File.lstat))
+    , Test.test
+          "readLink returns the stored target"
+          (\_ ->
+              Test.equal
+                  (Ok "sub/f.txt")
+                  (fixture (\dir -> File.readLink (dir ++ "/root/link"))))
+    , Test.test
+          "realPath resolves the link"
+          (\_ ->
+              Test.equal
+                  (Ok True)
+                  (fixture
+                      (\dir ->
+                          File.realPath (dir ++ "/root/./sub/../link")
+                              |> Task.map (\p -> p == dir ++ "/root/sub/f.txt"))))
+    , Test.test
+          "chmod sets the permission bits stat reports"
+          (\_ ->
+              Test.equal
+                  (Ok 384)
+                  (fixture
+                      (\dir ->
+                          File.chmod
+                              (File.permissions 6 0 0)
+                              (dir ++ "/root/sub/f.txt")
+                              |> Task.andThen
+                                     (\_ -> File.stat (dir ++ "/root/sub/f.txt"))
+                              |> Task.map .mode)))
+    , Test.test
+          "permissions 6 4 4 is octal 644"
+          (\_ -> Test.equal 420 (File.permissions 6 4 4))
+    , Test.test
+          "permissions: a digit outside 0 to 7 gives a mode chmod refuses"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.InvalidInput
+                  (fixture
+                      (\dir ->
+                          File.chmod
+                              (File.permissions 9 (-1) 5)
+                              (dir ++ "/root/sub/f.txt"))))
+    , Test.test
+          "readFileLimit: a limit below 1 is InvalidInput, not the whole file"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.InvalidInput
+                  (fixture
+                      (\dir -> File.readFileLimit (dir ++ "/root/sub/f.txt") (-1))))
+    , Test.test
+          "stat of a missing path is NotFound"
+          (\_ -> Test.expectErrorKind Error.NotFound (kindOf "/nope" File.stat))
+    , Test.test
+          "remove of a missing path is NotFound, not Ffi"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.NotFound
+                  (fixture (\dir -> File.remove (dir ++ "/nope"))))
+    , Test.test
+          "readDir of a missing path is NotFound, not Ffi"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.NotFound
+                  (fixture (\dir -> File.readDir (dir ++ "/nope"))))
+    , Test.test
+          "readFile of a missing path is NotFound, not Ffi"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.NotFound
+                  (fixture (\dir -> File.readFile (dir ++ "/nope"))))
+    , Test.test
+          "mkdirAll under a regular file is Io, not Ffi"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.Io
+                  (fixture (\dir -> File.mkdirAll (dir ++ "/root/sub/f.txt/x"))))
+    , Test.test
+          "resolveWithin: a path inside the root"
+          (\_ -> Test.equal (Ok "/root/sub/f.txt") (withinRel "sub/f.txt"))
+    , Test.test
+          "resolveWithin: a link inside the root is followed"
+          (\_ -> Test.equal (Ok "/root/sub/f.txt") (withinRel "link"))
+    , Test.test
+          "resolveWithin: a path that does not exist yet"
+          (\_ ->
+              Test.equal
+                  (Ok "/root/sub/new/file.txt")
+                  (withinRel "sub/new/file.txt"))
+    , Test.test
+          "resolveWithin: .. out of the root is PermissionDenied"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.PermissionDenied
+                  (within "../outside/secret"))
+    , Test.test
+          "resolveWithin: a symlink out of the root is PermissionDenied"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.PermissionDenied
+                  (within "escape/secret"))
+    , Test.test
+          "resolveWithin: an absolute path outside is PermissionDenied"
+          (\_ -> Test.expectErrorKind Error.PermissionDenied (within "/"))
+    , Test.test
+          "resolveWithin: an empty root is InvalidInput, not the working directory"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.InvalidInput
+                  (Task.run (File.resolveWithin "" "x")))
+    , Test.test
+          "resolveWithin: .. after a missing component cannot hide a symlink"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.PermissionDenied
+                  (fixture
+                      (\dir ->
+                          File.resolveWithin
+                              (dir ++ "/root")
+                              (dir ++ "/root/nothere/../escape/secret"))))
     -- ─── Std.Sync ─────────────────────────────────────────────────
-    , Test.test "Ref: 100 parallel updates all land"
-        (\_ -> Test.equal (Ok 100) counterAfterParallelUpdates)
-    , Test.test "Ref: compareAndSwap with the wrong value does nothing"
-        (\_ -> Test.equal (Ok ( False, 1 )) (casResult 5))
-    , Test.test "Ref: compareAndSwap with the current value swaps"
-        (\_ -> Test.equal (Ok ( True, 9 )) (casResult 1))
-    , Test.test "Mutex: withLock serialises a get-then-set"
-        (\_ -> Test.equal (Ok 50) lockedTotal)
-    , Test.test "Mutex: a failing task releases the lock"
-        (\_ -> Test.equal (Ok 7) lockedFailure)
-    , Test.test "Queue: first in, first out, Nothing once closed and empty"
-        (\_ -> Test.equal (Ok [ Just 1, Just 2, Just 3, Nothing ]) queueFifo)
-    , Test.test "Queue: push after close is Unavailable"
-        (\_ -> Test.expectErrorKind Error.Unavailable pushAfterClose)
-    , Test.test "Queue: popWithin on an empty queue is Timeout"
-        (\_ -> Test.expectErrorKind Error.Timeout popWithinEmpty)
-    , Test.test "Queue: a capacity below 1 is InvalidInput"
-        (\_ -> Test.expectErrorKind Error.InvalidInput (Task.run (Sync.newQueue 0 |> Task.map (\_ -> ()))))
-    , Test.test "Queue: a producer and a consumer through a queue of 2"
-        (\_ -> Test.equal (Ok 210) producerConsumer)
-
+    , Test.test
+          "Ref: 100 parallel updates all land"
+          (\_ -> Test.equal (Ok 100) counterAfterParallelUpdates)
+    , Test.test
+          "Ref: compareAndSwap with the wrong value does nothing"
+          (\_ -> Test.equal (Ok ( False, 1 )) (casResult 5))
+    , Test.test
+          "Ref: compareAndSwap with the current value swaps"
+          (\_ -> Test.equal (Ok ( True, 9 )) (casResult 1))
+    , Test.test
+          "Mutex: withLock serialises a get-then-set"
+          (\_ -> Test.equal (Ok 50) lockedTotal)
+    , Test.test
+          "Mutex: a failing task releases the lock"
+          (\_ -> Test.equal (Ok 7) lockedFailure)
+    , Test.test
+          "Queue: first in, first out, Nothing once closed and empty"
+          (\_ -> Test.equal (Ok [ Just 1, Just 2, Just 3, Nothing ]) queueFifo)
+    , Test.test
+          "Queue: push after close is Unavailable"
+          (\_ -> Test.expectErrorKind Error.Unavailable pushAfterClose)
+    , Test.test
+          "Queue: popWithin on an empty queue is Timeout"
+          (\_ -> Test.expectErrorKind Error.Timeout popWithinEmpty)
+    , Test.test
+          "Queue: a capacity below 1 is InvalidInput"
+          (\_ ->
+              Test.expectErrorKind
+                  Error.InvalidInput
+                  (Task.run (Sync.newQueue 0 |> Task.map (\_ -> ()))))
+    , Test.test
+          "Queue: a producer and a consumer through a queue of 2"
+          (\_ -> Test.equal (Ok 210) producerConsumer)
     -- ─── The Sky-syntax printer ─────────────────────────────────────
-    , Test.test "toString: Result and Maybe"
-        (\_ -> Test.equal "Ok (Just \"a\")" (toString (Ok (Just "a"))))
-    , Test.test "toString: a record, fields in name order"
-        (\_ -> Test.equal "{ age = 40, name = \"Ada\" }" (toString { name = "Ada", age = 40 }))
-    , Test.test "toString: constructors with arguments, nested"
-        (\_ -> Test.equal "[Circle 1.5, Label \"x\"]" (toString [ Circle 1.5, Label "x" ]))
-    , Test.test "toString: a top-level String is its text"
-        (\_ -> Test.equal "plain" (toString "plain"))
-    , Test.test "toString: a union of nullary constructors prints names, nested"
-        (\_ -> Test.equal "Just [(Red, 1), (Blue, 2)]" (toString (Just [ ( Red, 1 ), ( Blue, 2 ) ])))
-    , Test.test "toString: a nullary constructor at the top level"
-        (\_ -> Test.equal "Green" (toString Green))
-    , Test.test "a nested pattern matches a runtime-built enum value"
-        (\_ -> Test.equal "notfound" missingKind)
+    , Test.test
+          "toString: Result and Maybe"
+          (\_ -> Test.equal "Ok (Just \"a\")" (toString (Ok (Just "a"))))
+    , Test.test
+          "toString: a record, fields in name order"
+          (\_ ->
+              Test.equal
+                  "{ age = 40, name = \"Ada\" }"
+                  (toString { name = "Ada", age = 40 }))
+    , Test.test
+          "toString: constructors with arguments, nested"
+          (\_ ->
+              Test.equal
+                  "[Circle 1.5, Label \"x\"]"
+                  (toString [ Circle 1.5, Label "x" ]))
+    , Test.test
+          "toString: a top-level String is its text"
+          (\_ -> Test.equal "plain" (toString "plain"))
+    , Test.test
+          "toString: a union of nullary constructors prints names, nested"
+          (\_ ->
+              Test.equal
+                  "Just [(Red, 1), (Blue, 2)]"
+                  (toString (Just [ ( Red, 1 ), ( Blue, 2 ) ])))
+    , Test.test
+          "toString: a nullary constructor at the top level"
+          (\_ -> Test.equal "Green" (toString Green))
+    , Test.test
+          "a nested pattern matches a runtime-built enum value"
+          (\_ -> Test.equal "notfound" missingKind)
     ]
 
 
