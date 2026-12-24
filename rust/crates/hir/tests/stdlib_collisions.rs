@@ -1062,6 +1062,8 @@ fn e1012_points_a_v0_34_4_name_at_the_v0_34_guide() {
         ("Sky.Core.Array", "insertAt"),
         ("Std.Sub", "terminalSize"),
         ("Std.App", "withEscapeTimeout"),
+        ("Sky.Core.String", "map"),
+        ("Sky.Core.Io", "readLineMaybe"),
     ] {
         let snap = hir::stdlib_history::new_since(module, name).expect("a v0.34.4 name");
         assert_eq!(snap.release, "v0.34.3", "{module}.{name}");

@@ -8358,6 +8358,27 @@ func Io_readLine(args ...any) any {
 	}
 }
 
+// Io_readLineMaybe is Io.readLineMaybe : () -> Task Error (Maybe String):
+// Just the next line (newline stripped; a last line with no newline is a
+// line too), Nothing at end of input, and Nothing on every call after it.
+// Io.readLine gives Ok "" at end of input, the same as an empty line, so a
+// read loop cannot see the end; this is the form that can (#450).
+func Io_readLineMaybe(args ...any) any {
+	return func() any {
+		if stdinReader == nil {
+			stdinReader = bufio.NewReader(os.Stdin)
+		}
+		line, err := stdinReader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return Err[any, any](ErrIo(err.Error()))
+		}
+		if err == io.EOF && line == "" {
+			return Ok[any, any](Nothing[any]())
+		}
+		return Ok[any, any](Just[any](strings.TrimRight(line, "\n\r")))
+	}
+}
+
 func Io_writeStdout(s any) any {
 	return func() any {
 		fmt.Print(stackShallow(s))

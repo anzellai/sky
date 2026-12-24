@@ -982,6 +982,15 @@ fn paren_expr(p: &mut Parser) -> CompletedMarker {
         p.bump();
         return m.complete(p, UnitExpr);
     }
+    // An operator section `(op)`: a binary operator alone in parentheses is
+    // the operator as a two-argument function (`List.map2 (::) xs ys`).
+    // `(-x)` is a negation and `(- x)` a parse of `-` applied, so only an
+    // operator followed at once by `)` is a section.
+    if (p.at(Op) || p.at(Colon2)) && p.nth(1) == RParen {
+        p.bump(); // op
+        p.bump(); // )
+        return m.complete(p, OpSectionExpr);
+    }
     let is_tuple = p.with_indent(0, |p| {
         expr(p);
         let mut tuple = false;

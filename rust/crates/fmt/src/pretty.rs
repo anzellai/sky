@@ -928,6 +928,10 @@ impl Printer {
             Expr::Ref(r) => sig_text(r.syntax()),
             Expr::QualRef(r) => sig_text(r.syntax()),
             Expr::Unit(_) => "()".to_string(),
+            Expr::OpSection(s) => format!(
+                "({})",
+                s.op().map(|t| t.text().to_string()).unwrap_or_default()
+            ),
             Expr::Accessor(a) => sig_text(a.syntax()),
             Expr::FieldAccess(fa) => {
                 let inner = expr_children(fa.syntax());

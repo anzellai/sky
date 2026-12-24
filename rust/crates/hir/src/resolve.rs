@@ -3136,6 +3136,48 @@ impl<'a> Resolver<'a> {
                 Some(inner) => self.resolve_expr(inner),
                 None => self.body.expr(Expr::Error),
             },
+            ast::Expr::OpSection(s) => {
+                // `(op)` is `\a b -> a op b`: two fresh locals (no source name,
+                // so nothing in scope can shadow or capture them) and the
+                // binary operator over them. Typing and lowering are then the
+                // ones of a lambda and a binop (`(::) : a -> List a -> List a`,
+                // `(+) : number -> number -> number`).
+                let op_tok = s.op();
+                let op = op_tok
+                    .as_ref()
+                    .map(|t| t.text().to_string())
+                    .unwrap_or_default();
+                let Some(res) = op_kernel(&op) else {
+                    if self.quiet == 0 {
+                        let mut diag = Diagnostic::error(
+                            "E1014",
+                            format!("unknown operator `{op}`{}", unknown_op_hint(&op)),
+                        );
+                        if let Some(t) = &op_tok {
+                            diag =
+                                diag.with_label(self.span_of(t.text_range()), "not a Sky operator");
+                        }
+                        self.result.diagnostics.push(diag);
+                    }
+                    return self.body.expr(Expr::Error);
+                };
+                let a = self.fresh_local();
+                let b = self.fresh_local();
+                let pa = self.body.pat(Pattern::Var(a));
+                let pb = self.body.pat(Pattern::Var(b));
+                let lhs = self.body.expr(Expr::Var(Res::Local(a)));
+                let rhs = self.body.expr(Expr::Var(Res::Local(b)));
+                let body = self.body.expr(Expr::Binop {
+                    op: Name::new(&op),
+                    res,
+                    lhs,
+                    rhs,
+                });
+                self.body.expr(Expr::Lambda {
+                    params: vec![pa, pb],
+                    body,
+                })
+            }
             ast::Expr::Negate(n) => {
                 let inner = match cst::child_exprs(n.syntax()).first() {
                     Some(e) => self.resolve_expr(e),

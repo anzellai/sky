@@ -95,6 +95,8 @@ Core syntax you must get right:
 
 - **Pipelines**: `x |> f |> g` (left-to-right), `f <| x` (right-to-left).
 - **Lambdas**: `\x -> x + 1`. **Cons**: `head :: tail`. **Lists**: `[ 1, 2, 3 ]`.
+  **Operator sections** (v0.34.4): `(op)` is `\a b -> a op b`, as in Elm:
+  `List.map2 (::) heads tails`, `List.foldl (+) 0 xs`.
 - **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive
   at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, and a
   `case ( msg, page )` must cover every pair; `[E3001]` shows a missing value,

@@ -162,6 +162,7 @@ syntax_kinds! {
     RecordUpdate,
     RecordField,
     ParenExpr,
+    OpSectionExpr,
     NegateExpr,
     BinExpr,
     CallExpr,
@@ -311,6 +312,7 @@ impl SyntaxKind {
             | K::RecordExpr
             | K::RecordUpdate
             | K::ParenExpr
+            | K::OpSectionExpr
             | K::NegateExpr
             | K::BinExpr
             | K::CallExpr

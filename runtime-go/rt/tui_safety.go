@@ -138,6 +138,9 @@ func tuiUninstallState() {
 //	               screen, so user's primary screen content stays.)
 //	\x1b[r       — Reset scroll region to full screen (belt-and-
 //	               braces — DECSTR should cover this)
+//	\x1b[0 q     — DECSCUSR 0, the default cursor shape. DECSTR keeps the
+//	               shape, so a bar or underline cursor an app set (a
+//	               modal editor's insert mode) stayed in the shell (#451)
 //
 // Writes go to os.Stdout via WriteString (not fmt.Print which routes
 // through a Println-aware buffered formatter that may not flush
@@ -192,6 +195,7 @@ func tuiTeardown() {
 			"\x1b>" + // DECPAM normal: keypad sends digits
 			"\x1b[!p" + // DECSTR soft reset
 			"\x1b[r" + // reset scroll region (full screen)
+			"\x1b[0 q" + // DECSCUSR 0: the terminal's default cursor shape (DECSTR keeps it)
 			"\x1b[?25h") // show cursor again (DECSTR may toggle)
 	// Step 4: force-flush stdout. macOS terminal drivers buffer
 	// stdout in line-discipline mode (and even in raw mode some

@@ -217,6 +217,7 @@ pub const KIND_CLASSES: &[(SyntaxKind, KindClass)] = &[
     (RecordUpdate, KindClass::Construct),
     (RecordField, KindClass::Construct),
     (ParenExpr, KindClass::Construct),
+    (OpSectionExpr, KindClass::Construct),
     (NegateExpr, KindClass::Construct),
     (BinExpr, KindClass::Construct),
     (CallExpr, KindClass::Construct),

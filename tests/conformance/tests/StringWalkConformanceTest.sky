@@ -35,6 +35,32 @@ text =
 tests : List Test
 tests =
     [ Test.test
+          "String.map applies a Char function to each code point, in order (#452)"
+          (\_ ->
+              Test.equal
+                  ( "a b c", "", "XéY" )
+                  ( String.map
+                        (\c ->
+                            if c == '-' then
+                                ' '
+
+                            else
+                                c)
+                        "a-b-c"
+                  , String.map identity ""
+                  , String.map
+                        (\c ->
+                            if c == 'x' then
+                                'X'
+
+                            else if c == 'y' then
+                                'Y'
+
+                            else
+                                c)
+                        "xéy"
+                  ))
+    , Test.test
           "String.uncons: first character and the rest"
           (\_ -> Test.equal (Just ( 'é', "!" )) (String.uncons "é!"))
     , Test.test

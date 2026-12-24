@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting (2026-12-24)
+## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting, operator sections (2026-12-24)
 
 ### Fixed
 
@@ -37,8 +37,31 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   unchanged frame writes nothing. The first frame after a resize, and a frame
   with a line wider than the terminal or more lines than it has rows, is a
   full repaint as before. Less output over SSH, and no flicker.
+- **The terminal teardown resets the cursor shape (#451).** A shape an app
+  set with `ESC [ n SP q` (a bar cursor in an insert mode) stayed in the
+  shell after the app ended. Every exit path (Ctrl-C, quit, a signal, a
+  panic) now writes `ESC [ 0 SP q`, the terminal's default shape.
+- **Operator sections parse (#453).** `(op)` was the parse error `[E0001]`
+  for every operator. It is now the operator as a two-argument function, as
+  in Elm: `List.map2 (::) heads tails`, `List.foldl (+) 0 xs`,
+  `List.foldr (::) [] xs`. `(::) : a -> List a -> List a`.
+- **A Msg payload record that has some of the Model's fields is its own type.**
+  Found while testing `Sub.terminalSize`: `Resized { cols : Int, rows : Int }`
+  beside a Model with `cols` and `rows` was typed as the Model in the
+  generated Go, and the first `Resized` failed at run time with a classified
+  `CoerceFailure`. Only an open record (a subset view of a wider value) maps
+  to the Model now; a closed record keeps its own fields.
 
 ### Added
+
+- **`Io.readLineMaybe` (#450).** `Io.readLine` gives `Ok ""` at the end of
+  input, the same value as an empty line, so a read loop over piped input
+  never ended. `Io.readLineMaybe ()` gives `Ok (Just line)` for a line (a
+  last line with no newline too) and `Ok Nothing` at the end of input.
+  `readLine` is unchanged, and its doc comment now says what it gives at the
+  end of input.
+- **`String.map` (#452).** `String.map : (Char -> Char) -> String -> String`,
+  as in Elm, O(n).
 
 - **`Array.insertAt` and `Array.removeAt`; `append` and `slice` in O(log n)
   (#445).** `Sky.Core.Array` is now a relaxed radix balanced (RRB) tree.
@@ -64,11 +87,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### New names
 
-- `Config.dict` and `Config.keyValuePairs` share their names with
+- `String.map` shares its name with `List.map` and the other `map`s, and
+  `Config.dict` and `Config.keyValuePairs` share their names with
   `Json.Decode`. A module that imports both `Std.Config` and
   `Sky.Core.Json.Decode` with `exposing (..)` and writes a bare `dict` or
-  `keyValuePairs` gets `[E1012]`, which names both modules: write
-  `Config.dict` / `Decode.dict`. The other new names collide with no stdlib
+  `keyValuePairs` (or `Sky.Core.String` and `Sky.Core.List` and a bare `map`)
+  gets `[E1012]`, which names both modules: write `Config.dict` /
+  `Decode.dict`, `String.map` / `List.map`. The other new names collide with no stdlib
   name (`docs/migration/v0.34.md#new-stdlib-names`).
 
 ## v0.34.3 — A native app can carry its client inside the app (2026-12-21)

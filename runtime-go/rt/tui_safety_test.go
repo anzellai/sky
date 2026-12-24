@@ -1,6 +1,9 @@
 package rt
 
 import (
+	"io"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -74,5 +77,32 @@ func TestTuiInstallState_ResetsTornDownFlag(t *testing.T) {
 	defer tuiTearMu.Unlock()
 	if tuiTornDown {
 		t.Error("tuiInstallState must reset tornDown so a fresh app run can teardown")
+	}
+}
+
+// #451: the teardown resets the cursor shape (DECSCUSR 0, the terminal's
+// default), after the alt-screen exit, so a shape the app set (a bar cursor in
+// an insert mode) does not stay set in the shell. Every exit path (Ctrl-C,
+// Quit, a signal, a panic) runs this one teardown.
+func TestTuiTeardown_ResetsTheCursorShape(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stdout
+	os.Stdout = w
+	tuiInstallState(&tuiState{altScreen: true, cursorHidden: true})
+	tuiTeardown()
+	tuiUninstallState()
+	os.Stdout = saved
+	w.Close()
+	out, _ := io.ReadAll(r)
+	s := string(out)
+	shape := strings.Index(s, "\x1b[0 q")
+	if shape < 0 {
+		t.Fatalf("teardown must reset the cursor shape (ESC [ 0 SP q): %q", s)
+	}
+	if alt := strings.Index(s, tuiAltScreenExit); alt < 0 || shape < alt {
+		t.Fatalf("the cursor shape is reset on the primary screen, after the alt-screen exit: %q", s)
 	}
 }

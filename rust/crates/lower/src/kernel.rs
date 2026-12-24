@@ -159,6 +159,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("String", "indexes", "rt.String_indexes"),
     ("String", "uncons", "rt.String_uncons"),
     ("String", "foldl", "rt.String_foldl"),
+    // v0.34.4 (#452).
+    ("String", "map", "rt.String_map"),
     ("String", "foldr", "rt.String_foldr"),
     ("String", "left", "rt.String_left"),
     ("String", "right", "rt.String_right"),
@@ -491,6 +493,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("File", "chmod", "rt.File_chmod"),
     ("File", "resolveWithin", "rt.File_resolveWithin"),
     ("Io", "readLine", "rt.Io_readLine"),
+    // v0.34.4 (#450): end of input as Nothing.
+    ("Io", "readLineMaybe", "rt.Io_readLineMaybe"),
     ("Io", "writeStdout", "rt.Io_writeStdout"),
     ("Io", "writeStderr", "rt.Io_writeStderr"),
     ("Crypto", "sha256", "rt.Crypto_sha256"),

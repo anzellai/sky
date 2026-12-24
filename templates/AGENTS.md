@@ -676,7 +676,8 @@ update msg count =
 main = println (String.fromInt (update Increment 0))
 ```
 
-`|>` `<|` pipelines · `::` cons · `\x -> x + 1` lambdas · `let…in` ·
+`|>` `<|` pipelines · `::` cons · `\x -> x + 1` lambdas · `(::)` / `(+)` operator
+sections (`List.map2 (::) heads tails`) · `let…in` ·
 `p <- e` bind lines in a `let` block (see above) ·
 `case…of` (exhaustive at every depth: `[E3001]` shows a missing value such
 as `Ok Nothing`; add that branch or a `_ ->`) · `{ rec | field = value }` update ·

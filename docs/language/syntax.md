@@ -308,6 +308,12 @@ error (`[E1014] UNKNOWN OPERATOR`): "not equal" is `/=`, never `!=`. `<-` is
 not an operator: it is valid only as a [bind line](#bind-lines) of a `let`
 block, and anywhere else it is a parse error `[E0001]`.
 
+An operator alone in parentheses is the operator as a two-argument function
+(an operator section, v0.34.4): `(op)` is `\a b -> a op b`, so
+`List.map2 (::) heads tails`, `List.foldl (+) 0 xs` and `List.foldr (::) [] xs`
+work as in Elm. `(::) : a -> List a -> List a`, `(+) : number -> number ->
+number`. `(-x)` is still a negation and `(a + b)` a parenthesised expression.
+
 ## Comments
 
 ```elm

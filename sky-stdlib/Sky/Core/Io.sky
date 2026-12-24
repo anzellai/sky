@@ -2,17 +2,42 @@
 --
 -- Effectful by nature — every function returns `Task Error _`.
 -- @stability stable
-module Sky.Core.Io exposing (readLine, writeStdout, writeStderr)
+module Sky.Core.Io exposing (readLine, readLineMaybe, writeStdout, writeStderr)
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
+import Sky.Core.Maybe exposing (Maybe(..))
 
 
 -- | Read one line from stdin (trailing newline stripped).
--- Returns `Err` if stdin is closed.
+--
+-- At the end of input it gives `Ok ""`, on this call and on every later
+-- one: the same value as an empty line. A loop that must stop at the end of
+-- input uses [`readLineMaybe`]. `Err` only when stdin cannot be read.
 readLine : () -> Task Error String
 readLine =
     Ffi.kernel "Io_readLine"
+
+
+-- | Read one line from stdin: `Just` the line (trailing newline stripped;
+-- a last line with no newline is a line too), or `Nothing` at the end of
+-- input, on that call and on every later one. `Err` only when stdin cannot
+-- be read.
+--
+--     readAll : List String -> Task Error (List String)
+--     readAll acc =
+--         Io.readLineMaybe ()
+--             |> Task.andThen
+--                 (\line ->
+--                     case line of
+--                         Just l ->
+--                             readAll (l :: acc)
+--
+--                         Nothing ->
+--                             Task.succeed (List.reverse acc))
+readLineMaybe : () -> Task Error (Maybe String)
+readLineMaybe =
+    Ffi.kernel "Io_readLineMaybe"
 
 
 writeStdout : String -> Task Error ()

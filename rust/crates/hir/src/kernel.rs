@@ -186,6 +186,7 @@ pub const PRELUDE_QUALIFIERS: &[(&str, &[&str])] = &[
             "uncons",
             "foldl",
             "foldr",
+            "map",
             "isEmpty",
             "toBytes",
             "fromBytes",
@@ -689,7 +690,13 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
     ),
     (
         "Io",
-        &["readLine", "writeStdout", "writeStderr", "writeString"],
+        &[
+            "readLine",
+            "readLineMaybe",
+            "writeStdout",
+            "writeStderr",
+            "writeString",
+        ],
     ),
     (
         "File",

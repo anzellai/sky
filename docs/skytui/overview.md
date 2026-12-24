@@ -284,7 +284,7 @@ malformed input path was audited before the experimental tag.
 | Wide-char column drift | uniseg-backed `displayWidth` / `iterGraphemes` |
 | Resource exhaustion (runaway view height) | Hard cap `tuiMaxContentH = 50,000`; soft warn at 10,000 |
 | `TERM=dumb` / non-TTY stdin | Refused before raw mode |
-| Readline corruption after exit | DECSTR (`\x1b[!p`) + charset reset + scroll-region reset on every teardown path |
+| Readline corruption after exit | DECSTR (`\x1b[!p`) + charset reset + scroll-region reset + cursor-shape reset (`\x1b[0 q`, v0.34.4) on every teardown path, Ctrl-C included |
 
 ## Prior-art attribution
 
