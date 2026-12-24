@@ -85,6 +85,14 @@ pub const SNAPSHOTS: &[Snapshot] = &[
         tsv: include_str!("../data/stdlib-exports-v0.31.2.tsv"),
         migration: "docs/migration/v0.32.md#new-stdlib-names",
     },
+    // The newest release of the v0.34 line before a patch that adds names
+    // (v0.34.4: `Array.insertAt`, `Config.dict`, `Sub.terminalSize`). A name
+    // new since it points at the v0.34 guide.
+    Snapshot {
+        release: "v0.34.3",
+        tsv: include_str!("../data/stdlib-exports-v0.34.3.tsv"),
+        migration: "docs/migration/v0.34.md#new-stdlib-names",
+    },
 ];
 
 /// One parsed snapshot line.

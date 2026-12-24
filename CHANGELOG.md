@@ -16,6 +16,61 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting (2026-12-24)
+
+### Fixed
+
+- **`sky check` and `sky build` refuse a String-view app off the terminal
+  (#444).** An `App.tui` / `App.cli` app (a `String` view) built for `web`,
+  `web:app`, `desktop`, `tablet` or `mobile` type-checked, built, and then
+  failed when it started (`guardTerminalView_`). Without `App.withNotFound`
+  the build error said the app "requires a fallback page", which pointed at
+  the wrong fix. Both now fail at compile time with an error that names the
+  terminal target and `App.app`, so check ≡ build ≡ run. The app is read as
+  the build reads it; when it is built in another module, the project's
+  sources decide. Such an app never ran on those targets (see
+  `docs/migration/v0.34.md`).
+- **A String-view terminal app paints only the rows that changed (#449).**
+  `App.tui` cleared the screen and wrote the whole frame on every update.
+  After the first frame it now writes only the changed rows, each from the
+  colour it starts in, inside synchronized output (`ESC[?2026h` / `l`), and an
+  unchanged frame writes nothing. The first frame after a resize, and a frame
+  with a line wider than the terminal or more lines than it has rows, is a
+  full repaint as before. Less output over SSH, and no flicker.
+
+### Added
+
+- **`Array.insertAt` and `Array.removeAt`; `append` and `slice` in O(log n)
+  (#445).** `Sky.Core.Array` is now a relaxed radix balanced (RRB) tree.
+  `insertAt`, `removeAt`, `append` and `slice` rebuild only the nodes along
+  the cut and share the rest with the old array: an insert in the middle of
+  200,000 elements takes about 3 µs (it copied the array before, about 40 ms),
+  and an undo history holds each version in a few nodes. `get` and `set` stay
+  O(log32 n) and `push` amortised O(1). `insertAt` outside `0 .. length` and
+  `removeAt` outside `0 .. length - 1` leave the array unchanged, as `set`.
+- **`Sub.terminalSize` (#446).** A `terminal:tui` app (String or Std.Ui view)
+  receives `{ cols, rows }` when the subscription starts and after each
+  resize that changes the size (coalesced, never the same size twice). It
+  never fires on `terminal:cli` or on a web, desktop or mobile target.
+- **`App.withEscapeTimeout ms` (#447).** How long a lone Esc waits for the
+  rest of an escape sequence (0 to 1000 ms, default 50), for a modal app
+  that changes mode on Esc. Another value stops the app at start with an
+  `InvalidInput` error naming the builder. Code only, no environment
+  variable. Half of a UTF-8 character keeps the 50 ms wait.
+- **`Config.dict` and `Config.keyValuePairs` (#448).** `Std.Config` reads a
+  table whose keys are not known in advance (a TOML table, a YAML mapping, a
+  JSON object), in byte-wise key order, as `Json.Decode.dict` /
+  `keyValuePairs`. A value the inner decoder refuses names its key.
+
+### New names
+
+- `Config.dict` and `Config.keyValuePairs` share their names with
+  `Json.Decode`. A module that imports both `Std.Config` and
+  `Sky.Core.Json.Decode` with `exposing (..)` and writes a bare `dict` or
+  `keyValuePairs` gets `[E1012]`, which names both modules: write
+  `Config.dict` / `Decode.dict`. The other new names collide with no stdlib
+  name (`docs/migration/v0.34.md#new-stdlib-names`).
+
 ## v0.34.3 — A native app can carry its client inside the app (2026-12-21)
 
 ### Added

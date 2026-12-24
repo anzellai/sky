@@ -69,6 +69,7 @@ module Std.App exposing
     , withDocument
     , withGuard
     , withOnKey
+    , withEscapeTimeout
     , withOnNavigate
     , withRequest
     , withConsoleAuth
@@ -480,6 +481,7 @@ type App fallback seed page model msg key
 , document : Maybe (model -> List Document.Attribute)
 , guard : Maybe (msg -> model -> Result Error ())
 , onKey : Maybe (key -> msg)
+, escapeTimeout : Maybe Int
 , onNavigate : Maybe (page -> msg)
 , onRequest : Maybe (Request -> model -> ( model, Cmd msg ))
 , consoleAuth : Maybe (Request -> model -> Task Error (Maybe Console.Identity))
@@ -565,6 +567,7 @@ app cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , escapeTimeout = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -603,6 +606,7 @@ web cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , escapeTimeout = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -615,9 +619,9 @@ web cfg =
 
 -- | Describe an app whose `view` returns a plain `String` — the line-oriented
 -- CLI shape (`--target terminal:cli`, = Sky.Cli). Feed stdin lines to a `Msg`
--- with [`withOnLine`]. A `String` view is terminal-only: the web / desktop /
--- mobile runners reject it at boot (use [`app`] for a cross-platform `Std.Ui`
--- view). This is the first-class home of what used to be `Std.Cli.program`.
+-- with [`withInput`]. A `String` view is terminal-only: `sky check` and
+-- `sky build` refuse it on a web / desktop / mobile target (use [`app`] for a
+-- cross-platform `Std.Ui` view). This is the first-class home of what used to be `Std.Cli.program`.
 cli :
     { init : () -> ( model, Cmd msg )
     , update : msg -> model -> ( model, Cmd msg )
@@ -640,6 +644,7 @@ cli cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , escapeTimeout = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -654,7 +659,8 @@ cli cfg =
 -- on the terminal (`--target terminal:tui`, = Sky.Tui's `program` loop). Attach
 -- a key handler with [`withOnKey`]. Identical to [`cli`] in shape — both carry a
 -- `ViewString` — differing only in which terminal runner draws it; a `String`
--- view is terminal-only (the web / desktop / mobile runners reject it at boot).
+-- view is terminal-only (`sky check` and `sky build` refuse it on a web /
+-- desktop / mobile target). Read the terminal size with `Sub.terminalSize`.
 -- Use [`app`] instead when you want a `Std.Ui` view that renders full-screen
 -- ANSI *and* the web. This is the first-class home of `Std.Tui.program`.
 tui :
@@ -679,6 +685,7 @@ tui cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , escapeTimeout = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -980,6 +987,45 @@ withGuard guard (App a) =
 withOnKey : (key -> msg) -> App fallback seed page model msg key -> App fallback seed page model msg key
 withOnKey onKey (App a) =
     App { a | onKey = Just onKey }
+
+
+-- | How long, in milliseconds, a lone Esc key waits for the rest of an escape
+-- sequence before it is the Escape key (`terminal:tui`; the other targets
+-- ignore it). A terminal sends an arrow key or a function key as Esc and
+-- more bytes, so the key reader waits a moment after an Esc it receives
+-- alone; the default is 50 ms. A modal editor that changes mode on every Esc
+-- feels that wait. Most terminals send a whole sequence in one write, so 0 to
+-- 10 ms is a common choice (as Neovim's `ttimeoutlen`). Over a slow link
+-- (SSH) a longer wait keeps an arrow key from reading as Esc and letters.
+--
+-- The value must be 0 to 1000. Another value stops the app at start with an
+-- `InvalidInput` error that names this builder. There is no environment
+-- variable for it.
+--
+--     app
+--         |> App.withOnKey KeyPressed
+--         |> App.withEscapeTimeout 10
+withEscapeTimeout : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withEscapeTimeout ms (App a) =
+    App { a | escapeTimeout = Just ms }
+
+
+-- The Std.Tui config setter behind `withEscapeTimeout`. Not exposed: Std.Tui
+-- is reached only through Std.App.
+tuiWithEscapeTimeout_ : Int -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithEscapeTimeout_ =
+    Ffi.kernel "Tui_withEscapeTimeout"
+
+
+applyEscapeTimeout_ : Maybe Int -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+applyEscapeTimeout_ ms cfg =
+    case ms of
+
+        Just m ->
+            tuiWithEscapeTimeout_ m cfg
+
+        Nothing ->
+            cfg
 
 
 -- | Wire a navigation handler — `onNavigate page` yields a `msg` when the app
@@ -2524,7 +2570,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.app withDur_
+                Tui.app (applyEscapeTimeout_ a.escapeTimeout withDur_)
 
         ViewString v ->
             -- App.tui: a hand-authored String view, drawn full-screen by
@@ -2571,7 +2617,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.program withDur_
+                Tui.program (applyEscapeTimeout_ a.escapeTimeout withDur_)
 
         ViewHtml _ ->
             Task.fail

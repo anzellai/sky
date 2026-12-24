@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -160,6 +161,64 @@ func Config_list(inner any) any {
 			out = append(out, cfgUnwrapOk(r))
 		}
 		return Ok[any, any](out)
+	})
+}
+
+// configTableEntries runs inner on each member of a table (a TOML table, a
+// YAML mapping, a JSON object), in byte-wise key order, as
+// jsonObjectEntries does for Json.Decode.dict / keyValuePairs. The first
+// failing member, in that order, is the Err and names its key.
+func configTableEntries(what string, inner any, node any) ([]string, []any, any) {
+	m, ok := nodeAsMap(node)
+	if !ok {
+		return nil, nil, Err[any, any](ErrDecode("config." + what + ": expected a table"))
+	}
+	d := castConfigDecoder(inner)
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	vals := make([]any, len(keys))
+	for i, k := range keys {
+		r := d(m[k])
+		if cfgIsErr(r) {
+			return nil, nil, Err[any, any](ErrDecode(fmt.Sprintf("config.%s[%q]: %v", what, k, errMsg(r))))
+		}
+		vals[i] = cfgUnwrapOk(r)
+	}
+	return keys, vals, nil
+}
+
+// Config_keyValuePairs: Decoder a -> Decoder (List ( String, a )).
+func Config_keyValuePairs(inner any) any {
+	return configDecoder(func(node any) any {
+		StackGuard()
+		keys, vals, errR := configTableEntries("keyValuePairs", inner, node)
+		if errR != nil {
+			return errR
+		}
+		out := make([]any, len(keys))
+		for i, k := range keys {
+			out[i] = SkyTuple2{V0: k, V1: vals[i]}
+		}
+		return Ok[any, any](out)
+	})
+}
+
+// Config_dict: Decoder a -> Decoder (Dict String a).
+func Config_dict(inner any) any {
+	return configDecoder(func(node any) any {
+		StackGuard()
+		keys, vals, errR := configTableEntries("dict", inner, node)
+		if errR != nil {
+			return errR
+		}
+		pairs := make([]any, len(keys))
+		for i, k := range keys {
+			pairs[i] = SkyTuple2{V0: k, V1: vals[i]}
+		}
+		return Ok[any, any](Dict_fromList(pairs))
 	})
 }
 

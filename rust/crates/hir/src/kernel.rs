@@ -887,6 +887,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "onBreakpoint",
             "viewport",
             "onQuery",
+            "terminalSize",
         ],
     ),
     (

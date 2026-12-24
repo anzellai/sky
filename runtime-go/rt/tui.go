@@ -73,6 +73,7 @@ package rt
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"reflect"
@@ -136,6 +137,10 @@ func tuiProgramRun(cfg any) any {
 		return Err[any, any](ErrInvalidInput(
 			"Tui.program: cfg must define init / update / view"))
 	}
+	escWait, err := tuiEscapeWait(cfg)
+	if err != nil {
+		return Err[any, any](ErrInvalidInput(err.Error()))
+	}
 
 	// Stdin must be a TTY for raw mode. Piped stdin (e.g. testing) is
 	// rejected with a useful error rather than mysteriously hanging.
@@ -184,7 +189,7 @@ func tuiProgramRun(cfg any) any {
 		defer close(eofCh)
 		StackGuard()
 
-		tuiRunKeyReader(stdin, func(ev keyEvent) bool {
+		tuiRunKeyReader(stdin, escWait, func(ev keyEvent) bool {
 			select {
 			case msgCh <- tuiKeyMsg{ev: ev}:
 				return true
@@ -211,10 +216,26 @@ func tuiProgramRun(cfg any) any {
 	// Line input (App.withInput on a String-view TUI): the runtime owns
 	// a one-line prompt on the bottom row; Enter dispatches onLine.
 	var line []rune
+	painter := &tuiStringPainter{w: os.Stdout}
 	render := func() {
-		_, rows := tuiTermSize(fd)
-		tuiRenderProgram(viewFn, model, onLineFn != nil, line, rows)
+		cols, rows := tuiTermSize(fd)
+		tuiRenderProgram(painter, viewFn, model, onLineFn != nil, line, cols, rows)
 	}
+	// Sub.terminalSize: the size at start and after each resize that changes
+	// it. Each size Msg is applied in turn until the Sub has the current size.
+	var sizes tuiSizeFeed
+	feedSize := func() {
+		for n := 0; n < 4; n++ {
+			cols, rows := tuiTermSize(fd)
+			msg := sizes.next(subMgr.terminalSizeToMsg(), cols, rows)
+			if msg == nil {
+				return
+			}
+			model = loop.apply(msg, model)
+			subMgr.update(subsFn, model)
+		}
+	}
+	feedSize()
 	render()
 
 	for {
@@ -227,6 +248,8 @@ func tuiProgramRun(cfg any) any {
 		var appMsg any
 		switch m := raw.(type) {
 		case tuiResizeMsg:
+			painter.reset()
+			feedSize()
 			render()
 			continue
 		case tuiKeyMsg:
@@ -263,6 +286,7 @@ func tuiProgramRun(cfg any) any {
 		}
 		model = loop.apply(appMsg, model)
 		subMgr.update(subsFn, model)
+		feedSize()
 		render()
 	}
 }
@@ -330,11 +354,164 @@ func tuiCRLF(s string) string {
 	return strings.ReplaceAll(s, "\n", "\r\n")
 }
 
-// tuiRenderProgram clears the alt-screen and writes the user's
-// view(model) to the top-left. With a line prompt it also draws
-// "> <line>" on the bottom row. We re-paint the whole screen each frame;
-// ANSI's alt-screen + clear keeps the user's shell scrollback untouched.
-func tuiRenderProgram(viewFn, model any, prompt bool, line []rune, rows int) {
+// tuiStringPainter draws a String view (App.tui) on the alt-screen. The
+// first frame, and the first after a resize (reset), is a full repaint:
+// clear the screen and write the view from the top-left. Every later frame
+// writes only the rows that changed since the frame before, each at its own
+// row (`CSI row;1 H`), starting from the colour (SGR state) the full view
+// would have at that row and erasing the rest of the row; rows the new view
+// no longer has are erased. An unchanged frame writes nothing. Each frame is
+// wrapped in synchronized output (DEC mode 2026), so a terminal that knows
+// it shows the frame at once; a terminal that does not ignores the mode.
+//
+// A row-by-row paint needs the row of each line on the screen. When a line
+// is wider than the terminal (it wraps) or the view has more lines than the
+// terminal has rows (it scrolls), that row is not known, and the frame is a
+// full repaint instead, as before.
+type tuiStringPainter struct {
+	w io.Writer
+	// prev holds each row of the last frame painted (its starting SGR state
+	// and its text); nil means the next frame is a full repaint.
+	prev   []string
+	prompt string // the last prompt row written ("" when none)
+}
+
+const (
+	tuiSyncBegin = "\x1b[?2026h"
+	tuiSyncEnd   = "\x1b[?2026l"
+)
+
+// reset makes the next frame a full repaint (after a resize).
+func (p *tuiStringPainter) reset() { p.prev, p.prompt = nil, "" }
+
+// tuiViewRows splits a view into rows, and gives each row the SGR sequences
+// in effect where it starts (everything since the last reset), so a row
+// painted alone starts in the colour a full repaint gives it.
+func tuiViewRows(view string) (rows []string, states []string) {
+	lines := strings.Split(strings.ReplaceAll(view, "\r\n", "\n"), "\n")
+	var state strings.Builder
+	for _, ln := range lines {
+		rows = append(rows, ln)
+		states = append(states, state.String())
+		for i := 0; i < len(ln); i++ {
+			if ln[i] != 0x1b || i+1 >= len(ln) || ln[i+1] != '[' {
+				continue
+			}
+			j := i + 2
+			for j < len(ln) && (ln[j] >= '0' && ln[j] <= '9' || ln[j] == ';' || ln[j] == ':') {
+				j++
+			}
+			if j < len(ln) && ln[j] == 'm' {
+				seq := ln[i : j+1]
+				if seq == "\x1b[m" || seq == "\x1b[0m" {
+					state.Reset()
+				} else {
+					state.WriteString(seq)
+				}
+				i = j
+			}
+		}
+	}
+	return rows, states
+}
+
+// tuiVisibleWidth is the display width of a row with its escape sequences
+// left out (a tab counts as the 8 columns it can take at most).
+func tuiVisibleWidth(s string) int {
+	var plain strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == 0x1b && i+1 < len(s) {
+			switch s[i+1] {
+			case '[':
+				j := i + 2
+				for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
+					j++
+				}
+				i = j
+				continue
+			case ']':
+				j := i + 2
+				for j < len(s) && s[j] != 0x07 && !(s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\') {
+					j++
+				}
+				if j < len(s) && s[j] == 0x1b {
+					j++
+				}
+				i = j
+				continue
+			}
+		}
+		if c == '\t' {
+			plain.WriteString("        ")
+			continue
+		}
+		plain.WriteByte(c)
+	}
+	return displayWidth(plain.String())
+}
+
+// paint draws one frame: the view, and with prompt the line prompt
+// "> <line>" on the bottom row.
+func (p *tuiStringPainter) paint(view string, cols, rows int, prompt bool, line []rune) {
+	cur, states := tuiViewRows(view)
+	keys := make([]string, len(cur))
+	avail := rows
+	if prompt {
+		avail-- // the prompt owns the bottom row
+	}
+	fits := len(cur) <= avail
+	for i := range cur {
+		keys[i] = states[i] + "\x00" + cur[i]
+		if fits && tuiVisibleWidth(cur[i]) > cols {
+			fits = false
+		}
+	}
+	promptRow := ""
+	if prompt {
+		promptRow = fmt.Sprintf("\x1b[%d;1H\x1b[2K> %s", rows, sanitiseString(string(line)))
+	}
+	var b strings.Builder
+	if p.prev == nil || !fits {
+		b.WriteString(tuiCursorHome)
+		b.WriteString(tuiClearScreen)
+		b.WriteString(tuiCursorHome)
+		b.WriteString(tuiCRLF(view))
+		b.WriteString(promptRow)
+		if fits {
+			p.prev = keys
+		} else {
+			p.prev = nil
+		}
+		p.prompt = promptRow
+		p.write(b.String())
+		return
+	}
+	for i := range cur {
+		if i < len(p.prev) && p.prev[i] == keys[i] {
+			continue
+		}
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m%s%s\x1b[0m\x1b[K", i+1, states[i], cur[i])
+	}
+	for i := len(cur); i < len(p.prev); i++ {
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m\x1b[K", i+1)
+	}
+	if promptRow != p.prompt {
+		b.WriteString(promptRow)
+	}
+	p.prev = keys
+	p.prompt = promptRow
+	if b.Len() > 0 {
+		p.write(b.String())
+	}
+}
+
+func (p *tuiStringPainter) write(frame string) {
+	io.WriteString(p.w, tuiSyncBegin+frame+tuiSyncEnd)
+}
+
+// tuiRenderProgram renders view(model) through the painter.
+func tuiRenderProgram(p *tuiStringPainter, viewFn, model any, prompt bool, line []rune, cols, rows int) {
 	out := SkyCall(viewFn, model)
 	s := ""
 	switch v := out.(type) {
@@ -343,15 +520,7 @@ func tuiRenderProgram(viewFn, model any, prompt bool, line []rune, rows int) {
 	default:
 		s = fmt.Sprintf("%v", stackShallow(out))
 	}
-	var b strings.Builder
-	b.WriteString(tuiCursorHome)
-	b.WriteString(tuiClearScreen)
-	b.WriteString(tuiCursorHome)
-	b.WriteString(tuiCRLF(s))
-	if prompt {
-		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[2K> %s", rows, sanitiseString(string(line)))
-	}
-	fmt.Print(b.String())
+	p.paint(s, cols, rows, prompt, line)
 }
 
 // tuiDecodeKey reads one keypress from buf. Returns the keyEvent and

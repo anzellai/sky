@@ -16,6 +16,11 @@
 // required fields.
 package rt
 
+import (
+	"fmt"
+	"time"
+)
+
 // Tui_config builds the opaque AppConfig from the four required fields.
 func Tui_config(req any) any {
 	return map[string]any{
@@ -60,3 +65,29 @@ func Tui_withCanvasWidth(w, cfg any) any { return tuiCfgSet(cfg, "CanvasWidth", 
 
 // Tui_withCanvasHeight — `canvasHeight : Int` logical design height (default 720).
 func Tui_withCanvasHeight(h, cfg any) any { return tuiCfgSet(cfg, "CanvasHeight", h) }
+
+// Tui_withEscapeTimeout — `ms : Int`, how long a lone Esc waits for the rest
+// of an escape sequence before it is the Escape key (App.withEscapeTimeout).
+// The value is checked when the app starts (tuiEscapeWait).
+func Tui_withEscapeTimeout(ms, cfg any) any { return tuiCfgSet(cfg, "EscapeTimeout", ms) }
+
+// tuiEscapeMaxMs bounds App.withEscapeTimeout. A longer wait makes every Esc
+// feel late, and no terminal splits one sequence over a second.
+const tuiEscapeMaxMs = 1000
+
+// tuiEscapeWait is the lone-Esc wait of a terminal app config: the
+// App.withEscapeTimeout value, else tuiEscTimeout. A value outside
+// 0 .. tuiEscapeMaxMs is an error naming the builder, and the app does not
+// start (a bad builder value fails loudly, never silently clamped). There is
+// no environment variable: the wait is code only.
+func tuiEscapeWait(cfg any) (time.Duration, error) {
+	v := fieldOrNil(cfg, "EscapeTimeout")
+	if v == nil {
+		return tuiEscTimeout, nil
+	}
+	ms := AsInt(v)
+	if ms < 0 || ms > tuiEscapeMaxMs {
+		return 0, fmt.Errorf("App.withEscapeTimeout: %d ms is outside 0 to %d", ms, tuiEscapeMaxMs)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}

@@ -158,7 +158,7 @@ exercise the full primitive set on every release.
 | Wide chars | CJK + emoji + ZWJ family — proper grapheme clusters via `github.com/rivo/uniseg` |
 | Bracketed paste | up to 1 MiB; multi-line paste no longer fires phantom Enter |
 | Modifier keys | Ctrl-Left/Right do word-jump; Shift/Alt/Ctrl flags reach user `onKey` |
-| Resize | SIGWINCH triggers re-layout |
+| Resize | SIGWINCH triggers re-layout; `Sub.terminalSize` reports the new size |
 
 The runtime restores the terminal in every exit path: panic, signal
 (SIGTERM/HUP/QUIT/INT), `System.exit`, normal `Quit` Msg. mosh
@@ -180,12 +180,15 @@ these rules hold on all of them:
 | `App.withDurable` | Restores the model at start and snapshots it after each update, on every terminal target. A stored snapshot that no longer decodes is logged as `DurableRestoreFailed`; the app boots from `init` and does NOT write snapshots for that run, so the stored one is kept until it is migrated or removed. |
 | `Sub.every` | Every `Sub.every` is honoured. A timer whose interval is still requested keeps running (and its phase) across updates, so a slow timer fires under a stream of faster Msgs. Two subscriptions on one interval both dispatch. |
 | `Cmd.publish` / `Sub.subscribeTopic` | In-process bus: a publish is delivered to the app's own subscriber on that topic (echo by default, as on Sky.Live). `Cmd.publishNoEcho` has no other subscriber to reach in a single program. |
-| Keys | A read can split a UTF-8 rune, an escape sequence or the bracketed-paste end marker; the decoder keeps the tail across reads (a lone ESC is the Escape key after 50 ms). ESC + key is Alt+key (`alt = True`). Ctrl- and Alt-keys bypass a focused text input so global hotkeys reach `onKey`. |
+| Keys | A read can split a UTF-8 rune, an escape sequence or the bracketed-paste end marker; the decoder keeps the tail across reads (a lone ESC is the Escape key after 50 ms, or after `App.withEscapeTimeout`). ESC + key is Alt+key (`alt = True`). Ctrl- and Alt-keys bypass a focused text input so global hotkeys reach `onKey`. |
 | Focus (Element view) | Focus follows the element, not its tab index: identity is the `id` attribute, else the tag, events and text. Keys queued behind a Msg act on the repainted frame. |
 | Forms (Element view) | A `Ui.form` with `onSubmit` is not a tab stop. Enter in one of its single-line inputs (or a `type="submit"` button) submits it: named controls (`Ui.name`) fill the handler's record (String / Int / Float / Bool fields). A field that does not decode is a classified `InvalidInput` in `notification` and the exit summary, never a zero-filled record. `onEnter` fires on Enter first. |
 | Inputs | `Input.multiline` is an editable textarea (Enter inserts a newline). A slider shows its value between `min` and `max`; Left / Right step it by `step`, Home / End jump to the ends. |
 | Layout | A `fill` height inside a content-sized parent sizes to its content (so `Ui.width` on an `Input`, which hoists a fill to the control, keeps it one row). A root `height fill` fills the viewport. |
-| String views | Line breaks are written as CR LF, so each line starts at column 0 in raw mode. |
+| String views | Line breaks are written as CR LF, so each line starts at column 0 in raw mode. After the first frame only the rows that changed are written (each from the colour it starts in, its tail erased), inside synchronized output (`ESC[?2026h` / `l`; a terminal without it ignores the mode); an unchanged frame writes nothing. The first frame after a resize, and a frame with a line wider than the terminal or more lines than it has rows, is a full repaint (v0.34.4). |
+| `Sub.terminalSize` | `Sub.terminalSize Resized` sends `{ cols, rows }` (character cells) when the subscription starts and after each resize that changes the size, coalesced; the same size never arrives twice. `terminal:tui` only (String and Element views); it never fires on `terminal:cli` or on a web, desktop or mobile target (v0.34.4). |
+| `App.withEscapeTimeout ms` | The lone-Esc wait (default 50 ms), 0 to 1000; another value stops the app at start with an `InvalidInput` error naming the builder. Only a held Esc waits this long: half of a UTF-8 character keeps the 50 ms wait, so `withEscapeTimeout 0` never splits a character. Code only, no environment variable (v0.34.4). |
+| Target | An `App.tui` / `App.cli` (String view) app builds only for `terminal:tui` / `terminal:cli`: `sky check` and `sky build` refuse it on every other target, naming the fix (v0.34.4). |
 
 ## Logical-pixel canvas
 

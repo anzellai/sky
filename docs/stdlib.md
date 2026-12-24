@@ -105,7 +105,7 @@ next = Array.set 2 7 row                 -- [0, 1, 7, 9]; row is unchanged
 v    = Array.get 3 next                  -- Just 9
 ```
 
-Elm's `Array`: `empty`, `initialize`, `repeat`, `fromList`, `isEmpty`, `length`, `get`, `set`, `push`, `toList`, `toIndexedList`, `map`, `indexedMap`, `foldl`, `foldr`, `filter`, `append`, `slice`. A persistent 32-way trie with a tail: `get` and `set` are O(log32 n) (at most 4 steps for a million elements), `push` is amortised O(1), `length` O(1), the folds and maps O(n), `append a b` O(length b), `slice` O(n). `get` / `set` outside `0 .. length - 1` give `Nothing` / the array unchanged. Pure (client and server). Use it where a list would need an index, such as a dynamic-programming table.
+Elm's `Array`: `empty`, `initialize`, `repeat`, `fromList`, `isEmpty`, `length`, `get`, `set`, `push`, `toList`, `toIndexedList`, `map`, `indexedMap`, `foldl`, `foldr`, `filter`, `append`, `slice`, and (v0.34.4) `insertAt` and `removeAt`. A relaxed radix balanced (RRB) tree of 32-way nodes with a tail: `get` and `set` are O(log32 n) (at most 4 steps for a million elements), `push` is amortised O(1), `length` O(1), the folds and maps O(n). `append`, `slice`, `insertAt i x a` and `removeAt i a` are O(log n). They rebuild only the nodes along the cut and share the rest with the old array, so an edit in the middle of a 200,000-element array takes microseconds, and an undo history holds each version in a few nodes. `get` / `set` outside `0 .. length - 1`, `insertAt` outside `0 .. length` and `removeAt` outside `0 .. length - 1` give `Nothing` / the array unchanged. Pure (client and server). Use it where a list would need an index, such as a dynamic-programming table or a text buffer of lines.
 
 ### `Dict` — key-value maps
 
@@ -2459,6 +2459,20 @@ dbDecoder =
 
 Config.loadFromFile "config/database.toml" dbDecoder
     -- Task Error DbCfg (extension dispatch: .toml/.yaml/.yml/.json)
+```
+
+A table whose keys are not known in advance (v0.34.4) reads with
+`Config.dict` (a `Dict String a`) or `Config.keyValuePairs` (a list of
+pairs), as `Json.Decode.dict` / `keyValuePairs`. The keys come in byte-wise
+order, and a value the inner decoder refuses is an `Err` that names its key.
+
+```elm
+-- [commands]
+-- grep = "rg --vimgrep"
+-- files = "fd --type f"
+commands : Config.Decoder (Dict String String)
+commands =
+    Config.field "commands" (Config.dict Config.string)
 ```
 
 TOML via `BurntSushi/toml`, YAML via `gopkg.in/yaml.v3`, JSON via

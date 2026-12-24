@@ -210,6 +210,9 @@ func tuiAppRun(cfg any) any {
 		return Err[any, any](ErrInvalidInput(
 			"Tui.app: cfg must define init / update / view"))
 	}
+	if _, err := tuiEscapeWait(cfg); err != nil {
+		return Err[any, any](ErrInvalidInput(err.Error()))
+	}
 
 	// Wire tracing so a Tui app's Db / Http / File / Msg spans are
 	// captured (OTLP export when OTEL_EXPORTER_OTLP_ENDPOINT is set;

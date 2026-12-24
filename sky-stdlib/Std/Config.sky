@@ -37,6 +37,8 @@ module Std.Config exposing
     , field
     , at
     , list
+    , keyValuePairs
+    , dict
     , succeed
     , fail
     , map
@@ -49,6 +51,7 @@ module Std.Config exposing
 
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
+import Sky.Core.Dict exposing (Dict)
 import Sky.Core.Maybe exposing (Maybe(..))
 
 -- | Opaque decoder.  Construct with the combinators below.
@@ -105,6 +108,35 @@ nullable =
 list : Decoder a -> Decoder (List a)
 list =
     Ffi.kernel "Config_list"
+
+
+-- | `keyValuePairs decoder` — decode a table whose keys are not known in
+-- advance (a TOML table, a YAML mapping, a JSON object) into `( key, value )`
+-- pairs. Every value must satisfy `decoder`.
+--
+-- The pairs come in byte-wise key order (`"B"` before `"a"`), not in the
+-- order of the file, as `Json.Decode.keyValuePairs`. A value the decoder
+-- refuses is an `Err` that names its key.
+--
+--     -- [commands]
+--     -- grep = "rg --vimgrep"
+--     -- files = "fd --type f"
+--     Config.decodeToml src (Config.field "commands" (Config.keyValuePairs Config.string))
+--         == Ok [ ( "files", "fd --type f" ), ( "grep", "rg --vimgrep" ) ]
+keyValuePairs : Decoder a -> Decoder (List ( String, a ))
+keyValuePairs =
+    Ffi.kernel "Config_keyValuePairs"
+
+
+-- | `dict decoder` — decode a table whose keys are not known in advance into
+-- a `Dict` keyed by its member names. Every value must satisfy `decoder`.
+-- Errors name the key, as for [`keyValuePairs`].
+--
+--     Config.decodeToml src (Config.field "commands" (Config.dict Config.string))
+--         == Ok (Dict.fromList [ ( "files", "fd --type f" ), ( "grep", "rg --vimgrep" ) ])
+dict : Decoder a -> Decoder (Dict String a)
+dict =
+    Ffi.kernel "Config_dict"
 
 
 -- ─── Combinators ───────────────────────────────────────────────────

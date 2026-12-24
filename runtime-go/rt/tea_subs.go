@@ -77,6 +77,8 @@ type subManager struct {
 	timers  map[int]*everyTimer
 	topics  map[string]any
 	sources map[string]*sourceRunner
+	// sizeToMsg is the toMsg of the Sub.terminalSize leaf, or nil (last wins).
+	sizeToMsg any
 	// wake (may be nil) is signalled when a source runner ends on its own,
 	// so a Sky.Cli loop waiting to exit re-checks whether anything is left.
 	wake chan struct{}
@@ -93,8 +95,11 @@ func (m *subManager) update(subsFn, model any) {
 	desiredEvery := map[int][]any{}
 	desiredTopics := map[string]any{}
 	desiredSources := map[string]subT{}
+	var sizeToMsg any
 	if subsFn != nil {
-		collectTeaSubs(SkyCall(subsFn, model), desiredEvery, desiredTopics, desiredSources)
+		tree := SkyCall(subsFn, model)
+		collectTeaSubs(tree, desiredEvery, desiredTopics, desiredSources)
+		sizeToMsg = terminalSizeToMsg(tree)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,6 +120,37 @@ func (m *subManager) update(subsFn, model any) {
 		m.spawnEvery(ms, t)
 	}
 	m.topics = desiredTopics
+	m.sizeToMsg = sizeToMsg
+}
+
+// terminalSizeToMsg is the toMsg of the current Sub.terminalSize leaf, or nil.
+func (m *subManager) terminalSizeToMsg() any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sizeToMsg
+}
+
+// terminalSizeToMsg finds the "terminalSize" leaf of a Sub tree; several
+// leaves: the last one wins.
+func terminalSizeToMsg(sub any) any {
+	StackGuard()
+	s, ok := sub.(subT)
+	if !ok {
+		return nil
+	}
+	switch s.kind {
+	case "terminalSize":
+		return s.toMsg
+	case "batch":
+		var found any
+		for _, c := range s.batch {
+			if f := terminalSizeToMsg(c); f != nil {
+				found = f
+			}
+		}
+		return found
+	}
+	return nil
 }
 
 // collectTeaSubs flattens a Sub tree into the interval -> Msgs map and the

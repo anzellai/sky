@@ -61,6 +61,7 @@ type tuiAppState struct {
 	prev       [][]tuiCell
 	onKeyFn    any
 	onLineFn   any
+	sizes      tuiSizeFeed
 }
 
 type tuiKeyOutcome struct {
@@ -73,6 +74,7 @@ type tuiKeyOutcome struct {
 func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, subsFn, onKeyFn, guardFn any) any {
 	StackGuard()
 	onLineFn := fieldOrNil(cfg, "OnLine")
+	escWait, _ := tuiEscapeWait(cfg) // checked by tuiAppRun before raw mode
 	msgCh := make(chan any, 64)
 	quitCh := make(chan struct{})
 	eofCh := make(chan struct{})
@@ -104,13 +106,14 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 		s.focusKey = tuiLinePromptKey
 	}
 	s.cols, s.rows = tuiTermSize(fd)
+	s.feedSize(loop, subsFn)
 	s.render(true)
 
 	safeGo("Tui key reader", func() {
 		defer close(eofCh)
 		StackGuard()
 
-		tuiRunKeyReader(os.Stdin, func(ev keyEvent) bool {
+		tuiRunKeyReader(os.Stdin, escWait, func(ev keyEvent) bool {
 			select {
 			case msgCh <- tuiKeyMsg{ev: ev}:
 				return true
@@ -148,6 +151,7 @@ func (s *tuiAppState) run(loop *teaLoop, msgCh chan any, eofCh <-chan struct{}, 
 		switch m := raw.(type) {
 		case tuiResizeMsg:
 			s.prev = nil
+			s.feedSize(loop, subsFn)
 			s.render(true)
 			continue
 		case tuiKeyMsg:
@@ -192,7 +196,22 @@ func (s *tuiAppState) run(loop *teaLoop, msgCh chan any, eofCh <-chan struct{}, 
 			s.applyOne(loop, nx)
 			subMgr.update(subsFn, s.model)
 		}
+		s.feedSize(loop, subsFn)
 		s.render(true)
+	}
+}
+
+// feedSize sends Sub.terminalSize its Msg when the Sub is new or the
+// terminal size changed (tuiSizeFeed), applying each in turn.
+func (s *tuiAppState) feedSize(loop *teaLoop, subsFn any) {
+	for n := 0; n < 4; n++ {
+		cols, rows := tuiTermSize(s.fd)
+		msg := s.sizes.next(loop.subs.terminalSizeToMsg(), cols, rows)
+		if msg == nil {
+			return
+		}
+		s.model = loop.apply(msg, s.model)
+		loop.subs.update(subsFn, s.model)
 	}
 }
 

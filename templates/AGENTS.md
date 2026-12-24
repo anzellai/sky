@@ -699,7 +699,8 @@ function states its cost in `sky doc` (a `Cost:` line). `x :: xs` is amortised
 O(1): cons onto an accumulator and `List.reverse` once. To build a string, cons
 the pieces and `String.concat (List.reverse pieces)` once; `++` in a loop is
 O(n²). Walk a string with `String.uncons` / `String.foldl`; every String index
-counts code points. Use `Sky.Core.Array` for indexed access. A `Dict` write
+counts code points. Use `Sky.Core.Array` for indexed access, and for insert,
+remove, join and cut in the middle (O(log n) each). A `Dict` write
 copies the map: for many entries build a list and call `Dict.fromList` once.
 
 Every non-aliased `import M exposing (..)` also binds `M.<name>` as an

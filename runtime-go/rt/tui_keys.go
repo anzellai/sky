@@ -14,7 +14,7 @@
 //
 //   - a sequence is decoded only once it is complete (tuiSeqLen);
 //   - an incomplete tail is held; if no further byte arrives within
-//     tuiEscTimeout the tail is flushed as final input (a lone ESC is the
+//     the escape timeout (tuiEscTimeout, or App.withEscapeTimeout) the tail is flushed as final input (a lone ESC is the
 //     Escape key, ESC+x is Alt+x);
 //   - in bracketed-paste mode the raw bytes are collected until the end
 //     marker, which is recognised even when split across reads. A paste
@@ -43,6 +43,9 @@ type tuiKeyDecoder struct {
 	pend    []byte
 	pasting bool
 	paste   []byte
+	// escWait is how long a held ESC waits for the rest of a sequence
+	// (App.withEscapeTimeout; tuiEscTimeout by default).
+	escWait time.Duration
 }
 
 // tuiSeqLen returns the byte length of the complete key sequence at the
@@ -119,10 +122,16 @@ func (d *tuiKeyDecoder) feed(data []byte) []keyEvent {
 // waiting reports that undecoded bytes are held for more input.
 func (d *tuiKeyDecoder) waiting() bool { return d.pasting || len(d.pend) > 0 }
 
-// timeout is how long the reader waits for more bytes before flushing.
+// timeout is how long the reader waits for more bytes before flushing. A
+// held ESC waits escWait (App.withEscapeTimeout); any other held tail (half
+// a UTF-8 character) waits the default, so a short escape timeout never
+// splits a character.
 func (d *tuiKeyDecoder) timeout() time.Duration {
 	if d.pasting {
 		return tuiPasteTimeout
+	}
+	if len(d.pend) > 0 && d.pend[0] == 0x1b {
+		return d.escWait
 	}
 	return tuiEscTimeout
 }
@@ -196,9 +205,10 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 }
 
 // tuiRunKeyReader reads raw bytes from r, decodes them with a
-// tuiKeyDecoder and calls emit for each key. It returns when r reaches
+// tuiKeyDecoder and calls emit for each key. escWait is the lone-ESC wait
+// (tuiEscapeWait of the app config). It returns when r reaches
 // EOF / fails (after flushing any held bytes) or when emit returns false.
-func tuiRunKeyReader(r io.Reader, emit func(keyEvent) bool) {
+func tuiRunKeyReader(r io.Reader, escWait time.Duration, emit func(keyEvent) bool) {
 	StackGuard()
 	chunks := make(chan []byte, 16)
 	safeGo("Tui raw reader", func() {
@@ -216,7 +226,7 @@ func tuiRunKeyReader(r io.Reader, emit func(keyEvent) bool) {
 			}
 		}
 	})
-	dec := &tuiKeyDecoder{}
+	dec := &tuiKeyDecoder{escWait: escWait}
 	var timer *time.Timer
 	var timeout <-chan time.Time
 	for {

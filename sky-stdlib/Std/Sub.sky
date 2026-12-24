@@ -16,6 +16,7 @@ module Std.Sub exposing
     , onBreakpoint
     , viewport
     , onQuery
+    , terminalSize
     , ConnectionState(..)
     , connection
     )
@@ -178,6 +179,29 @@ viewport =
 onQuery : (Dict String String -> msg) -> Sub msg
 onQuery =
     Ffi.kernel "Sub_onQuery"
+
+
+-- | `terminalSize toMsg` — receive the size of the terminal in character
+-- cells, so a hand-written `String` view (`App.tui`) can lay itself out for
+-- the width and height it has. It arrives when the subscription starts (at
+-- start for a subscription in the first `subscriptions`), and again after a
+-- resize that changes the size: resizes in quick succession are coalesced,
+-- and the same size never arrives twice. On `terminal:tui` only, for an
+-- `App.tui` and an `App.app` view alike. A line-oriented `terminal:cli`
+-- program and the web, desktop and mobile targets have no terminal screen:
+-- there it never fires. Keep a default in the model (80 by 24) for the first
+-- paint.
+--
+--     subscriptions _ =
+--         Sub.terminalSize Resized
+--
+--     update msg model =
+--         case msg of
+--             Resized size ->
+--                 ( { model | cols = size.cols, rows = size.rows }, Cmd.none )
+terminalSize : ({ cols : Int, rows : Int } -> msg) -> Sub msg
+terminalSize =
+    Ffi.kernel "Sub_terminalSize"
 
 -- | The client's connection to its server, as `connection` reports it.
 -- `Online`: requests reach the server. `Reconnecting`: a request failed for a

@@ -145,7 +145,9 @@ copies (O(n)). To build a string, cons the pieces and call `String.concat
 (List.reverse pieces)` once (`++` in a loop is O(n²)). Walk a string with
 `String.uncons` / `foldl` / `toList`; every String index counts code points.
 Use `Sky.Core.Array` for indexed access (`get` / `set` O(log32 n), `push`
-amortised O(1)). A `Dict` write copies the map (O(n)): for many entries build
+amortised O(1); `insertAt` / `removeAt` / `append` / `slice` O(log n) with the
+old array shared, so a text buffer of lines with an undo history is an
+`Array String`). A `Dict` write copies the map (O(n)): for many entries build
 a list and call `Dict.fromList` once. Go code reached through FFI must treat a
 list argument as read-only (`docs/ffi/boundary-philosophy.md`).
 

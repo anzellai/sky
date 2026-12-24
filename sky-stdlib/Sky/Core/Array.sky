@@ -1,10 +1,13 @@
 -- | Sky.Core.Array — a persistent array with fast indexed access (Elm's
--- `Array`).
+-- `Array`), with fast insert, remove, join and cut anywhere.
 --
--- An `Array a` is a 32-way persistent trie with a separate tail
--- (`runtime-go/rt/array_trie.go`). Every value is immutable: `set` and
--- `push` copy one path of at most a few nodes and share the rest, so the
--- old array stays as it was. Use it where a `List` would need an index:
+-- An `Array a` is a relaxed radix balanced tree of 32-way nodes with a
+-- separate tail (`runtime-go/rt/array_trie.go`). Every value is immutable:
+-- `set` and `push` copy one path of at most a few nodes, and `insertAt`,
+-- `removeAt`, `append` and `slice` rebuild only the nodes along their cut.
+-- The old array stays as it was and shares the rest with the new one, so a
+-- text buffer of lines that keeps every earlier version for undo holds each
+-- version in a few nodes, not in a copy. Use it where a `List` would need an index:
 -- a dynamic-programming table, a ring of recent values, a lookup by
 -- position. Indexes start at 0. `get` and `set` outside
 -- `0 .. length - 1` give `Nothing` / the array unchanged, as in Elm.
@@ -22,6 +25,8 @@ module Sky.Core.Array exposing
     , get
     , set
     , push
+    , insertAt
+    , removeAt
     , toList
     , toIndexedList
     , map
@@ -117,9 +122,36 @@ push =
     Ffi.kernel "Array_push"
 
 
+-- | `insertAt i x a` — `a` with `x` at index `i`. The elements from `i` on
+-- move one place up. `i` may be `length a` (the end). `a` is unchanged when
+-- `i` is outside `0 .. length a`.
+--
+--     Array.insertAt 1 9 (Array.fromList [ 1, 2, 3 ])
+--         == Array.fromList [ 1, 9, 2, 3 ]
+--
+-- Cost: O(log n). The new array shares every node off the cut path.
+insertAt : Int -> a -> Array a -> Array a
+insertAt =
+    Ffi.kernel "Array_insertAt"
+
+
+-- | `removeAt i a` — `a` without the element at index `i`. The elements
+-- after it move one place down. `a` is unchanged when `i` is outside
+-- `0 .. length a - 1`.
+--
+--     Array.removeAt 0 (Array.fromList [ 1, 2, 3 ])
+--         == Array.fromList [ 2, 3 ]
+--
+-- Cost: O(log n). The new array shares every node off the cut path.
+removeAt : Int -> Array a -> Array a
+removeAt =
+    Ffi.kernel "Array_removeAt"
+
+
 -- | `append a b` — the elements of `a`, then those of `b`.
 --
--- Cost: O(length b).
+-- Cost: O(log n), n = length a + length b. Both arrays' nodes are shared
+-- (a `b` of at most 32 elements is pushed: O(length b)).
 append : Array a -> Array a -> Array a
 append =
     Ffi.kernel "Array_append"
@@ -129,7 +161,7 @@ append =
 -- including, `end`. A negative index counts from the end; the range is
 -- clamped, as in Elm.
 --
--- Cost: O(end - start).
+-- Cost: O(log n). The result shares the nodes inside the range.
 slice : Int -> Int -> Array a -> Array a
 slice =
     Ffi.kernel "Array_slice"

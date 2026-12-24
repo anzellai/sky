@@ -356,6 +356,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Array", "get", "rt.Array_get"),
     ("Array", "set", "rt.Array_set"),
     ("Array", "push", "rt.Array_push"),
+    // v0.34.4 (#445): the RRB tree's O(log n) edits.
+    ("Array", "insertAt", "rt.Array_insertAt"),
+    ("Array", "removeAt", "rt.Array_removeAt"),
     ("Array", "toList", "rt.Array_toList"),
     ("Array", "toIndexedList", "rt.Array_toIndexedList"),
     ("Array", "map", "rt.Array_map"),
@@ -761,6 +764,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Sub", "onFragment", "rt.Sub_onFragment"),
     ("Sub", "onBreakpoint", "rt.Sub_onBreakpoint"),
     ("Sub", "viewport", "rt.Sub_viewport"),
+    ("Sub", "terminalSize", "rt.Sub_terminalSize"),
     ("Sub", "onQuery", "rt.Sub_onQuery"),
     ("Sub", "subscribeStream", "rt.Sub_subscribeStream"),
     ("HttpStream", "open", "rt.HttpStream_open"),
@@ -922,6 +926,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Config", "field", "rt.Config_field"),
     ("Config", "at", "rt.Config_at"),
     ("Config", "list", "rt.Config_list"),
+    // v0.34.4 (#448): tables with keys not known in advance.
+    ("Config", "keyValuePairs", "rt.Config_keyValuePairs"),
+    ("Config", "dict", "rt.Config_dict"),
     ("Config", "succeed", "rt.Config_succeed"),
     ("Config", "fail", "rt.Config_fail"),
     ("Config", "map", "rt.Config_map"),

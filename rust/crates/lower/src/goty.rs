@@ -595,7 +595,15 @@ fn go_ty_uncached(
             // nominal `_R` so the boundary coercion elides instead of asserting one
             // subset struct against a different one (the `rt.Coerce` render panic).
             if let Some((model_fields, model_go)) = &env.model {
-                if !names.is_empty()
+                // Only an OPEN row is a subset VIEW of a wider value. A closed
+                // record with fewer fields is its own type: HM unifies a closed
+                // record only with the same field set, so its run-time value
+                // has exactly these fields and is never the Model (a Msg
+                // payload `Resized { cols : Int, rows : Int }` beside a Model
+                // with `cols` and `rows` was typed as the Model and its value
+                // failed `rt.Coerce[Model_R]`, v0.34.4).
+                if ext.is_some()
+                    && !names.is_empty()
                     && names.len() < model_fields.len()
                     && names.iter().all(|n| model_fields.binary_search(n).is_ok())
                     // NAME-subset is not enough: a `ClinicRow { clinic : Clinic, … }`

@@ -134,6 +134,43 @@ fn subset_of_model_resolves_to_nominal_model() {
     );
 }
 
+// A CLOSED record whose field names are a subset of the Model's is its own
+// type, never the Model: HM unifies a closed record only with the same field
+// set, so its value at run time has exactly those fields. A Msg payload
+// `Resized { cols : Int, rows : Int }` beside a Model with `cols` and `rows`
+// was typed as the Model, and the value the runtime built
+// (`Sub.terminalSize`) failed `rt.Coerce[Main_Model_R]` with a CoerceFailure
+// panic (found by the v0.34.4 terminal probe).
+#[test]
+fn closed_subset_of_model_is_not_the_model() {
+    let mut env = TypeEnv::default();
+    env.model = Some((
+        vec!["cols".into(), "keys".into(), "lines".into(), "rows".into()],
+        "Main_Model_R".into(),
+    ));
+    let closed = Ty::Record(
+        vec![field("cols", app0("Int")), field("rows", app0("Int"))],
+        None,
+    );
+    assert_eq!(
+        sky_ty_to_go(&closed, &env),
+        GoTy::Struct(vec![
+            (Name::new("Cols"), GoTy::Bare(Prim::Int)),
+            (Name::new("Rows"), GoTy::Bare(Prim::Int)),
+        ]),
+        "a closed record with fewer fields than the Model must stay its own struct"
+    );
+    // The open subset row still resolves to the Model.
+    let open = Ty::Record(
+        vec![field("cols", app0("Int")), field("rows", app0("Int"))],
+        Some(Name::new("r")),
+    );
+    assert_eq!(
+        sky_ty_to_go(&open, &env),
+        GoTy::Named("Main_Model_R".into(), vec![])
+    );
+}
+
 // =========================================================================
 // D2 — a record matching NEITHER a fieldset NOR the Model falls to an
 // anonymous Go struct whose fields are sorted by Go name (struct field order is
