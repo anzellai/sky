@@ -45,133 +45,213 @@ big =
 tests : List Test
 tests =
     [ -- repeat (Elm semantics: n <= 0 gives [])
-      Test.test "repeat 3 copies the value 3 times"
-        (\_ -> Test.equal [ "a", "a", "a" ] (List.repeat 3 "a"))
-    , Test.test "repeat 1 is a singleton"
-        (\_ -> Test.equal [ 7 ] (List.repeat 1 7))
-    , Test.test "repeat 0 is empty"
-        (\_ -> Test.equal emptyInts (List.repeat 0 7))
-    , Test.test "repeat with a negative count is empty"
-        (\_ -> Test.equal emptyInts (List.repeat -2 7))
-    , Test.test "SCALE: repeat 1M has 1M elements"
-        (\_ -> Test.equal 1000000 (List.length (List.repeat 1000000 0)))
-
+      Test.test
+          "repeat 3 copies the value 3 times"
+          (\_ -> Test.equal [ "a", "a", "a" ] (List.repeat 3 "a"))
+    , Test.test
+          "repeat 1 is a singleton"
+          (\_ -> Test.equal [ 7 ] (List.repeat 1 7))
+    , Test.test
+          "repeat 0 is empty"
+          (\_ -> Test.equal emptyInts (List.repeat 0 7))
+    , Test.test
+          "repeat with a negative count is empty"
+          (\_ -> Test.equal emptyInts (List.repeat (-2) 7))
+    , Test.test
+          "SCALE: repeat 1M has 1M elements"
+          (\_ -> Test.equal 1000000 (List.length (List.repeat 1000000 0)))
     -- map / filter on empty + singleton
-    ,       Test.test "map on empty list yields empty"
-        (\_ -> Test.equal emptyInts (List.map (\n -> n + 1) emptyInts))
-    , Test.test "map on singleton applies fn"
-        (\_ -> Test.equal [ 10 ] (List.map (\n -> n * 2) [ 5 ]))
-    , Test.test "filter on empty yields empty"
-        (\_ -> Test.equal emptyInts (List.filter (\n -> n > 0) emptyInts))
-    , Test.test "filter that keeps nothing yields empty (not the input)"
-        (\_ -> Test.equal emptyInts (List.filter (\n -> n > 100) [ 1, 2, 3 ]))
-    , Test.test "filter keeps only matching, order preserved"
-        (\_ -> Test.equal [ 2, 4 ] (List.filter (\n -> modBy 2 n == 0) [ 1, 2, 3, 4, 5 ]))
-
+    , Test.test
+          "map on empty list yields empty"
+          (\_ -> Test.equal emptyInts (List.map (\n -> n + 1) emptyInts))
+    , Test.test
+          "map on singleton applies fn"
+          (\_ -> Test.equal [ 10 ] (List.map (\n -> n * 2) [ 5 ]))
+    , Test.test
+          "filter on empty yields empty"
+          (\_ -> Test.equal emptyInts (List.filter (\n -> n > 0) emptyInts))
+    , Test.test
+          "filter that keeps nothing yields empty (not the input)"
+          (\_ -> Test.equal emptyInts (List.filter (\n -> n > 100) [ 1, 2, 3 ]))
+    , Test.test
+          "filter keeps only matching, order preserved"
+          (\_ ->
+              Test.equal
+                  [ 2, 4 ]
+                  (List.filter (\n -> modBy 2 n == 0) [ 1, 2, 3, 4, 5 ]))
     -- foldl vs foldr direction (adversarial: non-commutative accumulator)
-    , Test.test "foldl folds left-to-right (prepend gives reversed)"
-        (\_ -> Test.equal "321" (List.foldl (\x acc -> String.fromInt x ++ acc) "" [ 1, 2, 3 ]))
-    , Test.test "foldr folds right-to-left (prepend keeps order)"
-        (\_ -> Test.equal "123" (List.foldr (\x acc -> String.fromInt x ++ acc) "" [ 1, 2, 3 ]))
-    , Test.test "foldl on empty returns the initial accumulator"
-        (\_ -> Test.equal 42 (List.foldl (\x acc -> x + acc) 42 emptyInts))
-    , Test.test "foldr on empty returns the initial accumulator"
-        (\_ -> Test.equal 42 (List.foldr (\x acc -> x + acc) 42 emptyInts))
-
+    , Test.test
+          "foldl folds left-to-right (prepend gives reversed)"
+          (\_ ->
+              Test.equal
+                  "321"
+                  (List.foldl (\x acc -> String.fromInt x ++ acc) "" [ 1, 2, 3 ]))
+    , Test.test
+          "foldr folds right-to-left (prepend keeps order)"
+          (\_ ->
+              Test.equal
+                  "123"
+                  (List.foldr (\x acc -> String.fromInt x ++ acc) "" [ 1, 2, 3 ]))
+    , Test.test
+          "foldl on empty returns the initial accumulator"
+          (\_ -> Test.equal 42 (List.foldl (\x acc -> x + acc) 42 emptyInts))
+    , Test.test
+          "foldr on empty returns the initial accumulator"
+          (\_ -> Test.equal 42 (List.foldr (\x acc -> x + acc) 42 emptyInts))
     -- take / drop boundary conditions
-    , Test.test "take 0 yields empty"
-        (\_ -> Test.equal emptyInts (List.take 0 [ 1, 2, 3 ]))
-    , Test.test "take n > length yields whole list"
-        (\_ -> Test.equal [ 1, 2, 3 ] (List.take 10 [ 1, 2, 3 ]))
-    , Test.test "take negative yields empty"
-        (\_ -> Test.equal emptyInts (List.take (-3) [ 1, 2, 3 ]))
-    , Test.test "drop 0 yields whole list"
-        (\_ -> Test.equal [ 1, 2, 3 ] (List.drop 0 [ 1, 2, 3 ]))
-    , Test.test "drop n > length yields empty"
-        (\_ -> Test.equal emptyInts (List.drop 10 [ 1, 2, 3 ]))
-    , Test.test "drop negative yields whole list"
-        (\_ -> Test.equal [ 1, 2, 3 ] (List.drop (-2) [ 1, 2, 3 ]))
-
+    , Test.test
+          "take 0 yields empty"
+          (\_ -> Test.equal emptyInts (List.take 0 [ 1, 2, 3 ]))
+    , Test.test
+          "take n > length yields whole list"
+          (\_ -> Test.equal [ 1, 2, 3 ] (List.take 10 [ 1, 2, 3 ]))
+    , Test.test
+          "take negative yields empty"
+          (\_ -> Test.equal emptyInts (List.take (-3) [ 1, 2, 3 ]))
+    , Test.test
+          "drop 0 yields whole list"
+          (\_ -> Test.equal [ 1, 2, 3 ] (List.drop 0 [ 1, 2, 3 ]))
+    , Test.test
+          "drop n > length yields empty"
+          (\_ -> Test.equal emptyInts (List.drop 10 [ 1, 2, 3 ]))
+    , Test.test
+          "drop negative yields whole list"
+          (\_ -> Test.equal [ 1, 2, 3 ] (List.drop (-2) [ 1, 2, 3 ]))
     -- reverse
-    , Test.test "reverse of empty is empty"
-        (\_ -> Test.equal emptyInts (List.reverse emptyInts))
-    , Test.test "reverse of singleton is itself"
-        (\_ -> Test.equal [ 7 ] (List.reverse [ 7 ]))
-    , Test.test "reverse of multiple flips order"
-        (\_ -> Test.equal [ 3, 2, 1 ] (List.reverse [ 1, 2, 3 ]))
-
+    , Test.test
+          "reverse of empty is empty"
+          (\_ -> Test.equal emptyInts (List.reverse emptyInts))
+    , Test.test
+          "reverse of singleton is itself"
+          (\_ -> Test.equal [ 7 ] (List.reverse [ 7 ]))
+    , Test.test
+          "reverse of multiple flips order"
+          (\_ -> Test.equal [ 3, 2, 1 ] (List.reverse [ 1, 2, 3 ]))
     -- append / concat with empties
-    , Test.test "append with empty left side"
-        (\_ -> Test.equal [ 1, 2 ] (List.append emptyInts [ 1, 2 ]))
-    , Test.test "append with empty right side"
-        (\_ -> Test.equal [ 1, 2 ] (List.append [ 1, 2 ] emptyInts))
-    , Test.test "concat of nested empties yields empty"
-        (\_ -> Test.equal emptyInts (List.concat [ emptyInts, emptyInts, emptyInts ]))
-    , Test.test "concat flattens nested lists in order"
-        (\_ -> Test.equal [ 1, 2, 3, 4 ] (List.concat [ [ 1, 2 ], [ 3, 4 ] ]))
-
+    , Test.test
+          "append with empty left side"
+          (\_ -> Test.equal [ 1, 2 ] (List.append emptyInts [ 1, 2 ]))
+    , Test.test
+          "append with empty right side"
+          (\_ -> Test.equal [ 1, 2 ] (List.append [ 1, 2 ] emptyInts))
+    , Test.test
+          "concat of nested empties yields empty"
+          (\_ ->
+              Test.equal
+                  emptyInts
+                  (List.concat [ emptyInts, emptyInts, emptyInts ]))
+    , Test.test
+          "concat flattens nested lists in order"
+          (\_ -> Test.equal [ 1, 2, 3, 4 ] (List.concat [ [ 1, 2 ], [ 3, 4 ] ]))
     -- member / any / all — empty-list identity elements
-    , Test.test "member present"
-        (\_ -> Test.isTrue (List.member 2 [ 1, 2, 3 ]))
-    , Test.test "member absent"
-        (\_ -> Test.isFalse (List.member 9 [ 1, 2, 3 ]))
-    , Test.test "all [] is True (vacuous truth)"
-        (\_ -> Test.isTrue (List.all (\n -> n > 0) emptyInts))
-    , Test.test "any [] is False (no witness)"
-        (\_ -> Test.isFalse (List.any (\n -> n > 0) emptyInts))
-    , Test.test "any finds a matching element"
-        (\_ -> Test.isTrue (List.any (\n -> n == 2) [ 1, 2, 3 ]))
-    , Test.test "all fails when one element fails"
-        (\_ -> Test.isFalse (List.all (\n -> n < 3) [ 1, 2, 3 ]))
-
+    , Test.test "member present" (\_ -> Test.isTrue (List.member 2 [ 1, 2, 3 ]))
+    , Test.test "member absent" (\_ -> Test.isFalse (List.member 9 [ 1, 2, 3 ]))
+    , Test.test
+          "all [] is True (vacuous truth)"
+          (\_ -> Test.isTrue (List.all (\n -> n > 0) emptyInts))
+    , Test.test
+          "any [] is False (no witness)"
+          (\_ -> Test.isFalse (List.any (\n -> n > 0) emptyInts))
+    , Test.test
+          "any finds a matching element"
+          (\_ -> Test.isTrue (List.any (\n -> n == 2) [ 1, 2, 3 ]))
+    , Test.test
+          "all fails when one element fails"
+          (\_ -> Test.isFalse (List.all (\n -> n < 3) [ 1, 2, 3 ]))
     -- zip / range / indexedMap / concatMap
-    , Test.test "zip truncates to the shorter list"
-        (\_ -> Test.equal [ ( 1, "a" ), ( 2, "b" ) ] (List.zip [ 1, 2, 3 ] [ "a", "b" ]))
-    , Test.test "range with start > end is empty"
-        (\_ -> Test.equal emptyInts (List.range 5 1))
-    , Test.test "range with start == end is a singleton"
-        (\_ -> Test.equal [ 3 ] (List.range 3 3))
-    , Test.test "indexedMap threads correct zero-based indices"
-        (\_ -> Test.equal [ "0a", "1b", "2c" ] (List.indexedMap (\i x -> String.fromInt i ++ x) [ "a", "b", "c" ]))
-    , Test.test "concatMap maps then flattens"
-        (\_ -> Test.equal [ 1, 1, 2, 2 ] (List.concatMap (\n -> [ n, n ]) [ 1, 2 ]))
-
+    , Test.test
+          "zip truncates to the shorter list"
+          (\_ ->
+              Test.equal
+                  [ ( 1, "a" ), ( 2, "b" ) ]
+                  (List.zip [ 1, 2, 3 ] [ "a", "b" ]))
+    , Test.test
+          "range with start > end is empty"
+          (\_ -> Test.equal emptyInts (List.range 5 1))
+    , Test.test
+          "range with start == end is a singleton"
+          (\_ -> Test.equal [ 3 ] (List.range 3 3))
+    , Test.test
+          "indexedMap threads correct zero-based indices"
+          (\_ ->
+              Test.equal
+                  [ "0a", "1b", "2c" ]
+                  (List.indexedMap
+                      (\i x -> String.fromInt i ++ x)
+                      [ "a", "b", "c" ]))
+    , Test.test
+          "concatMap maps then flattens"
+          (\_ ->
+              Test.equal
+                  [ 1, 1, 2, 2 ]
+                  (List.concatMap (\n -> [ n, n ]) [ 1, 2 ]))
     -- head / tail on empty vs non-empty
-    , Test.test "head of empty is Nothing"
-        (\_ -> Test.equal Nothing (List.head emptyInts))
-    , Test.test "head returns the first element"
-        (\_ -> Test.equal (Just 1) (List.head [ 1, 2, 3 ]))
-    , Test.test "tail of empty is Nothing"
-        (\_ -> Test.equal Nothing (List.tail emptyInts))
-    , Test.test "tail returns everything but the head"
-        (\_ -> Test.equal (Just [ 2, 3 ]) (List.tail [ 1, 2, 3 ]))
-
+    , Test.test
+          "head of empty is Nothing"
+          (\_ -> Test.equal Nothing (List.head emptyInts))
+    , Test.test
+          "head returns the first element"
+          (\_ -> Test.equal (Just 1) (List.head [ 1, 2, 3 ]))
+    , Test.test
+          "tail of empty is Nothing"
+          (\_ -> Test.equal Nothing (List.tail emptyInts))
+    , Test.test
+          "tail returns everything but the head"
+          (\_ -> Test.equal (Just [ 2, 3 ]) (List.tail [ 1, 2, 3 ]))
     -- SCALE: O(n) TIME + constant-stack + large-list correctness (1_000_000
     -- elements; see `big` note — completes in well under a second post-L1-fix)
-    , Test.test "SCALE: length of 1M list (constant-stack traversal)"
-        (\_ -> Test.equal 1000000 (List.length big))
-    , Test.test "SCALE: foldl sum over 1M list = 1000000*1000001/2"
-        (\_ -> Test.equal 500000500000 (List.foldl (\x acc -> x + acc) 0 big))
-    , Test.test "SCALE: map + foldl over 1M list (value correctness)"
-        (\_ -> Test.equal 500001500000 (List.foldl (\x acc -> x + acc) 0 (List.map (\n -> n + 1) big)))
-    , Test.test "SCALE: filter over 1M list keeps the 500k evens"
-        (\_ -> Test.equal 500000 (List.length (List.filter (\n -> modBy 2 n == 0) big)))
-    , Test.test "SCALE: reverse of 1M list has the max at its head"
-        (\_ -> Test.equal (Just 1000000) (List.head (List.reverse big)))
-    , Test.test "SCALE: indexedMap over 1M list threads the last index"
-        (\_ -> Test.equal (Just 1999999) (List.head (List.reverse (List.indexedMap (\i x -> i + x) big))))
-    , Test.test "SCALE: append two 1M lists yields 2M elements"
-        (\_ -> Test.equal 2000000 (List.length (List.append big big)))
-    , Test.test "SCALE: concat of two 1M lists yields 2M elements"
-        (\_ -> Test.equal 2000000 (List.length (List.concat [ big, big ])))
-    , Test.test "SCALE: zip of 1M list with itself yields 1M pairs"
-        (\_ -> Test.equal 1000000 (List.length (List.zip big big)))
-    , Test.test "SCALE: take 500k then drop 250k from 1M list"
-        (\_ -> Test.equal 250000 (List.length (List.drop 250000 (List.take 500000 big))))
-    , Test.test "SCALE: concatMap doubling a take-500k prefix yields 1M"
-        (\_ -> Test.equal 1000000 (List.length (List.concatMap (\n -> [ n, n ]) (List.take 500000 big))))
-    , Test.test "SCALE: foldr sum over 1M list = 1000000*1000001/2"
-        (\_ -> Test.equal 500000500000 (List.foldr (\x acc -> x + acc) 0 big))
+    , Test.test
+          "SCALE: length of 1M list (constant-stack traversal)"
+          (\_ -> Test.equal 1000000 (List.length big))
+    , Test.test
+          "SCALE: foldl sum over 1M list = 1000000*1000001/2"
+          (\_ -> Test.equal 500000500000 (List.foldl (\x acc -> x + acc) 0 big))
+    , Test.test
+          "SCALE: map + foldl over 1M list (value correctness)"
+          (\_ ->
+              Test.equal
+                  500001500000
+                  (List.foldl (\x acc -> x + acc) 0 (List.map (\n -> n + 1) big)))
+    , Test.test
+          "SCALE: filter over 1M list keeps the 500k evens"
+          (\_ ->
+              Test.equal
+                  500000
+                  (List.length (List.filter (\n -> modBy 2 n == 0) big)))
+    , Test.test
+          "SCALE: reverse of 1M list has the max at its head"
+          (\_ -> Test.equal (Just 1000000) (List.head (List.reverse big)))
+    , Test.test
+          "SCALE: indexedMap over 1M list threads the last index"
+          (\_ ->
+              Test.equal
+                  (Just 1999999)
+                  (List.head (List.reverse (List.indexedMap (\i x -> i + x) big))))
+    , Test.test
+          "SCALE: append two 1M lists yields 2M elements"
+          (\_ -> Test.equal 2000000 (List.length (List.append big big)))
+    , Test.test
+          "SCALE: concat of two 1M lists yields 2M elements"
+          (\_ -> Test.equal 2000000 (List.length (List.concat [ big, big ])))
+    , Test.test
+          "SCALE: zip of 1M list with itself yields 1M pairs"
+          (\_ -> Test.equal 1000000 (List.length (List.zip big big)))
+    , Test.test
+          "SCALE: take 500k then drop 250k from 1M list"
+          (\_ ->
+              Test.equal
+                  250000
+                  (List.length (List.drop 250000 (List.take 500000 big))))
+    , Test.test
+          "SCALE: concatMap doubling a take-500k prefix yields 1M"
+          (\_ ->
+              Test.equal
+                  1000000
+                  (List.length
+                      (List.concatMap (\n -> [ n, n ]) (List.take 500000 big))))
+    , Test.test
+          "SCALE: foldr sum over 1M list = 1000000*1000001/2"
+          (\_ -> Test.equal 500000500000 (List.foldr (\x acc -> x + acc) 0 big))
     ]
 
 

@@ -2060,6 +2060,96 @@ fn serve_refused_for_target(tgt: target::Target, sources: &[(PathBuf, String)]) 
     ))
 }
 
+/// The `Std.App` constructor (`"tui"` or `"cli"`) when the app this entry runs
+/// has a `String` view, else `None`.
+///
+/// The app value is read from the entry as the build reads it
+/// (`project::app_entry::read_app_value`: through local bindings, helpers and
+/// pipelines). When the value cannot be read that way (it is built in another
+/// module, or by code the reader does not follow), the project's sources
+/// decide: an app is taken to be a `String`-view app when some module calls
+/// `App.tui` / `App.cli` and none calls `App.app` / `App.web`, the only other
+/// constructors.
+fn string_view_constructor(entry_src: &str, sources: &[(PathBuf, String)]) -> Option<&'static str> {
+    let named = |b: &str| match b {
+        "tui" => Some("tui"),
+        "cli" => Some("cli"),
+        _ => None,
+    };
+    if let Ok(v) = project::app_entry::read_app_value(entry_src, &|_| false) {
+        return named(&v.builder);
+    }
+    let calls = |name: &str| {
+        sources
+            .iter()
+            .any(|(_, s)| !project::app_entry::dispatcher_refs(s, name).is_empty())
+            || !project::app_entry::dispatcher_refs(entry_src, name).is_empty()
+    };
+    if calls("app") || calls("web") {
+        return None;
+    }
+    if calls("tui") {
+        Some("tui")
+    } else if calls("cli") {
+        Some("cli")
+    } else {
+        None
+    }
+}
+
+/// `App.tui` / `App.cli` build an app whose view is a `String`, and only the
+/// terminal runners draw a `String`: the web, desktop, tablet and mobile
+/// runners refuse it when the app boots (`guardTerminalView_` in
+/// `sky-stdlib/Std/App.sky`). Refuse it at compile time instead, so `sky check`
+/// and `sky build` fail where the app would (#444), before the derived build
+/// whose `HasFallback` error would point at `withNotFound`, the wrong fix.
+fn string_view_refused_for_target(
+    tgt: target::Target,
+    entry_src: &str,
+    sources: &[(PathBuf, String)],
+) -> Option<String> {
+    if matches!(tgt, target::Target::Terminal(_)) {
+        return None;
+    }
+    let ctor = string_view_constructor(entry_src, sources)?;
+    let own = if ctor == "tui" {
+        "terminal:tui"
+    } else {
+        "terminal:cli"
+    };
+    Some(format!(
+        "`App.{ctor}` renders a String view, and a String view runs only on the terminal \
+         targets (terminal:tui, terminal:cli), not on '{}'.\n  \
+         Build it with `--target {own}` (or set `[app] target = \"{own}\"` in sky.toml), \
+         or write the view with `App.app` and `Std.Ui` to run it on '{}' as well.",
+        tgt.canonical(),
+        tgt.canonical()
+    ))
+}
+
+/// [`string_view_refused_for_target`] over the entry and the source tree it
+/// lives in. Reported as one diagnostic (also under `--format json`).
+fn refuse_string_view_off_terminal(entry_file: &Path, tgt: target::Target) -> bool {
+    if matches!(tgt, target::Target::Terminal(_)) {
+        return false;
+    }
+    let entry_src = std::fs::read_to_string(entry_file).unwrap_or_default();
+    let root = entry_file.parent().unwrap_or(Path::new("."));
+    let sources = project_sky_sources(root);
+    match string_view_refused_for_target(tgt, &entry_src, &sources) {
+        Some(msg) => {
+            eprintln!("sky: {}: {msg}", entry_file.display());
+            json_out::diagnostic(&project::diagnostics::Reported::plain(
+                project::diagnostics::Severity::Error,
+                project::diagnostics::Origin::Sky,
+                msg,
+            ));
+            true
+        }
+        None => false,
+    }
+}
+
 /// The `.sky` files under `dir` (recursively), with their text. Hidden and
 /// build-output directories are skipped.
 fn project_sky_sources(dir: &Path) -> Vec<(PathBuf, String)> {
@@ -2510,6 +2600,9 @@ fn check_std_app(
     if refuse_serve_off_live(entry_file, tgt) {
         return ExitCode::FAILURE;
     }
+    if refuse_string_view_off_terminal(entry_file, tgt) {
+        return ExitCode::FAILURE;
+    }
     // A client target is built as a split: the check runs the build's own
     // steps, with `sky check` in each leg and no packaging, so the two agree
     // by construction (#356). Checking the unsplit app through a runner
@@ -2879,6 +2972,10 @@ const SPA_IGNORED_BUILDERS: &[&str] = &[
     "withInput",
     "withWindow",
     "withOnKey",
+    "withEscapeTimeout",
+    "withCtrlCAsKey",
+    "withPaste",
+    "withMouse",
     "withDurable",
     "withDurableId",
     "withDirectSend",
@@ -4206,6 +4303,9 @@ fn build_std_app(
 
     let (runner, kind) = std_app_runner(tgt);
     if refuse_serve_off_live(entry_file, tgt) {
+        return ExitCode::FAILURE;
+    }
+    if refuse_string_view_off_terminal(entry_file, tgt) {
         return ExitCode::FAILURE;
     }
 
@@ -21750,6 +21850,84 @@ mod tests {
                 "{t} must build an app with no device slot"
             );
         }
+    }
+
+    /// #444: an `App.tui` / `App.cli` (String view) app is refused at compile
+    /// time on every non-terminal target family, with the real fix named
+    /// (never the `withNotFound` hint), and accepted on both terminal targets.
+    #[test]
+    fn a_string_view_app_is_refused_off_the_terminal_targets() {
+        let non_terminal = [
+            "web",
+            "web:app",
+            "desktop",
+            "desktop:mac",
+            "desktop:windows",
+            "desktop:linux",
+            "tablet",
+            "tablet:ipad",
+            "tablet:android",
+            "mobile:ios",
+            "mobile:android",
+        ];
+        for ctor in ["tui", "cli"] {
+            let src = format!(
+                "module Main exposing (main)\n\nimport Std.App as App\n\n\nappDef =\n    App.{ctor}\n        {{ init = init, update = update, view = \\_ -> \"hi\", subscriptions = \\_ -> Sub.none }}\n        |> App.withNotFound ()\n\n\nmain =\n    App.run appDef\n"
+            );
+            let sources = vec![(PathBuf::from("src/Main.sky"), src.clone())];
+            for tgt in non_terminal {
+                let t = target::Target::parse(tgt).unwrap();
+                let msg = string_view_refused_for_target(t, &src, &sources)
+                    .unwrap_or_else(|| panic!("App.{ctor} must be refused on {tgt}"));
+                assert!(
+                    msg.contains(&format!("App.{ctor}"))
+                        && msg.contains("terminal:tui")
+                        && msg.contains("App.app")
+                        && msg.contains(&t.canonical())
+                        && !msg.contains("withNotFound"),
+                    "{tgt}: {msg}"
+                );
+            }
+            for tgt in ["terminal:tui", "terminal:cli", "terminal"] {
+                let t = target::Target::parse(tgt).unwrap();
+                assert!(
+                    string_view_refused_for_target(t, &src, &sources).is_none(),
+                    "App.{ctor} must build on {tgt}"
+                );
+            }
+        }
+        // A Std.Ui view (App.app) and an Html view (App.web) are not refused.
+        for ctor in ["app", "web"] {
+            let src = format!(
+                "module Main exposing (main)\n\nimport Std.App as App\n\n\nmain =\n    App.run (App.{ctor} {{ init = init, update = update, view = view, subscriptions = subs }} |> App.withNotFound ())\n"
+            );
+            let sources = vec![(PathBuf::from("src/Main.sky"), src.clone())];
+            assert!(
+                string_view_refused_for_target(
+                    target::Target::parse("web").unwrap(),
+                    &src,
+                    &sources
+                )
+                .is_none(),
+                "App.{ctor} must not be refused on web"
+            );
+        }
+        // An app value built in another module: the project's sources decide.
+        let entry = "module Main exposing (main)\n\nimport Std.App as App\nimport Editor\n\n\nmain =\n    App.run Editor.app\n".to_string();
+        let editor = "module Editor exposing (app)\n\nimport Std.App as App\n\n\napp =\n    App.tui { init = init, update = update, view = view, subscriptions = subs }\n".to_string();
+        let sources = vec![
+            (PathBuf::from("src/Main.sky"), entry.clone()),
+            (PathBuf::from("src/Editor.sky"), editor),
+        ];
+        assert!(
+            string_view_refused_for_target(
+                target::Target::parse("desktop").unwrap(),
+                &entry,
+                &sources
+            )
+            .is_some(),
+            "an App.tui app built in another module must be refused on desktop"
+        );
     }
 
     #[test]

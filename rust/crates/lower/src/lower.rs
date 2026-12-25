@@ -2925,8 +2925,13 @@ struct Ctx<'a> {
 /// body is lowered through the statement-path tail-walk (`lower_tail_stmts`).
 #[derive(Clone)]
 struct TcoCtx {
-    /// The def whose saturated tail self-calls become `continue` jumps.
-    def: DefId,
+    /// The function whose saturated tail self-calls become `continue` jumps:
+    /// a top-level def, or a `let`-bound local function.
+    def: TcoTarget,
+    /// The numeric evidence parameters the function takes before its value
+    /// params (`ty::numeric`): a tail jump reassigns them from the call's
+    /// evidence. `Top` for a top-level def, `Local(binder)` for a local one.
+    numeric: (ty::numeric::NumericBinder, usize),
     /// Value-param count — a call must be saturated (`args.len() == arity`) to
     /// be a tail jump; anything else is a value capture / partial application
     /// and stays a normal call.
@@ -2936,6 +2941,15 @@ struct TcoCtx {
     /// Go type via the same path `lower_call` uses). A `_` name is an unused
     /// param — its arg is dropped (Go forbids assigning to `_`).
     params: Vec<(String, GoTy)>,
+}
+
+/// The function a tail-call loop is built for. A `let`-bound function is a
+/// `Res::Local` reference in its own body, a top-level def a `Res::Def` one;
+/// both become the same `for {}` loop (Elm compiles both to a loop).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TcoTarget {
+    Def(DefId),
+    Local(LocalId),
 }
 
 impl<'a> Ctx<'a> {
@@ -3428,7 +3442,7 @@ impl<'a> Ctx<'a> {
     ///
     /// * `toList` / `keys` hand the key to the caller — undecoded, the caller's
     ///   `rt.AsListT[rune]` turned "97" into char code 0 (issue #174).
-    /// * `foldl` / `map` hand the key to a user function whose first parameter
+    /// * `foldl` / `map` / `filter` hand the key to a user function whose first parameter
     ///   the lowering already typed `int` / `rune` — undecoded, that is a
     ///   `skyCallDirect` panic from well-typed Sky (issue #174).
     /// * `values` returns no key, but its ORDER is the key order, and "10"
@@ -3444,7 +3458,7 @@ impl<'a> Ctx<'a> {
         // some other argument sits at that index — off this path.
         let (arity, dict_arg) = match base {
             "rt.Dict_toList" | "rt.Dict_keys" | "rt.Dict_values" => (1, 0),
-            "rt.Dict_map" => (2, 1),
+            "rt.Dict_map" | "rt.Dict_filter" => (2, 1),
             "rt.Dict_foldl" => (3, 2),
             _ => return None,
         };
@@ -3757,10 +3771,12 @@ impl<'a> Ctx<'a> {
                 // regardless of recursion depth. Gated on simple params
                 // (`body.is_empty()` ⇒ no destructure to re-run per iteration).
                 let arity = param_pats.len();
-                if body.is_empty() && self.is_tail_recursive(r, self.cur_def, arity) {
+                if body.is_empty() && self.is_tail_recursive(r, TcoTarget::Def(self.cur_def), arity)
+                {
                     let ret = declared_ret.clone().unwrap_or_else(|| self.expr_ty(r));
                     self.tco = Some(TcoCtx {
-                        def: self.cur_def,
+                        def: TcoTarget::Def(self.cur_def),
+                        numeric: (ty::numeric::NumericBinder::Top, self.numeric.top_params),
                         arity,
                         params: params
                             .iter()
@@ -4326,7 +4342,7 @@ impl<'a> Ctx<'a> {
                 let ty = self.expr_ty(d.body);
                 self.lower_expr(d.body, &ty)
             } else {
-                let function = self.lower_local_fn(&d.params, d.body);
+                let function = self.lower_local_fn((lid, 0), &d.params, d.body);
                 self.freeze_closure_context(function, d.body)
             };
             self.local_tys.insert(lid, lowered.ty.clone());
@@ -4362,7 +4378,20 @@ impl<'a> Ctx<'a> {
     /// Lower a parameterised local binding (`f x y = body`) into a Go closure
     /// `func(x, y) R { <destructure>; return body }`. Mirrors `lower_def`'s
     /// param binding; used for `let`-bound helper functions.
-    fn lower_local_fn(&mut self, params: &[PatId], body: ExprId) -> GoExpr {
+    ///
+    /// `binder` is the local's own id and its numeric evidence count (the
+    /// hidden params `lower_numeric_local` puts before the value params). When
+    /// every reference the body makes to it is a saturated call in tail
+    /// position, the body is the same `for {}` loop `lower_def` builds for a
+    /// top-level def (doc 07 §4): each tail self-call reassigns the params and
+    /// continues, so a local loop of millions of steps runs at a constant Go
+    /// stack instead of one frame (and one `rt.RecGuard`) per step.
+    fn lower_local_fn(
+        &mut self,
+        binder: (LocalId, usize),
+        params: &[PatId],
+        body: ExprId,
+    ) -> GoExpr {
         // Row-polymorphism detection for the LOCAL fn — the same rule `lower_def`
         // applies to a top-level def's params, but scoped to THIS closure's
         // params + its body result. A param whose inferred type is an OPEN record
@@ -4400,9 +4429,35 @@ impl<'a> Ctx<'a> {
         } else {
             self.expr_ty(body)
         };
-        let b = self.lower_expr(body, &ret_ty);
         let mut stmts = destructure;
-        stmts.push(GoStmt::Return(Some(b)));
+        // Gated as `lower_def` gates it: simple params only (a destructure
+        // would have to run again per iteration).
+        let tco_target = Some(binder).filter(|(lid, _)| {
+            stmts.is_empty() && self.is_tail_recursive(body, TcoTarget::Local(*lid), params.len())
+        });
+        if let Some((lid, count)) = tco_target {
+            // The enclosing def's loop context (if any) is not this
+            // function's: its params are frozen copies in here
+            // (`freeze_closure_context` runs on this closure), and a tail call
+            // to the enclosing def from inside this closure is an ordinary
+            // call. Restore it after.
+            let outer = self.tco.replace(TcoCtx {
+                def: TcoTarget::Local(lid),
+                numeric: (ty::numeric::NumericBinder::Local(lid), count),
+                arity: params.len(),
+                params: gparams
+                    .iter()
+                    .map(|p| (p.name.clone(), p.ty.clone()))
+                    .collect(),
+            });
+            let mut loop_body: Vec<GoStmt> = Vec::new();
+            self.lower_tail_stmts(body, &ret_ty, &mut loop_body);
+            self.tco = outer;
+            stmts.push(GoStmt::Loop(loop_body));
+        } else {
+            let b = self.lower_expr(body, &ret_ty);
+            stmts.push(GoStmt::Return(Some(b)));
+        }
         let fn_ty = GoTy::Func(ptys, Box::new(ret_ty.clone()));
         GoExpr::new(GoExprKind::FuncLit(gparams, ret_ty, stmts), fn_ty)
     }
@@ -9631,15 +9686,20 @@ impl<'a> Ctx<'a> {
     /// and EVERY such reference is a saturated call in tail position. Mirrors
     /// the oracle `Sky.Build.TailCallOpt.isTailRecursive`:
     /// `countTailSelfCalls > 0 && countNonTailSelfCalls == 0`.
-    fn is_tail_recursive(&self, root: ExprId, def: DefId, arity: usize) -> bool {
+    fn is_tail_recursive(&self, root: ExprId, def: TcoTarget, arity: usize) -> bool {
         let tail = self.count_tail_self(root, def, arity, true);
         let non_tail = self.count_nontail_self(root, def, arity, true);
         tail > 0 && non_tail == 0
     }
 
-    /// `callee` resolves to the top-level def `def` (a self-reference).
-    fn is_self_call(&self, callee: ExprId, def: DefId) -> bool {
-        matches!(&self.body.exprs[callee], Expr::Var(Res::Def(d)) if *d == def)
+    /// `callee` resolves to the function `def` itself (a self-reference): the
+    /// top-level def, or the `let`-bound local function.
+    fn is_self_call(&self, callee: ExprId, def: TcoTarget) -> bool {
+        match (&self.body.exprs[callee], def) {
+            (Expr::Var(Res::Def(d)), TcoTarget::Def(target)) => *d == target,
+            (Expr::Var(Res::Local(l)), TcoTarget::Local(target)) => *l == target,
+            _ => false,
+        }
     }
 
     /// Any reference to top-level `def` ANYWHERE in the subtree rooted at `e`
@@ -9900,7 +9960,7 @@ impl<'a> Ctx<'a> {
     /// Count self-references in TAIL position. Tail-position propagators
     /// (`if`/`case`/`let` bodies) recurse in tail; every other node breaks tail
     /// context and its children are walked NON-tail (arg positions never count).
-    fn count_tail_self(&self, e: ExprId, def: DefId, arity: usize, in_tail: bool) -> usize {
+    fn count_tail_self(&self, e: ExprId, def: TcoTarget, arity: usize, in_tail: bool) -> usize {
         // One level per level of the tree it walks: grow the stack on demand.
         base::ensure_stack(|| match &self.body.exprs[e] {
             Expr::If { arms, els } if in_tail => {
@@ -9933,7 +9993,7 @@ impl<'a> Ctx<'a> {
     /// Count self-references in NON-tail position. Any self-call that is not a
     /// saturated tail call (wrong arity, or outside tail position) counts —
     /// a non-zero result disqualifies TCO.
-    fn count_nontail_self(&self, e: ExprId, def: DefId, arity: usize, in_tail: bool) -> usize {
+    fn count_nontail_self(&self, e: ExprId, def: TcoTarget, arity: usize, in_tail: bool) -> usize {
         // One level per level of the tree it walks: grow the stack on demand.
         base::ensure_stack(|| {
             match &self.body.exprs[e] {
@@ -10055,15 +10115,13 @@ impl<'a> Ctx<'a> {
         }
         let mut stmts: Vec<GoStmt> = Vec::new();
         let mut assigns: Vec<GoStmt> = Vec::new();
-        let evidence = self.number_args(callee, self.numeric.top_params);
+        let (binder, count) = tco.numeric;
+        let evidence = self.number_args(callee, count);
         for (i, value) in evidence.into_iter().enumerate() {
             let temporary = self.fresh_temp();
             stmts.push(GoStmt::Short(temporary.clone(), value));
             assigns.push(GoStmt::Assign(
-                numeric::number_name(ty::numeric::NumericParam {
-                    binder: ty::numeric::NumericBinder::Top,
-                    index: i,
-                }),
+                numeric::number_name(ty::numeric::NumericParam { binder, index: i }),
                 GoExpr::new(GoExprKind::Ident(temporary), numeric::number_ty()),
             ));
         }
@@ -10335,7 +10393,7 @@ impl<'a> Ctx<'a> {
                 let lowered = if count > 0 {
                     self.lower_numeric_local(d, lid, count)
                 } else {
-                    let function = self.lower_local_fn(&d.params, d.body);
+                    let function = self.lower_local_fn((lid, 0), &d.params, d.body);
                     self.freeze_closure_context(function, d.body)
                 };
                 self.local_tys.insert(lid, lowered.ty.clone());
@@ -13554,6 +13612,71 @@ mod tco_tests {
             !body_dbg.contains("Main_countDown"),
             "TCO'd body must contain NO recursive call to Main_countDown; body: {body_dbg}"
         );
+    }
+
+    /// Lower `src` and return the Debug rendering of every emitted item whose
+    /// name starts with `Main_` (the functions and their depth twins).
+    fn main_items_dbg(src: &str) -> String {
+        let mut db = SourceDb::new();
+        let mid = db.add_module("Main", parse_mod(src));
+        let out = lower_program(&db, mid);
+        out.items
+            .iter()
+            .filter_map(|it| match it {
+                GoItem::Func(fd) if fd.name.starts_with("Main_") => Some(format!("{fd:?}")),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// A `let`-bound function whose only self-calls are saturated tail calls
+    /// is a `for {}` loop, like a top-level one: no depth twin, no
+    /// `rt.RecGuard`, a `continue` per tail call. Before v0.34.4 each call was
+    /// a Go call with `rt.RecGuard`, so `f 5000000` ended in RecursionLimit.
+    #[test]
+    fn let_bound_tail_recursion_emits_a_loop() {
+        let cases = [
+            // The plain case, unannotated (numeric evidence params).
+            (1, "f n =\n    let\n        go i acc =\n            if i <= 0 then acc else go (i - 1) (acc + 1)\n    in\n    go n 0\n"),
+            // Annotated.
+            (1, "f : Int -> Int\nf n =\n    let\n        go : Int -> Int -> Int\n        go i acc =\n            if i <= 0 then acc else go (i - 1) (acc + 1)\n    in\n    go n 0\n"),
+            // A closure that captures an outer variable (`n`, `step`).
+            (1, "f : Int -> Int\nf n =\n    let\n        step = 2\n\n        go : Int -> Int -> Int\n        go i acc =\n            if i <= 0 then acc + n else go (i - step) (acc + 1)\n    in\n    go n 0\n"),
+            // Nested: a local loop inside another local function.
+            (1, "f : Int -> Int\nf n =\n    let\n        outer : Int -> Int\n        outer m =\n            let\n                go : Int -> Int -> Int\n                go i acc =\n                    case i of\n                        0 ->\n                            acc\n\n                        _ ->\n                            go (i - 1) (acc + m)\n            in\n            go m 0\n    in\n    outer n\n"),
+            // Inside the tail `else` of a top-level loop.
+            (2, "f : Int -> Int\nf n =\n    if n <= 0 then\n        0\n\n    else\n        let\n            go : Int -> Int -> Int\n            go i acc =\n                if i <= 0 then acc else go (i - 1) (acc + 1)\n        in\n        f (go n 0 - n - 1)\n"),
+        ];
+        for (loops, body) in cases {
+            let src = format!(
+                "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n{body}\nmain =\n    println (String.fromInt (f 5))\n"
+            );
+            let dbg = main_items_dbg(&src);
+            assert_eq!(
+                dbg.matches("Loop(").count(),
+                loops,
+                "loops for:\n{body}\n{dbg}"
+            );
+            assert!(dbg.contains("Continue"), "no tail jump for:\n{body}\n{dbg}");
+            assert!(
+                !dbg.contains("__skyrec") && !dbg.contains("RecGuard"),
+                "a local tail loop must not keep a recursive depth twin:\n{body}\n{dbg}"
+            );
+        }
+    }
+
+    /// The gate still refuses a local function with a NON-tail self-call: it
+    /// stays a recursive closure with its depth twin (`rt.RecGuard`).
+    #[test]
+    fn let_bound_non_tail_recursion_keeps_the_guard() {
+        let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\nf : Int -> Int\nf n =\n    let\n        go : Int -> Int\n        go i =\n            if i <= 0 then 0 else 1 + go (i - 1)\n    in\n    go n\n\nmain =\n    println (String.fromInt (f 5))\n";
+        let dbg = main_items_dbg(src);
+        assert!(
+            dbg.contains("RecGuard"),
+            "a non-tail local recursion must keep its depth guard:\n{dbg}"
+        );
+        assert!(!dbg.contains("Continue"), "no tail jump expected:\n{dbg}");
     }
 }
 

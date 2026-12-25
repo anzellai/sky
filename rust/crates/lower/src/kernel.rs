@@ -58,6 +58,8 @@ pub fn is_nullary_kernel_value(module: &str, func: &str) -> bool {
             | ("Array", "empty")
             | ("Cmd", "none")
             | ("Nav", "scrollToTop")
+            // `App.suspend : Cmd msg` (v0.34.4), `func Tui_suspend() SkyCmd`.
+            | ("Tui", "suspend")
             | ("Sub", "none")
             | ("Uuid", "v4")
             | ("Uuid", "v7")
@@ -159,6 +161,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("String", "indexes", "rt.String_indexes"),
     ("String", "uncons", "rt.String_uncons"),
     ("String", "foldl", "rt.String_foldl"),
+    // v0.34.4 (#452).
+    ("String", "map", "rt.String_map"),
     ("String", "foldr", "rt.String_foldr"),
     ("String", "left", "rt.String_left"),
     ("String", "right", "rt.String_right"),
@@ -251,6 +255,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Dict", "fromList", "rt.Dict_fromList"),
     ("Dict", "map", "rt.Dict_map"),
     ("Dict", "foldl", "rt.Dict_foldl"),
+    // v0.34.4 (#454).
+    ("Dict", "filter", "rt.Dict_filter"),
     ("Dict", "union", "rt.Dict_union"),
     ("Dict", "size", "rt.Dict_size"),
     ("Dict", "isEmpty", "rt.Dict_isEmpty"),
@@ -356,6 +362,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Array", "get", "rt.Array_get"),
     ("Array", "set", "rt.Array_set"),
     ("Array", "push", "rt.Array_push"),
+    // v0.34.4 (#445): the RRB tree's O(log n) edits.
+    ("Array", "insertAt", "rt.Array_insertAt"),
+    ("Array", "removeAt", "rt.Array_removeAt"),
     ("Array", "toList", "rt.Array_toList"),
     ("Array", "toIndexedList", "rt.Array_toIndexedList"),
     ("Array", "map", "rt.Array_map"),
@@ -486,8 +495,15 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("File", "realPath", "rt.File_realPath"),
     ("File", "readLink", "rt.File_readLink"),
     ("File", "chmod", "rt.File_chmod"),
+    // v0.34.4 (#461, #462, #463).
+    ("File", "writeFileWithMode", "rt.File_writeFileWithMode"),
+    ("File", "writeAtomic", "rt.File_writeAtomic"),
+    ("File", "fsync", "rt.File_fsync"),
+    ("File", "linkCount", "rt.File_linkCount"),
     ("File", "resolveWithin", "rt.File_resolveWithin"),
     ("Io", "readLine", "rt.Io_readLine"),
+    // v0.34.4 (#450): end of input as Nothing.
+    ("Io", "readLineMaybe", "rt.Io_readLineMaybe"),
     ("Io", "writeStdout", "rt.Io_writeStdout"),
     ("Io", "writeStderr", "rt.Io_writeStderr"),
     ("Crypto", "sha256", "rt.Crypto_sha256"),
@@ -761,6 +777,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Sub", "onFragment", "rt.Sub_onFragment"),
     ("Sub", "onBreakpoint", "rt.Sub_onBreakpoint"),
     ("Sub", "viewport", "rt.Sub_viewport"),
+    ("Sub", "terminalSize", "rt.Sub_terminalSize"),
+    ("Sub", "onQuitSignal", "rt.Sub_onQuitSignal"),
+    ("Sub", "onResume", "rt.Sub_onResume"),
     ("Sub", "onQuery", "rt.Sub_onQuery"),
     ("Sub", "subscribeStream", "rt.Sub_subscribeStream"),
     ("HttpStream", "open", "rt.HttpStream_open"),
@@ -922,6 +941,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Config", "field", "rt.Config_field"),
     ("Config", "at", "rt.Config_at"),
     ("Config", "list", "rt.Config_list"),
+    // v0.34.4 (#448): tables with keys not known in advance.
+    ("Config", "keyValuePairs", "rt.Config_keyValuePairs"),
+    ("Config", "dict", "rt.Config_dict"),
     ("Config", "succeed", "rt.Config_succeed"),
     ("Config", "fail", "rt.Config_fail"),
     ("Config", "map", "rt.Config_map"),

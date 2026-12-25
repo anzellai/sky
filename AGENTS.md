@@ -95,6 +95,8 @@ Core syntax you must get right:
 
 - **Pipelines**: `x |> f |> g` (left-to-right), `f <| x` (right-to-left).
 - **Lambdas**: `\x -> x + 1`. **Cons**: `head :: tail`. **Lists**: `[ 1, 2, 3 ]`.
+  **Operator sections** (v0.34.4): `(op)` is `\a b -> a op b`, as in Elm:
+  `List.map2 (::) heads tails`, `List.foldl (+) 0 xs`.
 - **`let … in`** for locals; **`case … of`** for pattern matching (must be exhaustive
   at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, and a
   `case ( msg, page )` must cover every pair; `[E3001]` shows a missing value,
@@ -145,7 +147,9 @@ copies (O(n)). To build a string, cons the pieces and call `String.concat
 (List.reverse pieces)` once (`++` in a loop is O(n²)). Walk a string with
 `String.uncons` / `foldl` / `toList`; every String index counts code points.
 Use `Sky.Core.Array` for indexed access (`get` / `set` O(log32 n), `push`
-amortised O(1)). A `Dict` write copies the map (O(n)): for many entries build
+amortised O(1); `insertAt` / `removeAt` / `append` / `slice` O(log n) with the
+old array shared, so a text buffer of lines with an undo history is an
+`Array String`). A `Dict` write copies the map (O(n)): for many entries build
 a list and call `Dict.fromList` once. Go code reached through FFI must treat a
 list argument as read-only (`docs/ffi/boundary-philosophy.md`).
 
@@ -554,7 +558,12 @@ the same target a bare `sky build` builds (`--target`, else `[app] target`, else
 hand-authored terminal `view : model -> String` use **`App.cli`** (line-oriented)
 or **`App.tui`** (full-screen) — terminal-only, so pin the backend with `[app]
 target = "terminal:cli"` (or `"terminal:tui"`) in `sky.toml` and a bare `sky
-build`/`run` picks it. See `docs/skyapp/overview.md` + `sky doc Std.App`.
+build`/`run` picks it. A full-screen app gets Ctrl-Z as a key: return
+`App.suspend` from `update` to suspend to the shell (`Sub.onResume msg` when
+it runs again; a no-op on Windows), and opt in to typed paste and mouse Msgs
+with `App.withPaste` / `App.withMouse` (`App.MouseEvent`). The runtime turns
+every mouse and paste mode off on every exit and while suspended. See
+`docs/skyapp/overview.md` + `sky doc Std.App`.
 
 ### Pinned defaults — the preferred way to write Sky
 

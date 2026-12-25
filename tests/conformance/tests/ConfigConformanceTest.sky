@@ -1,0 +1,104 @@
+module ConfigConformanceTest exposing (main, tests)
+
+-- Behavioural conformance for Std.Config.dict and Std.Config.keyValuePairs
+-- (v0.34.4, #448): a table whose keys are not known in advance, in byte-wise
+-- key order, from TOML, YAML and JSON, as Json.Decode.dict / keyValuePairs.
+
+import Sky.Core.Dict as Dict
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Result as Result
+import Std.Config as Config
+import Sky.Test as Test exposing (Test)
+
+
+commandsToml : String
+commandsToml =
+    """
+[commands]
+grep = "rg --vimgrep"
+files = "fd --type f"
+Zed = "z"
+"""
+
+
+tests : List Test
+tests =
+    [ Test.test
+          "Config.keyValuePairs reads a TOML table in byte-wise key order"
+          (\_ ->
+              Test.equal
+                  (Ok
+                      [ ( "Zed", "z" )
+                      , ( "files", "fd --type f" )
+                      , ( "grep", "rg --vimgrep" )
+                      ])
+                  (Config.decodeToml
+                      commandsToml
+                      (Config.field
+                          "commands"
+                          (Config.keyValuePairs Config.string))))
+    , Test.test
+          "Config.dict reads the same table from TOML, YAML and JSON"
+          (\_ ->
+              let
+                  dec = Config.field "commands" (Config.dict Config.string)
+                  get key r = Result.map (Dict.get key) r
+              in
+                  Test.equal
+                      ( Ok (Just "rg --vimgrep")
+                      , Ok (Just "fd --type f")
+                      , Ok (Just "z")
+                      )
+                      ( get "grep" (Config.decodeToml commandsToml dec)
+                      , get
+                            "files"
+                            (Config.decodeYaml
+                                "commands:\n  grep: rg\n  files: fd --type f\n"
+                                dec)
+                      , get
+                            "Zed"
+                            (Config.decodeJson
+                                "{\"commands\":{\"Zed\":\"z\"}}"
+                                dec)
+                      ))
+    , Test.test
+          "Config.dict keys come out in byte-wise order"
+          (\_ ->
+              Test.equal
+                  (Ok [ "Zed", "files", "grep" ])
+                  (Config.decodeToml
+                      commandsToml
+                      (Config.field "commands" (Config.dict Config.string))
+                      |> Result.map Dict.keys))
+    , Test.test
+          "a member the inner decoder refuses is an Err; an empty table is empty"
+          (\_ ->
+              Test.equal
+                  ( True, Ok [] )
+                  ( Result.toMaybe
+                        (Config.decodeToml
+                            "[commands]\ngrep = 1\n"
+                            (Config.field "commands" (Config.dict Config.string)))
+                        == Nothing
+                  , Config.decodeToml
+                        "[commands]\n"
+                        (Config.field
+                            "commands"
+                            (Config.keyValuePairs Config.int))
+                  ))
+    , Test.test
+          "Config.dict over nested tables with an inner field decoder"
+          (\_ ->
+              Test.equal
+                  (Ok [ ( "x", 1 ), ( "y", 2 ) ])
+                  (Config.decodeToml
+                      "[a.x]\nport = 1\n[a.y]\nport = 2\n"
+                      (Config.field
+                          "a"
+                          (Config.dict (Config.field "port" Config.int)))
+                      |> Result.map Dict.toList))
+    ]
+
+
+main =
+    Test.runMain tests

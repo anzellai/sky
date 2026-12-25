@@ -571,7 +571,7 @@ fn assemble_and_emit_loaded(
     // The stdlib is trusted (never type-checked again), but a stdlib module
     // that does not parse is still reported as the parse error it is, naming
     // the stdlib file. Before this, a recovered ERROR node in a stdlib module
-    // (an operator section `(+)` written while editing it) reached lowering
+    // (a partial section `(+ 1)` written while editing it) reached lowering
     // and stopped the build with an internal compiler error that named no
     // file. The `roundtrip` gate keeps the shipped stdlib free of them; this
     // is for the person editing it.
@@ -6222,7 +6222,7 @@ mod stdlib_parse_tests {
         std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
         std::fs::write(
             &lib,
-            "module Std.Broken exposing (total)\n\n\ntotal : List Int -> Int\ntotal xs =\n    List.foldl (+) 0 xs\n",
+            "module Std.Broken exposing (total)\n\n\ntotal : List Int -> Int\ntotal xs =\n    List.foldl (+ 1) 0 xs\n",
         )
         .unwrap();
         let app = root.join("app");

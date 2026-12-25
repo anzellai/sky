@@ -217,6 +217,7 @@ pub const KIND_CLASSES: &[(SyntaxKind, KindClass)] = &[
     (RecordUpdate, KindClass::Construct),
     (RecordField, KindClass::Construct),
     (ParenExpr, KindClass::Construct),
+    (OpSectionExpr, KindClass::Construct),
     (NegateExpr, KindClass::Construct),
     (BinExpr, KindClass::Construct),
     (CallExpr, KindClass::Construct),
@@ -328,11 +329,11 @@ mod tests {
         let constructs = construct_kinds().len();
         let total = kind_count();
         assert_eq!(
-            total, 124,
+            total, 125,
             "SyntaxKind count changed — reclassify, then update this pin"
         );
         assert_eq!(
-            constructs, 80,
+            constructs, 81,
             "construct count changed ({constructs} of {total}) — intentional? update this pin \
              in the same commit that changes KIND_CLASSES"
         );

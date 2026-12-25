@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:19518 (sky_toml_flag)",
+      "rust/crates/sky/src/main.rs:19618 (sky_toml_flag)",
       "rust/crates/sky/src/posture.rs:232 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
@@ -87,7 +87,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:19393 (sky_toml_section_key)",
+      "rust/crates/sky/src/main.rs:19493 (sky_toml_section_key)",
       "rust/crates/sky/src/posture.rs:223 (sky_toml_section_key)"
     ],
     "go.dependencies": [
@@ -113,8 +113,8 @@
     ],
     "name": [
       "rust/crates/sky/src/audit.rs:1591 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:15392 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:15512 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:15492 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:15612 (sky_toml_project_key)",
       "rust/crates/sky/src/posture.rs:1138 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:307 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:419 (sky_toml_project_key)"
@@ -123,14 +123,14 @@
       "rust/crates/project/src/build.rs:3406 (sky_toml_project_key)"
     ],
     "spa.tagRoutes": [
-      "rust/crates/sky/src/main.rs:7312 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7412 (sky_toml_section_key)"
     ],
     "spa.wire": [
-      "rust/crates/sky/src/main.rs:7297 (sky_toml_section_key)"
+      "rust/crates/sky/src/main.rs:7397 (sky_toml_section_key)"
     ],
     "version": [
       "rust/crates/sky/src/audit.rs:1592 (sky_toml_project_key)",
-      "rust/crates/sky/src/main.rs:15399 (sky_toml_project_key)",
+      "rust/crates/sky/src/main.rs:15499 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:308 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:420 (sky_toml_project_key)"
     ]

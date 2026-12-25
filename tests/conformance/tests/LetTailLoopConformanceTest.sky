@@ -1,0 +1,142 @@
+module LetTailLoopConformanceTest exposing (main, tests)
+
+-- Behavioural conformance for local tail loops (v0.34.4): a function defined
+-- in a `let` whose every self-call is a saturated call in tail position is a
+-- loop, as a top-level one is. Each case runs millions of steps, which ended
+-- in RecursionLimit before v0.34.4 (one Go frame per step).
+
+import Sky.Core.List as List
+import Sky.Core.Prelude exposing (..)
+import Sky.Test as Test exposing (Test)
+
+
+steps : Int
+steps =
+    10000000
+
+
+-- No annotation: the numbers are generic (numeric evidence parameters).
+count n =
+    let
+        go i acc =
+            if i <= 0 then
+                acc
+
+            else
+                go (i - 1) (acc + 1)
+    in
+        go n 0
+
+
+sumFloat : Float -> Float
+sumFloat x =
+    let
+        go : Int -> Float -> Float
+        go i acc =
+            if i <= 0 then
+                acc
+
+            else
+                go (i - 1) (acc + x)
+    in
+        go steps 0.0
+
+
+-- A loop that reads variables of the enclosing function and of the let.
+captures : Int -> Int
+captures n =
+    let
+        step = 2
+        go : Int -> Int -> Int
+        go i acc =
+            if i <= 0 then
+                acc + n
+
+            else
+                go (i - step) (acc + 1)
+    in
+        go n 0
+
+
+-- A loop inside another local function, with a case in tail position.
+nested : Int -> Int
+nested n =
+    let
+        outer : Int -> Int
+        outer m =
+            let
+                go : Int -> Int -> Int
+                go i acc =
+                    case i of
+
+                        0 ->
+                            acc
+
+                        _ ->
+                            go (i - 1) (acc + m)
+            in
+                go n 0
+    in
+        outer 2
+
+
+-- Closures made in the loop keep the value of the loop variable of their
+-- own step, not the value of a later step.
+closures : Int -> List Int
+closures n =
+    let
+        build : Int -> List (Int -> Int) -> List (Int -> Int)
+        build i fs =
+            if i <= 0 then
+                fs
+
+            else
+                build (i - 1) ((\k -> k + i) :: fs)
+    in
+        List.map (\h -> h 0) (build n [])
+
+
+-- A local loop in the tail `else` of a top-level loop.
+outerLoop : Int -> Int -> Int
+outerLoop k acc =
+    if k <= 0 then
+        acc
+
+    else
+        let
+            go : Int -> Int -> Int
+            go i a =
+                if i <= 0 then
+                    a
+
+                else
+                    go (i - 1) (a + 1)
+        in
+            outerLoop (k - 1) (go steps acc)
+
+
+tests : List Test
+tests =
+    [ Test.test
+          "a let-bound tail loop of 10000000 steps returns"
+          (\_ -> Test.equal 10000000 (count steps))
+    , Test.test
+          "a Float accumulator in a let-bound tail loop"
+          (\_ -> Test.equal 1.5e7 (sumFloat 1.5))
+    , Test.test
+          "a let-bound tail loop reads the enclosing variables"
+          (\_ -> Test.equal 15000000 (captures steps))
+    , Test.test
+          "a tail loop nested in a local function, with a case"
+          (\_ -> Test.equal 20000000 (nested steps))
+    , Test.test
+          "closures made in a local tail loop keep their own step"
+          (\_ -> Test.equal [ 1, 2, 3, 4 ] (closures 4))
+    , Test.test
+          "a local tail loop inside a top-level tail loop"
+          (\_ -> Test.equal 20000000 (outerLoop 2 0))
+    ]
+
+
+main =
+    Test.runMain tests

@@ -13,15 +13,36 @@
 //! red — it is a pure UX upgrade on already-broken input.
 
 use diagnostics::Diagnostic;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+/// A per-process cache with one scan per repository root.
+type RootCache<T> = OnceLock<Mutex<HashMap<PathBuf, &'static T>>>;
+
+/// The value of `scan` for `repo_root`, scanned once per root per process.
+/// The caches used to hold one value per process, filled by whichever root
+/// asked first: a test that builds under a scratch root with no `runtime-go/`
+/// filled them EMPTY, and every later build in that process reported every
+/// `rt.` symbol as missing (`[E4005]`), a failure that depended on test order.
+fn per_root<T: Send + Sync + 'static>(
+    cache: &'static RootCache<T>,
+    repo_root: &Path,
+    scan: impl FnOnce() -> T,
+) -> &'static T {
+    let map = cache.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(repo_root.to_path_buf())
+        .or_insert_with(|| Box::leak(Box::new(scan())))
+}
 
 /// Every exported top-level identifier the Go runtime (`runtime-go/rt`) defines,
 /// scanned once per process from disk (the exact tree `go build` compiles).
 pub fn runtime_exports(repo_root: &Path) -> &'static BTreeSet<String> {
-    static CACHE: OnceLock<BTreeSet<String>> = OnceLock::new();
-    CACHE.get_or_init(|| scan_runtime_exports(&repo_root.join("runtime-go").join("rt")))
+    static CACHE: RootCache<BTreeSet<String>> = OnceLock::new();
+    per_root(&CACHE, repo_root, || {
+        scan_runtime_exports(&repo_root.join("runtime-go").join("rt"))
+    })
 }
 
 /// The parameter count of every top-level `func Name(params) …` in the runtime,
@@ -33,8 +54,10 @@ pub fn runtime_exports(repo_root: &Path) -> &'static BTreeSet<String> {
 /// so `withCors : List String -> Handler -> Handler` (runtime arity 2) would look
 /// like arity 3 and a full 2-arg call would be mis-eta-expanded.
 pub fn runtime_arities(repo_root: &Path) -> &'static BTreeMap<String, usize> {
-    static CACHE: OnceLock<BTreeMap<String, usize>> = OnceLock::new();
-    CACHE.get_or_init(|| scan_runtime_arities(&repo_root.join("runtime-go").join("rt")))
+    static CACHE: RootCache<BTreeMap<String, usize>> = OnceLock::new();
+    per_root(&CACHE, repo_root, || {
+        scan_runtime_arities(&repo_root.join("runtime-go").join("rt"))
+    })
 }
 
 fn scan_runtime_arities(rt_dir: &Path) -> BTreeMap<String, usize> {
@@ -122,8 +145,8 @@ fn extract_func_arity(line: &str) -> Option<(String, usize)> {
 /// of the Sky arg count); the lowerer overrides them with the declared Sky
 /// signature's arrow-count. Cached once per process, keyed WITHOUT `rt.`.
 pub fn runtime_variadic_kernels(repo_root: &Path) -> &'static BTreeSet<String> {
-    static CACHE: OnceLock<BTreeSet<String>> = OnceLock::new();
-    CACHE.get_or_init(|| {
+    static CACHE: RootCache<BTreeSet<String>> = OnceLock::new();
+    per_root(&CACHE, repo_root, || {
         let mut out = BTreeSet::new();
         scan_variadic_dir(&repo_root.join("runtime-go").join("rt"), &mut out);
         out
@@ -427,6 +450,23 @@ fn levenshtein(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scratch root with no runtime asked first must not empty the scans
+    /// for the real tree (they were one value per process).
+    #[test]
+    fn a_scratch_root_does_not_poison_the_runtime_scans() {
+        let scratch = std::env::temp_dir().join(format!("sky-abi-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        assert!(runtime_exports(&scratch).is_empty());
+        assert!(runtime_arities(&scratch).is_empty());
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        assert!(
+            runtime_exports(&repo).contains("StackGuard"),
+            "the real runtime's exports must be scanned after a scratch root"
+        );
+        assert!(runtime_arities(&repo).contains_key("Array_insertAt"));
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
 
     #[test]
     fn extracts_refs_skipping_comments_and_strings() {

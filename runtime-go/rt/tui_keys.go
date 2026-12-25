@@ -14,11 +14,16 @@
 //
 //   - a sequence is decoded only once it is complete (tuiSeqLen);
 //   - an incomplete tail is held; if no further byte arrives within
-//     tuiEscTimeout the tail is flushed as final input (a lone ESC is the
+//     the escape timeout (tuiEscTimeout, or App.withEscapeTimeout) the tail is flushed as final input (a lone ESC is the
 //     Escape key, ESC+x is Alt+x);
 //   - in bracketed-paste mode the raw bytes are collected until the end
 //     marker, which is recognised even when split across reads. A paste
-//     that stalls for tuiPasteTimeout is flushed so the loop never hangs.
+//     of any size stays a paste until that marker: it is delivered as
+//     ordered "paste" events of at most tuiPasteMax bytes each (cut on a
+//     UTF-8 boundary, never between CR and LF), so memory stays bounded
+//     and no pasted byte becomes a key. A paste that stalls for
+//     tuiPasteTimeout (no byte for 1 s, a terminal that never sends the
+//     end marker) is ended with what came, so the loop never hangs.
 
 package rt
 
@@ -33,7 +38,7 @@ import (
 const (
 	tuiEscTimeout   = 50 * time.Millisecond
 	tuiPasteTimeout = 1 * time.Second
-	tuiPasteMax     = 1 << 20 // bytes
+	tuiPasteMax     = 1 << 20 // bytes in one paste event (a chunk)
 	tuiReadBufSize  = 4096
 )
 
@@ -43,6 +48,12 @@ type tuiKeyDecoder struct {
 	pend    []byte
 	pasting bool
 	paste   []byte
+	// chunked: this paste already sent at least one chunk, so an empty
+	// remainder at the end marker sends no empty paste event.
+	chunked bool
+	// escWait is how long a held ESC waits for the rest of a sequence
+	// (App.withEscapeTimeout; tuiEscTimeout by default).
+	escWait time.Duration
 }
 
 // tuiSeqLen returns the byte length of the complete key sequence at the
@@ -119,10 +130,16 @@ func (d *tuiKeyDecoder) feed(data []byte) []keyEvent {
 // waiting reports that undecoded bytes are held for more input.
 func (d *tuiKeyDecoder) waiting() bool { return d.pasting || len(d.pend) > 0 }
 
-// timeout is how long the reader waits for more bytes before flushing.
+// timeout is how long the reader waits for more bytes before flushing. A
+// held ESC waits escWait (App.withEscapeTimeout); any other held tail (half
+// a UTF-8 character) waits the default, so a short escape timeout never
+// splits a character.
 func (d *tuiKeyDecoder) timeout() time.Duration {
 	if d.pasting {
 		return tuiPasteTimeout
+	}
+	if len(d.pend) > 0 && d.pend[0] == 0x1b {
+		return d.escWait
 	}
 	return tuiEscTimeout
 }
@@ -132,12 +149,40 @@ func (d *tuiKeyDecoder) flush() []keyEvent {
 	return d.drain(true)
 }
 
-func (d *tuiKeyDecoder) endPaste() keyEvent {
-	body := strings.ReplaceAll(string(d.paste), "\r\n", "\n")
-	body = strings.ReplaceAll(body, "\r", "\n")
+func tuiPasteBody(raw []byte) string {
+	body := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	return strings.ReplaceAll(body, "\r", "\n")
+}
+
+// endPaste ends the paste and appends its last event (if any) to out.
+func (d *tuiKeyDecoder) endPaste(out []keyEvent) []keyEvent {
+	if len(d.paste) > 0 || !d.chunked {
+		out = append(out, keyEvent{kind: "paste", value: tuiPasteBody(d.paste)})
+	}
 	d.paste = d.paste[:0]
 	d.pasting = false
-	return keyEvent{kind: "paste", value: body}
+	d.chunked = false
+	return out
+}
+
+// pasteChunks sends every full chunk of the paste collected so far, each
+// at most tuiPasteMax bytes. A cut never splits a UTF-8 character and
+// never falls after a CR (its LF may follow), so the chunks joined are the
+// paste a single event would carry.
+func (d *tuiKeyDecoder) pasteChunks(out []keyEvent) []keyEvent {
+	for len(d.paste) >= tuiPasteMax {
+		n := tuiPasteMax
+		for back := 0; back < utf8.UTFMax && n > 0 && n < len(d.paste) && !utf8.RuneStart(d.paste[n]); back++ {
+			n--
+		}
+		if n > 1 && d.paste[n-1] == '\r' {
+			n--
+		}
+		out = append(out, keyEvent{kind: "paste", value: tuiPasteBody(d.paste[:n])})
+		d.paste = append(d.paste[:0], d.paste[n:]...)
+		d.chunked = true
+	}
+	return out
 }
 
 func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
@@ -147,7 +192,8 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 			if idx := bytes.Index(d.pend, tuiPasteEnd); idx >= 0 {
 				d.paste = append(d.paste, d.pend[:idx]...)
 				d.pend = d.pend[idx+len(tuiPasteEnd):]
-				out = append(out, d.endPaste())
+				out = d.pasteChunks(out)
+				out = d.endPaste(out)
 				continue
 			}
 			// Keep the longest suffix that could still grow into the
@@ -161,13 +207,14 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 			}
 			d.paste = append(d.paste, d.pend[:len(d.pend)-keep]...)
 			d.pend = d.pend[len(d.pend)-keep:]
-			if final || len(d.paste) > tuiPasteMax {
+			if final {
 				d.paste = append(d.paste, d.pend...)
 				d.pend = d.pend[:0]
-				out = append(out, d.endPaste())
+				out = d.pasteChunks(out)
+				out = d.endPaste(out)
 				continue
 			}
-			return out
+			return d.pasteChunks(out)
 		}
 		if len(d.pend) == 0 {
 			return out
@@ -196,9 +243,10 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 }
 
 // tuiRunKeyReader reads raw bytes from r, decodes them with a
-// tuiKeyDecoder and calls emit for each key. It returns when r reaches
+// tuiKeyDecoder and calls emit for each key. escWait is the lone-ESC wait
+// (tuiEscapeWait of the app config). It returns when r reaches
 // EOF / fails (after flushing any held bytes) or when emit returns false.
-func tuiRunKeyReader(r io.Reader, emit func(keyEvent) bool) {
+func tuiRunKeyReader(r io.Reader, escWait time.Duration, emit func(keyEvent) bool) {
 	StackGuard()
 	chunks := make(chan []byte, 16)
 	safeGo("Tui raw reader", func() {
@@ -216,7 +264,7 @@ func tuiRunKeyReader(r io.Reader, emit func(keyEvent) bool) {
 			}
 		}
 	})
-	dec := &tuiKeyDecoder{}
+	dec := &tuiKeyDecoder{escWait: escWait}
 	var timer *time.Timer
 	var timeout <-chan time.Time
 	for {

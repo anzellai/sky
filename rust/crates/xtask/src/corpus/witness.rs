@@ -30,7 +30,7 @@
 use super::axes::{
     Assignment, Axis, Stratum, ALIAS_NAMES, ANON_ROLE, AS_BINDER, COLLIDER, COLLISION, DICT_KEY,
     EDGE, EQ_PAIR, ERASURE, GA_SLOT, GFR_SITE, IMPORT_SHAPE, INNER, LB_MONAD, LETREC_GROUP,
-    LET_USES, POSITION, QUAL_USE, SHADOW, TASK_CALLEE,
+    LET_USES, LTL_SITE, POSITION, QUAL_USE, SHADOW, TASK_CALLEE,
 };
 use super::gen;
 use super::runner;
@@ -109,6 +109,10 @@ fn axis_under_test(s: &Stratum) -> (Axis, &'static str) {
         // that call each other are what failed `go build`. Each group size is
         // a different program, so the group axis is witnessed.
         "let_mutual_recursion" => (LETREC_GROUP, "self"),
+        // v0.34.4. Each site puts the loop in a different enclosing function
+        // (a def, a local function, a lambda, a top-level loop), so each is a
+        // different program and the site axis is witnessed.
+        "let_tail_loop" => (LTL_SITE, "in_def"),
         // v0.29.6. A literal in the body of a polymorphic def always built; the
         // same literal inside a record update of a polymorphic holder failed
         // `go build`. Each site is a different program, so the site axis is

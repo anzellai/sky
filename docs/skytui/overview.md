@@ -158,7 +158,7 @@ exercise the full primitive set on every release.
 | Wide chars | CJK + emoji + ZWJ family — proper grapheme clusters via `github.com/rivo/uniseg` |
 | Bracketed paste | up to 1 MiB; multi-line paste no longer fires phantom Enter |
 | Modifier keys | Ctrl-Left/Right do word-jump; Shift/Alt/Ctrl flags reach user `onKey` |
-| Resize | SIGWINCH triggers re-layout |
+| Resize | SIGWINCH triggers re-layout; `Sub.terminalSize` reports the new size |
 
 The runtime restores the terminal in every exit path: panic, signal
 (SIGTERM/HUP/QUIT/INT), `System.exit`, normal `Quit` Msg. mosh
@@ -172,7 +172,7 @@ these rules hold on all of them:
 
 | Concern | Rule |
 |---|---|
-| Quitting | **Ctrl-C always quits** and is never delivered to `onKey` (raw mode turns SIGINT into a byte only the runtime can act on). Without an `onKey` handler, `q` also quits, unless it is typed into an input. Stdin EOF quits. |
+| Quitting | **Ctrl-C quits** and is not delivered to `onKey` (raw mode turns SIGINT into a byte only the runtime can act on), unless the app adds `App.withCtrlCAsKey` (v0.34.4): then Ctrl-C reaches `withOnKey` as `{ kind = "ctrl", value = "c" }` and the app quits when it decides (`System.exit 0`). With that builder and no key handler, Ctrl-C still quits. Without an `onKey` handler, `q` also quits, unless it is typed into an input. Stdin EOF quits. |
 | No handlers | `App.tui` without `withOnKey` runs (quit with `q` / Ctrl-C). `terminal:cli` without `withInput` reads no input: it runs `init`, its Cmds and its `Sub.every` timers, and exits 0 when nothing is left to happen. |
 | `App.withInput` | `terminal:cli` reads stdin lines. `terminal:tui` shows a one-line prompt under the view (Element and String views); Enter sends the line and clears the prompt. The same source takes the same lines on both targets. |
 | Stdin EOF (cli) | The program exits only after every in-flight `Cmd.perform` has landed and rendered. |
@@ -180,12 +180,20 @@ these rules hold on all of them:
 | `App.withDurable` | Restores the model at start and snapshots it after each update, on every terminal target. A stored snapshot that no longer decodes is logged as `DurableRestoreFailed`; the app boots from `init` and does NOT write snapshots for that run, so the stored one is kept until it is migrated or removed. |
 | `Sub.every` | Every `Sub.every` is honoured. A timer whose interval is still requested keeps running (and its phase) across updates, so a slow timer fires under a stream of faster Msgs. Two subscriptions on one interval both dispatch. |
 | `Cmd.publish` / `Sub.subscribeTopic` | In-process bus: a publish is delivered to the app's own subscriber on that topic (echo by default, as on Sky.Live). `Cmd.publishNoEcho` has no other subscriber to reach in a single program. |
-| Keys | A read can split a UTF-8 rune, an escape sequence or the bracketed-paste end marker; the decoder keeps the tail across reads (a lone ESC is the Escape key after 50 ms). ESC + key is Alt+key (`alt = True`). Ctrl- and Alt-keys bypass a focused text input so global hotkeys reach `onKey`. |
+| Keys | A read can split a UTF-8 rune, an escape sequence or the bracketed-paste end marker; the decoder keeps the tail across reads (a lone ESC is the Escape key after 50 ms, or after `App.withEscapeTimeout`). ESC + key is Alt+key (`alt = True`). Ctrl- and Alt-keys bypass a focused text input so global hotkeys reach `onKey`. |
 | Focus (Element view) | Focus follows the element, not its tab index: identity is the `id` attribute, else the tag, events and text. Keys queued behind a Msg act on the repainted frame. |
 | Forms (Element view) | A `Ui.form` with `onSubmit` is not a tab stop. Enter in one of its single-line inputs (or a `type="submit"` button) submits it: named controls (`Ui.name`) fill the handler's record (String / Int / Float / Bool fields). A field that does not decode is a classified `InvalidInput` in `notification` and the exit summary, never a zero-filled record. `onEnter` fires on Enter first. |
 | Inputs | `Input.multiline` is an editable textarea (Enter inserts a newline). A slider shows its value between `min` and `max`; Left / Right step it by `step`, Home / End jump to the ends. |
 | Layout | A `fill` height inside a content-sized parent sizes to its content (so `Ui.width` on an `Input`, which hoists a fill to the control, keeps it one row). A root `height fill` fills the viewport. |
-| String views | Line breaks are written as CR LF, so each line starts at column 0 in raw mode. |
+| String views | Line breaks are written as CR LF, so each line starts at column 0 in raw mode. After the first frame only the rows that changed are written (each from the colour it starts in, its tail erased), inside synchronized output (`ESC[?2026h` / `l`; a terminal without it ignores the mode); an unchanged frame writes nothing. The first frame after a resize, and a frame with a line wider than the terminal or more lines than it has rows, is a full repaint (v0.34.4). |
+| `Sub.terminalSize` | `Sub.terminalSize Resized` sends `{ cols, rows }` (character cells) when the subscription starts and after each resize that changes the size, coalesced; the same size never arrives twice. `terminal:tui` only (String and Element views); it never fires on `terminal:cli` or on a web, desktop or mobile target (v0.34.4). |
+| `App.withEscapeTimeout ms` | The lone-Esc wait (default 50 ms), 0 to 1000; another value stops the app at start with an `InvalidInput` error naming the builder. Only a held Esc waits this long: half of a UTF-8 character keeps the 50 ms wait, so `withEscapeTimeout 0` never splits a character. Code only, no environment variable (v0.34.4). |
+| `Sub.onQuitSignal` | SIGHUP (`"hangup"`, the terminal closed), SIGTERM (`"terminate"`) and an outside SIGINT (`"interrupt"`) reach `update` as a Msg while the app subscribes, so it can save its work; the runtime then waits 5 s before it restores the terminal and exits 129 / 143 / 130 (quit sooner with `System.exit 0`). A second signal exits at once. Without the subscription these signals end the program at once, as before (v0.34.4). A Sub and not an `Err` from `App.run`, because only `update` has the model the work is in. |
+| `App.suspend` / `Sub.onResume` | Ctrl-Z is a key in raw mode, so the app returns `App.suspend` from `update` to suspend to the shell. The runtime gives the terminal back (cooked mode, the main screen, the cursor shown in its default shape, every mouse and paste mode off), sends SIGTSTP to the process group and stops; on `fg` (SIGCONT) it takes raw mode, the alternate screen and the app's modes again, repaints the whole frame, sends `Sub.terminalSize` when the size changed, then `Sub.onResume`'s Msg. A SIGTSTP from outside suspends the same way; after a SIGSTOP from outside the runtime repaints on SIGCONT. A process group that no job control shell started (an orphaned group) is not stopped, because nothing could continue it: the terminal is given back and taken again at once. Unix only: on Windows the command does nothing (v0.34.4). |
+| `App.withPaste` / `App.withMouse` | Turn bracketed paste (2004) and SGR mouse tracking (1000, 1002, 1006: press, release, wheel, drag with a button held) on for a String view, and deliver typed Msgs: `withPaste` one `String` per paste (line breaks as `"\n"`, tabs kept, any other control character as `·`; a paste over 1 MiB comes as several Msgs in order, each at most 1 MiB, and no pasted byte is ever a key; a paste with no end marker ends after 1 s with no input), `withMouse` an `App.MouseEvent` `{ action, button, col, row, shift, alt, ctrl }` (`col` / `row` from 0; `action` is `"press"`, `"release"`, `"drag"`, `"move"`, `"scrollUp"`, `"scrollDown"`, `"scrollLeft"`, `"scrollRight"`). Without them the events reach `onKey` as before. On an Element view the runtime still uses the mouse for focus, clicks and scrolling, and the handlers also get every mouse event and a paste with no text input focused (v0.34.4). |
+| Modes off on exit | Every exit path (a quit, Ctrl-C, `System.exit`, a panic, SIGTERM, SIGHUP, the end of the `Sub.onQuitSignal` grace) and a suspend turn bracketed paste, focus events and every mouse mode off, whether the runtime or the app turned them on. |
+| Not a terminal | When stdin is not a terminal (piped input, a CI job) the app does not start: `App.run` fails with an `Io` error of domain `"tui"`, code `"NotATerminal"` (`"UnsupportedTerminal"` for `TERM=dumb`), and the runtime prints nothing itself (v0.34.4). Unhandled, the default `main` prints the message once and exits 1, as before. To fall back, handle it: `main = App.run app \|> Task.onError (\\e -> if Error.domain e == Just "tui" then runPlain () else Task.fail e)`. |
+| Target | An `App.tui` / `App.cli` (String view) app builds only for `terminal:tui` / `terminal:cli`: `sky check` and `sky build` refuse it on every other target, naming the fix (v0.34.4). |
 
 ## Logical-pixel canvas
 
@@ -263,7 +271,7 @@ gracefully on non-TTY stdin.
 | Var | Purpose |
 |---|---|
 | `NO_COLOR` | Suppress colour SGR (bold / underline / reverse retained) |
-| `TERM=dumb` | Refused with friendly error before raw mode (avoids corrupting non-TTY output) |
+| `TERM=dumb` | Refused before raw mode with the classified error `UnsupportedTerminal` (domain `"tui"`) |
 | `SKY_TUI_QUIET=1` | Suppress unsupported-attribute warnings on exit |
 | `SKY_TUI_LOG=1` | Write a ledger of warnings to a log file |
 
@@ -281,7 +289,7 @@ malformed input path was audited before the experimental tag.
 | Wide-char column drift | uniseg-backed `displayWidth` / `iterGraphemes` |
 | Resource exhaustion (runaway view height) | Hard cap `tuiMaxContentH = 50,000`; soft warn at 10,000 |
 | `TERM=dumb` / non-TTY stdin | Refused before raw mode |
-| Readline corruption after exit | DECSTR (`\x1b[!p`) + charset reset + scroll-region reset on every teardown path |
+| Readline corruption after exit | DECSTR (`\x1b[!p`) + charset reset + scroll-region reset + cursor-shape reset (`\x1b[0 q`, v0.34.4) on every teardown path, Ctrl-C included |
 
 ## Prior-art attribution
 

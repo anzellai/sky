@@ -64,7 +64,7 @@ main =
         ++ println (String.split "," "a,b,c") -- ["a","b","c"]
 ```
 
-All 37 entries: `length`, `isEmpty`, `reverse`, `append`, `concat`, `split`, `join`, `replace`, `slice`, `contains`, `startsWith`, `endsWith`, `toInt`, `fromInt`, `toFloat`, `fromFloat`, `toUpper`, `toLower`, `trim`, `trimStart`, `trimEnd`, `repeat`, `padLeft`, `padRight`, `lines`, `words`, `fromChar`, `toList`, `fromList`, `casefold`, `equalFold`, `isEmail`, `isUrl`, `indexes`, `uncons`, `foldl`, `foldr`.
+All 37 entries: `length`, `isEmpty`, `reverse`, `append`, `concat`, `split`, `join`, `replace`, `slice`, `contains`, `startsWith`, `endsWith`, `toInt`, `fromInt`, `toFloat`, `fromFloat`, `toUpper`, `toLower`, `trim`, `trimStart`, `trimEnd`, `repeat`, `padLeft`, `padRight`, `lines`, `words`, `fromChar`, `toList`, `fromList`, `casefold`, `equalFold`, `isEmail`, `isUrl`, `indexes`, `uncons`, `foldl`, `foldr`, and (v0.34.4) `map : (Char -> Char) -> String -> String` (O(n)).
 `String.indexes sub s` gives the start of every non-overlapping occurrence of `sub`, counted in characters (the unit of `slice`), O(n) (v0.29.0).
 
 **The unit is the code point.** Every index and length in `String` counts Unicode code points: not bytes (`Sky.Core.Bytes`) and not graphemes (`String.graphemes`). Since v0.29.0 `slice`, `left`, `dropLeft` (O(k) for index k) and `right`, `dropRight` (O(k) from the end) walk to the index and return a substring that shares the input's bytes, instead of converting the whole string. A negative `slice` index needs the length: O(n). `String.uncons s` gives `Just ( first, rest )` in O(1); `String.foldl` / `foldr` fold over the characters in O(n). To walk a string one character at a time use `uncons`, `foldl` or `toList`. To build a string, cons the pieces onto a list and call `String.concat (List.reverse pieces)` once: `++` in a loop is O(n²). A loop of `slice i (i + 1)` over a string of 4 kB or more uses a one-entry index cache (O(64) per call after the second call), but concurrent loops over different large strings replace each other's entry; prefer `uncons`.
@@ -105,7 +105,7 @@ next = Array.set 2 7 row                 -- [0, 1, 7, 9]; row is unchanged
 v    = Array.get 3 next                  -- Just 9
 ```
 
-Elm's `Array`: `empty`, `initialize`, `repeat`, `fromList`, `isEmpty`, `length`, `get`, `set`, `push`, `toList`, `toIndexedList`, `map`, `indexedMap`, `foldl`, `foldr`, `filter`, `append`, `slice`. A persistent 32-way trie with a tail: `get` and `set` are O(log32 n) (at most 4 steps for a million elements), `push` is amortised O(1), `length` O(1), the folds and maps O(n), `append a b` O(length b), `slice` O(n). `get` / `set` outside `0 .. length - 1` give `Nothing` / the array unchanged. Pure (client and server). Use it where a list would need an index, such as a dynamic-programming table.
+Elm's `Array`: `empty`, `initialize`, `repeat`, `fromList`, `isEmpty`, `length`, `get`, `set`, `push`, `toList`, `toIndexedList`, `map`, `indexedMap`, `foldl`, `foldr`, `filter`, `append`, `slice`, and (v0.34.4) `insertAt` and `removeAt`. A relaxed radix balanced (RRB) tree of 32-way nodes with a tail: `get` and `set` are O(log32 n) (at most 4 steps for a million elements), `push` is amortised O(1), `length` O(1), the folds and maps O(n). `append`, `slice`, `insertAt i x a` and `removeAt i a` are O(log n). They rebuild only the nodes along the cut and share the rest with the old array, so an edit in the middle of a 200,000-element array takes microseconds, and an undo history holds each version in a few nodes. `get` / `set` outside `0 .. length - 1`, `insertAt` outside `0 .. length` and `removeAt` outside `0 .. length - 1` give `Nothing` / the array unchanged. Pure (client and server). Use it where a list would need an index, such as a dynamic-programming table or a text buffer of lines.
 
 ### `Dict` — key-value maps
 
@@ -116,9 +116,9 @@ prefs = Dict.fromList [ ("theme", "dark"), ("lang", "en") ]
 theme = Dict.get "theme" prefs   -- Just "dark"
 ```
 
-`empty`, `insert`, `get`, `remove`, `member`, `keys`, `values`, `toList`, `fromList`, `map`, `foldl`, `union`, `size`, `isEmpty`.
+`empty`, `insert`, `get`, `remove`, `member`, `keys`, `values`, `toList`, `fromList`, `map`, `foldl`, `filter` (v0.34.4), `union`, `size`, `isEmpty`.
 
-> **Key types.** The runtime representation is `map[string]V` regardless of the Sky-level key type, so keys are encoded to strings on the way in. Lookup (`get` / `member` / `insert` / `remove`) encodes the probe the same way and works for any key type; the operations that hand the key back — `toList`, `keys`, `values`, `foldl`, `map` — decode it to its Sky type, and `String`, `Int`, `Float`, `Char` and `Bool` decode. Enumeration is ordered by the decoded key, so a `Dict Int v` visits 9 before 10.
+> **Key types.** The runtime representation is `map[string]V` regardless of the Sky-level key type, so keys are encoded to strings on the way in. Lookup (`get` / `member` / `insert` / `remove`) encodes the probe the same way and works for any key type; the operations that hand the key back — `toList`, `keys`, `values`, `foldl`, `map`, `filter` — decode it to its Sky type, and `String`, `Int`, `Float`, `Char` and `Bool` decode. Enumeration is ordered by the decoded key, so a `Dict Int v` visits 9 before 10.
 >
 > The encoded key carries its own type tag, so the decode works with no type information from the call site — a helper written over `Dict k v`, where the compiler has erased the key, hands back Ints from a `Dict Int v` just as a `Dict Int v`-typed call site does. A `Dict String v` is encoded verbatim, so the shape that crosses into JSON objects, `Std.Db` rows and HTTP headers keeps exactly the keys you gave it.
 >
@@ -1412,7 +1412,9 @@ readme =
         |> Task.andThen (\content -> println content)
 ```
 
-`readFile`, `readFileLimit`, `readFileBytes`, `writeFile`, `writeBytes`, `append`, `mkdirAll`, `readDir`, `exists`, `remove`, `isDir`, `tempFile`, `tempDir`, `copy`, `rename`, `stat`, `lstat`, `realPath`, `readLink`, `chmod`, `permissions`, `resolveWithin`.
+`readFile`, `readFileLimit`, `readFileBytes`, `writeFile`, `writeBytes`, `append`, `mkdirAll`, `readDir`, `exists`, `remove`, `isDir`, `tempFile`, `tempDir`, `copy`, `rename`, `stat`, `lstat`, `realPath`, `readLink`, `chmod`, `permissions`, `resolveWithin`, and (v0.34.4) `writeFileWithMode`, `writeAtomic`, `fsync`, `linkCount`.
+
+For a save that must survive a crash, `File.writeAtomic path text` writes a temporary file in the same directory, keeps the old mode, flushes it to disk, renames it over `path` and flushes the directory: a reader sees the old text or the new, never a part. `File.fsync path` flushes one file. `File.writeFileWithMode (File.permissions 6 0 0) path text` creates a private file with no moment at the default 0644. `File.linkCount path` (`Task Error Int`) is more than 1 for a hard-linked file, where replacing it by a rename leaves the other name with the old text (`Err Unavailable` on Windows and in the browser).
 
 `exists` / `isDir` return `Task Error Bool` (effects — the disk could be unmounted between successive calls).  `tempFile` / `tempDir` create uniquely-named entries in the system temp dir and return the absolute path; caller is responsible for `remove`-ing when done. Every function is a Task: nothing touches the disk until the Task runs. Every function maps a failure the same way: a missing path fails with `NotFound`, a refused one with `PermissionDenied`, a path that already exists with `Conflict`, anything else with `Io`.
 
@@ -1459,8 +1461,10 @@ only what Windows stores (a read-only file has no write bits).
 
 ### `Io` — stdin / stdout / stderr
 
-`readLine`, `writeStdout`, `writeStderr` — all `Task Error
-…`-typed. For password input with stdin echo disabled, use
+`readLine`, `readLineMaybe`, `writeStdout`, `writeStderr` — all `Task Error
+…`-typed. `readLine` gives `Ok ""` at the end of input, the same value as an
+empty line; `readLineMaybe` (v0.34.4) gives `Ok Nothing` there, so a loop over
+piped input can stop. For password input with stdin echo disabled, use
 [`Sky.Cli.readPassword`](skytui/overview.md#skycli-password-mode).
 
 ### `System` — environment + arguments
@@ -2459,6 +2463,20 @@ dbDecoder =
 
 Config.loadFromFile "config/database.toml" dbDecoder
     -- Task Error DbCfg (extension dispatch: .toml/.yaml/.yml/.json)
+```
+
+A table whose keys are not known in advance (v0.34.4) reads with
+`Config.dict` (a `Dict String a`) or `Config.keyValuePairs` (a list of
+pairs), as `Json.Decode.dict` / `keyValuePairs`. The keys come in byte-wise
+order, and a value the inner decoder refuses is an `Err` that names its key.
+
+```elm
+-- [commands]
+-- grep = "rg --vimgrep"
+-- files = "fd --type f"
+commands : Config.Decoder (Dict String String)
+commands =
+    Config.field "commands" (Config.dict Config.string)
 ```
 
 TOML via `BurntSushi/toml`, YAML via `gopkg.in/yaml.v3`, JSON via

@@ -16,6 +16,11 @@
 // required fields.
 package rt
 
+import (
+	"fmt"
+	"time"
+)
+
 // Tui_config builds the opaque AppConfig from the four required fields.
 func Tui_config(req any) any {
 	return map[string]any{
@@ -60,3 +65,60 @@ func Tui_withCanvasWidth(w, cfg any) any { return tuiCfgSet(cfg, "CanvasWidth", 
 
 // Tui_withCanvasHeight — `canvasHeight : Int` logical design height (default 720).
 func Tui_withCanvasHeight(h, cfg any) any { return tuiCfgSet(cfg, "CanvasHeight", h) }
+
+// Tui_withEscapeTimeout — `ms : Int`, how long a lone Esc waits for the rest
+// of an escape sequence before it is the Escape key (App.withEscapeTimeout).
+// The value is checked when the app starts (tuiEscapeWait).
+func Tui_withEscapeTimeout(ms, cfg any) any { return tuiCfgSet(cfg, "EscapeTimeout", ms) }
+
+// tuiEscapeMaxMs bounds App.withEscapeTimeout. A longer wait makes every Esc
+// feel late, and no terminal splits one sequence over a second.
+const tuiEscapeMaxMs = 1000
+
+// tuiEscapeWait is the lone-Esc wait of a terminal app config: the
+// App.withEscapeTimeout value, else tuiEscTimeout. A value outside
+// 0 .. tuiEscapeMaxMs is an error naming the builder, and the app does not
+// start (a bad builder value fails loudly, never silently clamped). There is
+// no environment variable: the wait is code only.
+func tuiEscapeWait(cfg any) (time.Duration, error) {
+	v := fieldOrNil(cfg, "EscapeTimeout")
+	if v == nil {
+		return tuiEscTimeout, nil
+	}
+	ms := AsInt(v)
+	if ms < 0 || ms > tuiEscapeMaxMs {
+		return 0, fmt.Errorf("App.withEscapeTimeout: %d ms is outside 0 to %d", ms, tuiEscapeMaxMs)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+// Tui_withCtrlCAsKey (App.withCtrlCAsKey, #457): Ctrl-C goes to the app's key
+// handler as { kind = "ctrl", value = "c" } instead of ending the program.
+func Tui_withCtrlCAsKey(cfg any) any { return tuiCfgSet(cfg, "CtrlCAsKey", true) }
+
+// tuiCtrlCQuits says whether Ctrl-C ends the program: always, unless the app
+// asked for it as a key (App.withCtrlCAsKey) AND has a key handler to receive
+// it, so an app can never be left with no way out.
+func tuiCtrlCQuits(cfg any, onKeyFn any) bool {
+	takes, _ := fieldOrNil(cfg, "CtrlCAsKey").(bool)
+	return !takes || onKeyFn == nil
+}
+
+// tuiNotATerminal is the error of a terminal app started where it cannot
+// run: stdin is not a terminal, or TERM cannot render ANSI (#458). It is a
+// classified failure (domain "tui", code "NotATerminal" / "UnsupportedTerminal")
+// so the app can handle it (`App.run app |> Task.onError …`, `Error.domain`);
+// the runtime prints nothing itself, and an app that does not handle it gets
+// the message once from the default `main`, exit 1.
+func tuiNotATerminal(code, msg string) any {
+	return Err[any, any](ErrDomain(errKindIo, msg, DomainFailure{Domain: "tui", Code: code, RetryAfterMs: -1}))
+}
+
+// Tui_withOnPaste (App.withPaste): the loop turns bracketed paste on and a
+// paste reaches `onPaste` as one String, its line breaks as "\n".
+func Tui_withOnPaste(fn, cfg any) any { return tuiCfgSet(cfg, "OnPaste", fn) }
+
+// Tui_withOnMouse (App.withMouse): the loop turns SGR mouse tracking on
+// (press, release, wheel, drag with a button down) and each event reaches
+// `onMouse` as an App.MouseEvent record (tuiMouseRecord).
+func Tui_withOnMouse(fn, cfg any) any { return tuiCfgSet(cfg, "OnMouse", fn) }

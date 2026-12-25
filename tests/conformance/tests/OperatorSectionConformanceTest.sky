@@ -1,0 +1,57 @@
+module OperatorSectionConformanceTest exposing (main, tests)
+
+-- Behavioural conformance for operator sections `(op)` (v0.34.4, #453): a
+-- binary operator in parentheses is the two-argument function `\a b -> a op b`.
+
+import Sky.Core.List as List
+import Sky.Core.Prelude exposing (..)
+import Sky.Test as Test exposing (Test)
+
+
+tests : List Test
+tests =
+    [ Test.test
+          "(::) is a -> List a -> List a"
+          (\_ ->
+              Test.equal
+                  ( [ [ 1, 10 ], [ 2, 20 ] ], [ 7, 8 ] )
+                  ( List.map2 (::) [ 1, 2 ] [ [ 10 ], [ 20 ] ]
+                  , List.foldr (::) [] [ 7, 8 ]
+                  ))
+    , Test.test
+          "arithmetic sections on Int and Float"
+          (\_ ->
+              Test.equal
+                  ( 6, 2.0, [ 9, 18 ], 24, [ 3, 0 ] )
+                  ( List.foldl (+) 0 [ 1, 2, 3 ]
+                  , List.foldl (+) 0.5 [ 1.5 ]
+                  , List.map2 (-) [ 10, 20 ] [ 1, 2 ]
+                  , List.foldl (*) 1 [ 2, 3, 4 ]
+                  , List.map2 (//) [ 7, 9 ] [ 2, 0 ]
+                  ))
+    , Test.test
+          "(++), comparison and Bool sections"
+          (\_ ->
+              Test.equal
+                  ( "ab", [ True, False ], [ True, False ], [ True, False ] )
+                  ( List.foldr (++) "" [ "a", "b" ]
+                  , List.map2 (==) [ 1, 2 ] [ 1, 3 ]
+                  , List.map2 (<) [ 1, 5 ] [ 2, 2 ]
+                  , List.map2 (&&) [ True, True ] [ True, False ]
+                  ))
+    , Test.test
+          "pipe sections apply a function"
+          (\_ ->
+              Test.equal ( 6, 5 ) ( (|>) 3 (\x -> x * 2), (<|) (\x -> x + 1) 4 ))
+    , Test.test
+          "a section named in a let is a function value"
+          (\_ ->
+              let
+                  cons = (::)
+              in
+                  Test.equal [ 0, 1 ] (cons 0 [ 1 ]))
+    ]
+
+
+main =
+    Test.runMain tests

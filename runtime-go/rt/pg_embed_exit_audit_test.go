@@ -198,6 +198,20 @@ func exitAuditTerminalName(fun ast.Expr) string {
 	return ""
 }
 
+// exitAuditStopsOnly reports whether a signal call's arguments name a
+// job-control signal (stop or continue), which never ends the process.
+func exitAuditStopsOnly(args []ast.Expr) bool {
+	for _, a := range args {
+		if sel, ok := a.(*ast.SelectorExpr); ok {
+			switch sel.Sel.Name {
+			case "SIGSTOP", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGCONT":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // exitAuditNamesGetpid reports whether an expression asks the kernel for THIS
 // process's id, however it is qualified or aliased.
 func exitAuditNamesGetpid(e ast.Expr) bool {
@@ -250,6 +264,11 @@ func exitAuditOffences(fset *token.FileSet, file *ast.File) []string {
 			}
 		case *ast.CallExpr:
 			if !exitAuditSignalSenders[exitAuditTerminalName(node.Fun)] {
+				return true
+			}
+			// A job-control stop (App.suspend stops itself with SIGSTOP) ends
+			// nothing: the process runs on at SIGCONT, defers intact.
+			if exitAuditStopsOnly(node.Args) {
 				return true
 			}
 			for _, arg := range node.Args {
@@ -423,6 +442,12 @@ func TestTheExitAuditMatcherSeesTheShapesTextSearchMisses(t *testing.T) {
 			"a handle taken on this process",
 			"package p\nimport \"os\"\nfunc f() { p, _ := os.FindProcess(os.Getpid()); _ = p.Signal(os.Interrupt) }\n",
 			1,
+		},
+		// A job-control stop of this process ends nothing (App.suspend).
+		{
+			"a self-directed SIGSTOP is a suspend, not an exit",
+			"package p\nimport (\"os\"\n\"syscall\")\nfunc f() { _ = syscall.Kill(os.Getpid(), syscall.SIGSTOP) }\n",
+			0,
 		},
 		// …and the reason the rule is about the TARGET and not about signalling:
 		// the postmaster supervisor's whole job is signalling a child.

@@ -103,7 +103,7 @@ func TestKeyDecoder_LoneEscapeAndAlt(t *testing.T) {
 func TestKeyReader_EscapeTimeoutFlush(t *testing.T) {
 	pr, pw := io.Pipe()
 	got := make(chan keyEvent, 4)
-	go tuiRunKeyReader(pr, func(ev keyEvent) bool { got <- ev; return true })
+	go tuiRunKeyReader(pr, tuiEscTimeout, func(ev keyEvent) bool { got <- ev; return true })
 	if _, err := pw.Write([]byte{0x1b}); err != nil {
 		t.Fatal(err)
 	}

@@ -40,6 +40,7 @@ module Sky.Core.String exposing
     , uncons
     , foldl
     , foldr
+    , map
     , dropLeft
     , dropRight
     , toInt
@@ -368,6 +369,17 @@ foldl f acc s =
 foldr : (Char -> b -> b) -> b -> String -> b
 foldr f acc s =
     foldl f acc (reverse s)
+
+
+-- | `map f s` — `s` with `f` applied to each character (code point), in
+-- order (Elm's `String.map`).
+--
+--     String.map (\c -> if c == '-' then ' ' else c) "a-b-c" == "a b c"
+--
+-- Cost: O(n).
+map : (Char -> Char) -> String -> String
+map =
+    Ffi.kernel "String_map"
 
 
 -- | `slice start end s` — the characters from `start` up to, not including, `end`. A negative index counts from the end; the range is clamped.

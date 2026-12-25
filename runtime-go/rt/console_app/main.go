@@ -1493,6 +1493,22 @@ func init() { rt.RegisterGobType(Std_App_MobileOpts_R{}) }
 
 func Std_App_MobileOpts(p0 string) Std_App_MobileOpts_R { return Std_App_MobileOpts_R{BundleId: p0} }
 
+type Std_App_MouseEvent_R struct {
+	Action string `sky:"action,string"`
+	Button int    `sky:"button,int"`
+	Col    int    `sky:"col,int"`
+	Row    int    `sky:"row,int"`
+	Shift  bool   `sky:"shift,bool"`
+	Alt    bool   `sky:"alt,bool"`
+	Ctrl   bool   `sky:"ctrl,bool"`
+}
+
+func init() { rt.RegisterGobType(Std_App_MouseEvent_R{}) }
+
+func Std_App_MouseEvent(p0 string, p1 int, p2 int, p3 int, p4 bool, p5 bool, p6 bool) Std_App_MouseEvent_R {
+	return Std_App_MouseEvent_R{Action: p0, Button: p1, Col: p2, Row: p3, Shift: p4, Alt: p5, Ctrl: p6}
+}
+
 type Std_App_Route = rt.SkyADT
 
 func Std_App_Route_RouteStatic(v0 any, v1 any) Std_App_Route {
@@ -1536,6 +1552,19 @@ func init() {
 }
 func (v Std_App_SessionTransport) SkyEnumName() string {
 	return rt.EnumName("Std_App_SessionTransport", int(v))
+}
+
+type Std_App_TerminalInput__R[T1 any] struct {
+	EscapeTimeout rt.SkyMaybe[int]
+	CtrlCAsKey    bool
+	OnPaste       rt.SkyMaybe[func(string) T1]
+	OnMouse       rt.SkyMaybe[func(Std_App_MouseEvent_R) T1]
+}
+
+func init() { rt.RegisterGobType(Std_App_TerminalInput__R[any]{}) }
+
+func Std_App_TerminalInput_[T1 any](p0 rt.SkyMaybe[int], p1 bool, p2 rt.SkyMaybe[func(string) T1], p3 rt.SkyMaybe[func(Std_App_MouseEvent_R) T1]) Std_App_TerminalInput__R[T1] {
+	return Std_App_TerminalInput__R[T1]{EscapeTimeout: p0, CtrlCAsKey: p1, OnPaste: p2, OnMouse: p3}
 }
 
 type Std_App_TerminalOpts_R struct {
@@ -10884,9 +10913,15 @@ func Std_App_web[T1 any, T2 any](v_0 struct {
 		Routes        any
 		RpcError      any
 		Subscriptions any
+		TerminalInput any
 		Update        any
 		ViewImpl      any
-	}{Init: v_0.Init, Update: v_0.Update, ViewImpl: Std_App_ViewImpl_ViewHtml(v_0.View), Subscriptions: v_0.Subscriptions, Routes: []Std_App_Route{}, NotFound: rt.Nothing[any](), OnInput: rt.Nothing[func(string) T2](), Base: Std_App_baseDefaults(), Configs: []Std_App_Config{}, Head: rt.Nothing[func(T1) []Std_Html_Html](), Document: rt.Nothing[func(T1) []Std_Html_Document_Attribute](), Guard: rt.Nothing[func(T2) func(T1) rt.SkyResult[Sky_Core_Error_Error, struct{}]](), OnKey: rt.Nothing[func(any) T2](), OnNavigate: rt.Nothing[func(any) T2](), OnRequest: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.T2[T1, any]](), ConsoleAuth: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](), Admission: rt.Nothing[Std_Admission_Policy](), RpcError: rt.Nothing[func(Sky_Core_Error_Error) T2](), Durable: Std_App_noDurableWiring(), LiveMsgType: rt.Std_App_noLiveMsgType(any(struct{}{}))})
+	}{Init: v_0.Init, Update: v_0.Update, ViewImpl: Std_App_ViewImpl_ViewHtml(v_0.View), Subscriptions: v_0.Subscriptions, Routes: []Std_App_Route{}, NotFound: rt.Nothing[any](), OnInput: rt.Nothing[func(string) T2](), Base: Std_App_baseDefaults(), Configs: []Std_App_Config{}, Head: rt.Nothing[func(T1) []Std_Html_Html](), Document: rt.Nothing[func(T1) []Std_Html_Document_Attribute](), Guard: rt.Nothing[func(T2) func(T1) rt.SkyResult[Sky_Core_Error_Error, struct{}]](), OnKey: rt.Nothing[func(any) T2](), TerminalInput: rt.Nothing[struct {
+		CtrlCAsKey    bool
+		EscapeTimeout rt.SkyMaybe[int]
+		OnMouse       rt.SkyMaybe[func(Std_App_MouseEvent_R) T2]
+		OnPaste       rt.SkyMaybe[func(string) T2]
+	}](), OnNavigate: rt.Nothing[func(any) T2](), OnRequest: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.T2[T1, any]](), ConsoleAuth: rt.Nothing[func(Sky_Http_Server_Request_R) func(T1) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](), Admission: rt.Nothing[Std_Admission_Policy](), RpcError: rt.Nothing[func(Sky_Core_Error_Error) T2](), Durable: Std_App_noDurableWiring(), LiveMsgType: rt.Std_App_noLiveMsgType(any(struct{}{}))})
 }
 
 var Std_App_noDurableWiring__caf rt.LazyCaf[Std_App_DurableWiring_R[any]]
@@ -10949,6 +10984,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -10971,6 +11007,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 			Routes        any
 			RpcError      any
 			Subscriptions any
+			TerminalInput any
 			Update        any
 			ViewImpl      any
 		}); _ok {
@@ -10993,6 +11030,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 				Routes        []Std_App_Route
 				RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 				Subscriptions func(any) any
+				TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 				Update        func(any) func(any) rt.T2[any, any]
 				ViewImpl      Std_App_ViewImpl
 			}{Admission: rt.MaybeCoerce[Std_Admission_Policy](_m.Admission), Base: rt.Coerce[Std_App_BaseConfig_R](_m.Base), Configs: rt.AsListT[Std_App_Config](_m.Configs), ConsoleAuth: rt.MaybeCoerce[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](_m.ConsoleAuth), Document: rt.MaybeCoerce[func(any) []Std_Html_Document_Attribute](_m.Document), Durable: rt.Coerce[Std_App_DurableWiring_R[any]](_m.Durable), Guard: rt.MaybeCoerce[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](_m.Guard), Head: rt.MaybeCoerce[func(any) []Std_Html_Html](_m.Head), Init: func() func(any) rt.T2[any, any] {
@@ -11013,7 +11051,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 					return func(_a0 any) any { return any(_g(any(_a0))) }
 				}
 				return rt.CoerceFuncSlot[func(any) any](_s)
-			}(), Update: func() func(any) func(any) rt.T2[any, any] {
+			}(), TerminalInput: rt.MaybeCoerce[Std_App_TerminalInput__R[any]](_m.TerminalInput), Update: func() func(any) func(any) rt.T2[any, any] {
 				_s := any(_m.Update)
 				if _f, _ok := _s.(func(any) func(any) rt.T2[any, any]); _ok {
 					return _f
@@ -11054,6 +11092,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 			Routes        []Std_App_Route
 			RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 			Subscriptions func(any) any
+			TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 			Update        func(any) func(any) rt.T2[any, any]
 			ViewImpl      Std_App_ViewImpl
 		}](_s)
@@ -11078,6 +11117,7 @@ func Std_App_withRoutes(v_0 []Std_App_Route, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11107,6 +11147,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11129,6 +11170,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 			Routes        any
 			RpcError      any
 			Subscriptions any
+			TerminalInput any
 			Update        any
 			ViewImpl      any
 		}); _ok {
@@ -11151,6 +11193,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 				Routes        []Std_App_Route
 				RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 				Subscriptions func(any) any
+				TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 				Update        func(any) func(any) rt.T2[any, any]
 				ViewImpl      Std_App_ViewImpl
 			}{Admission: rt.MaybeCoerce[Std_Admission_Policy](_m.Admission), Base: rt.Coerce[Std_App_BaseConfig_R](_m.Base), Configs: rt.AsListT[Std_App_Config](_m.Configs), ConsoleAuth: rt.MaybeCoerce[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](_m.ConsoleAuth), Document: rt.MaybeCoerce[func(any) []Std_Html_Document_Attribute](_m.Document), Durable: rt.Coerce[Std_App_DurableWiring_R[any]](_m.Durable), Guard: rt.MaybeCoerce[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](_m.Guard), Head: rt.MaybeCoerce[func(any) []Std_Html_Html](_m.Head), Init: func() func(any) rt.T2[any, any] {
@@ -11171,7 +11214,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 					return func(_a0 any) any { return any(_g(any(_a0))) }
 				}
 				return rt.CoerceFuncSlot[func(any) any](_s)
-			}(), Update: func() func(any) func(any) rt.T2[any, any] {
+			}(), TerminalInput: rt.MaybeCoerce[Std_App_TerminalInput__R[any]](_m.TerminalInput), Update: func() func(any) func(any) rt.T2[any, any] {
 				_s := any(_m.Update)
 				if _f, _ok := _s.(func(any) func(any) rt.T2[any, any]); _ok {
 					return _f
@@ -11212,6 +11255,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 			Routes        []Std_App_Route
 			RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 			Subscriptions func(any) any
+			TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 			Update        func(any) func(any) rt.T2[any, any]
 			ViewImpl      Std_App_ViewImpl
 		}](_s)
@@ -11236,6 +11280,7 @@ func Std_App_withNotFound(v_0 any, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11276,6 +11321,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11298,6 +11344,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 			Routes        any
 			RpcError      any
 			Subscriptions any
+			TerminalInput any
 			Update        any
 			ViewImpl      any
 		}); _ok {
@@ -11320,6 +11367,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 				Routes        []Std_App_Route
 				RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 				Subscriptions func(any) any
+				TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 				Update        func(any) func(any) rt.T2[any, any]
 				ViewImpl      Std_App_ViewImpl
 			}{Admission: rt.MaybeCoerce[Std_Admission_Policy](_m.Admission), Base: rt.Coerce[Std_App_BaseConfig_R](_m.Base), Configs: rt.AsListT[Std_App_Config](_m.Configs), ConsoleAuth: rt.MaybeCoerce[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](_m.ConsoleAuth), Document: rt.MaybeCoerce[func(any) []Std_Html_Document_Attribute](_m.Document), Durable: rt.Coerce[Std_App_DurableWiring_R[any]](_m.Durable), Guard: rt.MaybeCoerce[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](_m.Guard), Head: rt.MaybeCoerce[func(any) []Std_Html_Html](_m.Head), Init: func() func(any) rt.T2[any, any] {
@@ -11340,7 +11388,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 					return func(_a0 any) any { return any(_g(any(_a0))) }
 				}
 				return rt.CoerceFuncSlot[func(any) any](_s)
-			}(), Update: func() func(any) func(any) rt.T2[any, any] {
+			}(), TerminalInput: rt.MaybeCoerce[Std_App_TerminalInput__R[any]](_m.TerminalInput), Update: func() func(any) func(any) rt.T2[any, any] {
 				_s := any(_m.Update)
 				if _f, _ok := _s.(func(any) func(any) rt.T2[any, any]); _ok {
 					return _f
@@ -11381,6 +11429,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 			Routes        []Std_App_Route
 			RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 			Subscriptions func(any) any
+			TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 			Update        func(any) func(any) rt.T2[any, any]
 			ViewImpl      Std_App_ViewImpl
 		}](_s)
@@ -11405,6 +11454,7 @@ func Std_App_withConfig(v_0 Std_App_Config, _t0 Std_App_App) Std_App_App {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11434,6 +11484,7 @@ func Std_App_runLive(_t0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, struct{}]
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11456,6 +11507,7 @@ func Std_App_runLive(_t0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, struct{}]
 			Routes        any
 			RpcError      any
 			Subscriptions any
+			TerminalInput any
 			Update        any
 			ViewImpl      any
 		}); _ok {
@@ -11478,6 +11530,7 @@ func Std_App_runLive(_t0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, struct{}]
 				Routes        []Std_App_Route
 				RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 				Subscriptions func(any) any
+				TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 				Update        func(any) func(any) rt.T2[any, any]
 				ViewImpl      Std_App_ViewImpl
 			}{Admission: rt.MaybeCoerce[Std_Admission_Policy](_m.Admission), Base: rt.Coerce[Std_App_BaseConfig_R](_m.Base), Configs: rt.AsListT[Std_App_Config](_m.Configs), ConsoleAuth: rt.MaybeCoerce[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](_m.ConsoleAuth), Document: rt.MaybeCoerce[func(any) []Std_Html_Document_Attribute](_m.Document), Durable: rt.Coerce[Std_App_DurableWiring_R[any]](_m.Durable), Guard: rt.MaybeCoerce[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](_m.Guard), Head: rt.MaybeCoerce[func(any) []Std_Html_Html](_m.Head), Init: func() func(struct{}) rt.T2[any, any] {
@@ -11498,7 +11551,7 @@ func Std_App_runLive(_t0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, struct{}]
 					return func(_a0 any) any { return any(_g(any(_a0))) }
 				}
 				return rt.CoerceFuncSlot[func(any) any](_s)
-			}(), Update: func() func(any) func(any) rt.T2[any, any] {
+			}(), TerminalInput: rt.MaybeCoerce[Std_App_TerminalInput__R[any]](_m.TerminalInput), Update: func() func(any) func(any) rt.T2[any, any] {
 				_s := any(_m.Update)
 				if _f, _ok := _s.(func(any) func(any) rt.T2[any, any]); _ok {
 					return _f
@@ -11539,6 +11592,7 @@ func Std_App_runLive(_t0 Std_App_App) rt.SkyTask[Sky_Core_Error_Error, struct{}]
 			Routes        []Std_App_Route
 			RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 			Subscriptions func(any) any
+			TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 			Update        func(any) func(any) rt.T2[any, any]
 			ViewImpl      Std_App_ViewImpl
 		}](_s)
@@ -11587,6 +11641,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 		Routes        []Std_App_Route
 		RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 		Subscriptions func(any) any
+		TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 		Update        func(any) func(any) rt.T2[any, any]
 		ViewImpl      Std_App_ViewImpl
 	} {
@@ -11609,6 +11664,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 			Routes        any
 			RpcError      any
 			Subscriptions any
+			TerminalInput any
 			Update        any
 			ViewImpl      any
 		}); _ok {
@@ -11631,6 +11687,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 				Routes        []Std_App_Route
 				RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 				Subscriptions func(any) any
+				TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 				Update        func(any) func(any) rt.T2[any, any]
 				ViewImpl      Std_App_ViewImpl
 			}{Admission: rt.MaybeCoerce[Std_Admission_Policy](_m.Admission), Base: rt.Coerce[Std_App_BaseConfig_R](_m.Base), Configs: rt.AsListT[Std_App_Config](_m.Configs), ConsoleAuth: rt.MaybeCoerce[func(Sky_Http_Server_Request_R) func(any) rt.SkyTask[Sky_Core_Error_Error, rt.SkyMaybe[Std_Live_Console_Identity_R]]](_m.ConsoleAuth), Document: rt.MaybeCoerce[func(any) []Std_Html_Document_Attribute](_m.Document), Durable: rt.Coerce[Std_App_DurableWiring_R[any]](_m.Durable), Guard: rt.MaybeCoerce[func(any) func(any) rt.SkyResult[Sky_Core_Error_Error, struct{}]](_m.Guard), Head: rt.MaybeCoerce[func(any) []Std_Html_Html](_m.Head), Init: func() func(struct{}) rt.T2[any, any] {
@@ -11651,7 +11708,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 					return func(_a0 any) any { return any(_g(any(_a0))) }
 				}
 				return rt.CoerceFuncSlot[func(any) any](_s)
-			}(), Update: func() func(any) func(any) rt.T2[any, any] {
+			}(), TerminalInput: rt.MaybeCoerce[Std_App_TerminalInput__R[any]](_m.TerminalInput), Update: func() func(any) func(any) rt.T2[any, any] {
 				_s := any(_m.Update)
 				if _f, _ok := _s.(func(any) func(any) rt.T2[any, any]); _ok {
 					return _f
@@ -11692,6 +11749,7 @@ func Std_App_liveConfig_(_t0 Std_App_App) rt.SkyMaybe[any] {
 			Routes        []Std_App_Route
 			RpcError      rt.SkyMaybe[func(Sky_Core_Error_Error) any]
 			Subscriptions func(any) any
+			TerminalInput rt.SkyMaybe[Std_App_TerminalInput__R[any]]
 			Update        func(any) func(any) rt.T2[any, any]
 			ViewImpl      Std_App_ViewImpl
 		}](_s)
@@ -12982,5 +13040,5 @@ func Sky_Config_csrfValue(v_0 bool) string {
 }
 
 func init() {
-	rt.RegisterSkyGobTypes([]any{Sky_Config_Database_Postgres_V{}, Sky_Config_Database_Sqlite_V{}, Sky_Config_Telemetry_Otlp_V{}, Sky_Core_Error_ErrorInfo_R{}, Sky_Core_Error_PanicInfo_R{}, Sky_Core_Error_TypeInfo_R{}, Sky_Core_Http_HttpEgress_R{}, Sky_Core_Http_HttpRequest_R{}, Sky_Http_Server_Request_R{}, Sky_Http_Server_Response_R{}, State_AiAliasEvent_R{}, State_AiAlias_R{}, State_AiCall_R{}, State_AiData_R{}, State_AiEngine_R{}, State_AiEvalCase_R{}, State_AiEval_R{}, State_AiFilter_R{}, State_AiModel_R{}, State_AiReportLink_R{}, State_AiSetting_R{}, State_AiSlot_R{}, State_AiTier_R{}, State_AiTrainingRun_R{}, State_AiVersion_R{}, State_AnalyticsEvent_R{}, State_Analytics_R{}, State_CurrencyTotal_R{}, State_ErrorRow_R{}, State_EventCount_R{}, State_Identity_R{}, State_LogEntry_R{}, State_LogFilter_R{}, State_MetricRow_R{}, State_Model_R{}, State_Msg_AiOpenEval_V{}, State_Msg_AiOpenModel_V{}, State_Msg_AiPickSlot_V{}, State_Msg_AiShowFailed_V{}, State_Msg_GlobalQuery_V{}, State_Msg_GotAi_V{}, State_Msg_GotAnalytics_V{}, State_Msg_GotErrors_V{}, State_Msg_GotIdentity_V{}, State_Msg_GotLogs_V{}, State_Msg_GotMetrics_V{}, State_Msg_GotOverview_V{}, State_Msg_GotServiceStats_V{}, State_Msg_GotTraces_V{}, State_Msg_LogFilterClear_V{}, State_Msg_LogFilterPickSession_V{}, State_Msg_LogFilterQuery_V{}, State_Msg_LogFilterToggleLevel_V{}, State_Msg_PivotToTrace_V{}, State_Msg_SelectRange_V{}, State_Msg_SelectService_V{}, State_Msg_SelectTab_V{}, State_Msg_Tick_V{}, State_Msg_TraceFilterQuery_V{}, State_Overview_R{}, State_Scope_R{}, State_ServiceStat_R{}, State_Store_R{}, State_TraceRow_R{}, Std_Admission_Load_R{}, Std_Ai_Endpoint_Setting_R{}, Std_App_BaseConfig_R{}, Std_App_DesktopOpts_R{}, Std_App_MobileOpts_R{}, Std_App_TerminalOpts_R{}, Std_App_WebOpts_R{}, Std_Live_Console_Identity_R{}, Std_Ui_Chart_Cfg_R{}, Std_Ui_Chart_Series_R{}, Std_Ui_MarkerFlags_R{}, Std_Ui_Nesting_R{}, (*Sky_Config_LogFormat)(nil), (*Sky_Config_LogLevel)(nil), (*Sky_Core_Error_ErrorKind)(nil), (*State_Range)(nil), (*State_Tab)(nil), (*Std_Admission_RouteClass)(nil), (*Std_App_SessionTransport)(nil), (*Std_Ui_HAlign)(nil), (*Std_Ui_LayoutContext)(nil), (*Std_Ui_Location)(nil), (*Std_Ui_MainAxis)(nil), (*Std_Ui_PseudoClass)(nil), (*Std_Ui_VAlign)(nil), (*[]Std_Html_Html)(nil), (*[]Std_Ui_Element)(nil), (*[]Std_Xml_Encode_Attribute)(nil), (*[]rt.T2[string, string])(nil), (*rt.SkyMaybe[int])(nil)})
+	rt.RegisterSkyGobTypes([]any{Sky_Config_Database_Postgres_V{}, Sky_Config_Database_Sqlite_V{}, Sky_Config_Telemetry_Otlp_V{}, Sky_Core_Error_ErrorInfo_R{}, Sky_Core_Error_PanicInfo_R{}, Sky_Core_Error_TypeInfo_R{}, Sky_Core_Http_HttpEgress_R{}, Sky_Core_Http_HttpRequest_R{}, Sky_Http_Server_Request_R{}, Sky_Http_Server_Response_R{}, State_AiAliasEvent_R{}, State_AiAlias_R{}, State_AiCall_R{}, State_AiData_R{}, State_AiEngine_R{}, State_AiEvalCase_R{}, State_AiEval_R{}, State_AiFilter_R{}, State_AiModel_R{}, State_AiReportLink_R{}, State_AiSetting_R{}, State_AiSlot_R{}, State_AiTier_R{}, State_AiTrainingRun_R{}, State_AiVersion_R{}, State_AnalyticsEvent_R{}, State_Analytics_R{}, State_CurrencyTotal_R{}, State_ErrorRow_R{}, State_EventCount_R{}, State_Identity_R{}, State_LogEntry_R{}, State_LogFilter_R{}, State_MetricRow_R{}, State_Model_R{}, State_Msg_AiOpenEval_V{}, State_Msg_AiOpenModel_V{}, State_Msg_AiPickSlot_V{}, State_Msg_AiShowFailed_V{}, State_Msg_GlobalQuery_V{}, State_Msg_GotAi_V{}, State_Msg_GotAnalytics_V{}, State_Msg_GotErrors_V{}, State_Msg_GotIdentity_V{}, State_Msg_GotLogs_V{}, State_Msg_GotMetrics_V{}, State_Msg_GotOverview_V{}, State_Msg_GotServiceStats_V{}, State_Msg_GotTraces_V{}, State_Msg_LogFilterClear_V{}, State_Msg_LogFilterPickSession_V{}, State_Msg_LogFilterQuery_V{}, State_Msg_LogFilterToggleLevel_V{}, State_Msg_PivotToTrace_V{}, State_Msg_SelectRange_V{}, State_Msg_SelectService_V{}, State_Msg_SelectTab_V{}, State_Msg_Tick_V{}, State_Msg_TraceFilterQuery_V{}, State_Overview_R{}, State_Scope_R{}, State_ServiceStat_R{}, State_Store_R{}, State_TraceRow_R{}, Std_Admission_Load_R{}, Std_Ai_Endpoint_Setting_R{}, Std_App_BaseConfig_R{}, Std_App_DesktopOpts_R{}, Std_App_MobileOpts_R{}, Std_App_MouseEvent_R{}, Std_App_TerminalOpts_R{}, Std_App_WebOpts_R{}, Std_Live_Console_Identity_R{}, Std_Ui_Chart_Cfg_R{}, Std_Ui_Chart_Series_R{}, Std_Ui_MarkerFlags_R{}, Std_Ui_Nesting_R{}, (*Sky_Config_LogFormat)(nil), (*Sky_Config_LogLevel)(nil), (*Sky_Core_Error_ErrorKind)(nil), (*State_Range)(nil), (*State_Tab)(nil), (*Std_Admission_RouteClass)(nil), (*Std_App_SessionTransport)(nil), (*Std_Ui_HAlign)(nil), (*Std_Ui_LayoutContext)(nil), (*Std_Ui_Location)(nil), (*Std_Ui_MainAxis)(nil), (*Std_Ui_PseudoClass)(nil), (*Std_Ui_VAlign)(nil), (*[]Std_Html_Html)(nil), (*[]Std_Ui_Element)(nil), (*[]Std_Xml_Encode_Attribute)(nil), (*[]rt.T2[string, string])(nil), (*rt.SkyMaybe[int])(nil)})
 }

@@ -95,6 +95,10 @@ const ALLOWED: &[(&str, &str)] = &[
         "phantom: a Cmd/Sub that only performs an effect never delivers a `msg`",
     ),
     (
+        "Std.App.suspend",
+        "phantom: a Cmd that only stops and resumes the process never delivers a `msg`; the resume reaches `update` through the app's own typed Sub.onResume",
+    ),
+    (
         "Std.Nav.pushUrl",
         "phantom: a Cmd/Sub that only performs an effect never delivers a `msg`; the route change reaches `update` through the app's own typed routing",
     ),
@@ -481,6 +485,7 @@ fn scroll_phantom_exceptions_keep_their_exact_cmd_contract() {
             "Nav_scrollIntoViewIfNeeded",
         ),
         ("Std.Spa", "returnedScrolls", 1, "Spa_scrollCommands"),
+        ("Std.App", "suspend", 0, "Tui_suspend"),
     ];
     for (module, name, inputs, symbol) in contracts {
         let path = repo_root()

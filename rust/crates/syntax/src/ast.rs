@@ -109,6 +109,12 @@ ast_node!(RecordExpr, RecordExpr);
 ast_node!(RecordUpdate, RecordUpdate);
 ast_node!(RecordField, RecordField);
 ast_node!(ParenExpr, ParenExpr);
+ast_node!(
+    /// An operator section `(op)`: the binary operator as a two-argument
+    /// function value (`List.map2 (::) heads tails`, `List.foldl (+) 0 xs`).
+    OpSectionExpr,
+    OpSectionExpr
+);
 ast_node!(NegateExpr, NegateExpr);
 ast_node!(BinExpr, BinExpr);
 ast_node!(CallExpr, CallExpr);
@@ -193,6 +199,7 @@ pub enum Expr {
     Record(RecordExpr),
     RecordUpdate(RecordUpdate),
     Paren(ParenExpr),
+    OpSection(OpSectionExpr),
     Negate(NegateExpr),
     Bin(BinExpr),
     Call(CallExpr),
@@ -219,6 +226,7 @@ impl AstNode for Expr {
                 | RecordExpr
                 | RecordUpdate
                 | ParenExpr
+                | OpSectionExpr
                 | NegateExpr
                 | BinExpr
                 | CallExpr
@@ -242,6 +250,7 @@ impl AstNode for Expr {
             SyntaxKind::RecordExpr => Expr::Record(RecordExpr(node)),
             SyntaxKind::RecordUpdate => Expr::RecordUpdate(RecordUpdate(node)),
             SyntaxKind::ParenExpr => Expr::Paren(ParenExpr(node)),
+            SyntaxKind::OpSectionExpr => Expr::OpSection(OpSectionExpr(node)),
             SyntaxKind::NegateExpr => Expr::Negate(NegateExpr(node)),
             SyntaxKind::BinExpr => Expr::Bin(BinExpr(node)),
             SyntaxKind::CallExpr => Expr::Call(CallExpr(node)),
@@ -266,6 +275,7 @@ impl AstNode for Expr {
             Expr::Record(n) => n.syntax(),
             Expr::RecordUpdate(n) => n.syntax(),
             Expr::Paren(n) => n.syntax(),
+            Expr::OpSection(n) => n.syntax(),
             Expr::Negate(n) => n.syntax(),
             Expr::Bin(n) => n.syntax(),
             Expr::Call(n) => n.syntax(),
@@ -609,6 +619,16 @@ impl BinExpr {
     pub fn rhs(&self) -> Option<Expr> {
         support::children::<Expr>(&self.0).nth(1)
     }
+    pub fn op(&self) -> Option<SyntaxToken> {
+        self.0
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| matches!(t.kind(), Op | Colon2))
+    }
+}
+
+impl OpSectionExpr {
+    /// The operator token of `(op)`.
     pub fn op(&self) -> Option<SyntaxToken> {
         self.0
             .children_with_tokens()

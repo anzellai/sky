@@ -94,6 +94,9 @@ import. The mapping (build with the matching `--target`):
 `App.cli` / `App.tui` take a `view : model -> String` (terminal-only — the web
 targets refuse it at boot). Pin the backend in `sky.toml` (`[app] target = …`)
 so a bare `sky build`/`run` picks it; an explicit `--target` still overrides.
+On `terminal:tui` Ctrl-Z is a key: return `App.suspend` from `update` to
+suspend to the shell (`Sub.onResume msg` when it runs again), and use
+`App.withPaste` / `App.withMouse` for typed paste and mouse Msgs.
 
 Cross-cutting config (log / database / telemetry) that was a top-level
 `Sky.Config` `config` binding becomes `\|> App.withBase { App.baseDefaults \|
@@ -676,7 +679,8 @@ update msg count =
 main = println (String.fromInt (update Increment 0))
 ```
 
-`|>` `<|` pipelines · `::` cons · `\x -> x + 1` lambdas · `let…in` ·
+`|>` `<|` pipelines · `::` cons · `\x -> x + 1` lambdas · `(::)` / `(+)` operator
+sections (`List.map2 (::) heads tails`) · `let…in` ·
 `p <- e` bind lines in a `let` block (see above) ·
 `case…of` (exhaustive at every depth: `[E3001]` shows a missing value such
 as `Ok Nothing`; add that branch or a `_ ->`) · `{ rec | field = value }` update ·
@@ -699,7 +703,8 @@ function states its cost in `sky doc` (a `Cost:` line). `x :: xs` is amortised
 O(1): cons onto an accumulator and `List.reverse` once. To build a string, cons
 the pieces and `String.concat (List.reverse pieces)` once; `++` in a loop is
 O(n²). Walk a string with `String.uncons` / `String.foldl`; every String index
-counts code points. Use `Sky.Core.Array` for indexed access. A `Dict` write
+counts code points. Use `Sky.Core.Array` for indexed access, and for insert,
+remove, join and cut in the middle (O(log n) each). A `Dict` write
 copies the map: for many entries build a list and call `Dict.fromList` once.
 
 Every non-aliased `import M exposing (..)` also binds `M.<name>` as an
@@ -1105,4 +1110,6 @@ A recursion that uses more stack than its budget (min(448 MiB, GOMEMLIMIT /
 4)) fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). This holds
 for a non-tail call, a recursion through a callback (`List.map render
 children`) and a walk of a deep value (`==`, `Json.encode`, a view render). Use
-an accumulator, a fold or `Task.loop` for deep data.
+an accumulator, a fold or `Task.loop` for deep data. A function whose every
+self-call is a tail call is a loop with no stack per step, also when it is
+defined in a `let`.

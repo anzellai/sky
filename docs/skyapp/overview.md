@@ -659,8 +659,10 @@ view model =
 ```
 
 A `String` view is **terminal-only** — it cannot render on the web, so the
-`web` / `desktop` / `mobile` runners refuse it at boot (use `App.app` for a
-`Std.Ui` view that renders full-screen ANSI *and* the web). These builders are
+`web` / `desktop` / `mobile` targets refuse it at compile time: `sky check` and
+`sky build` on a non-terminal target fail with an error that names the fix
+(v0.34.4; before, it failed only at boot). Use `App.app` for a `Std.Ui` view
+that renders full-screen ANSI *and* the web. These builders are
 the first-class successors to the old `Std.Cli.program` / `Std.Tui.program`;
 nothing in user code imports `Std.Cli` / `Std.Tui` directly any more.
 
@@ -673,6 +675,19 @@ target = "terminal:cli"   # or "terminal:tui"
 ```
 
 An explicit `--target` on the command line always overrides the persisted one.
+
+A full-screen `App.tui` view learns the terminal size from `Sub.terminalSize
+Resized` (`{ cols, rows }`, at start and after each resize), and a modal app
+sets the lone-Esc wait with `App.withEscapeTimeout 10` (milliseconds, 0 to
+1000, default 50). After the first frame the runtime writes only the rows that
+changed. `App.withCtrlCAsKey` hands Ctrl-C to the key handler instead of quitting,
+and when stdin is not a terminal `App.run` fails with the classified error
+`"tui"` / `"NotATerminal"`, which `Task.onError` can turn into a fallback. `Sub.onQuitSignal` lets
+`update` save unsaved work on SIGHUP or SIGTERM before the program ends. Return
+`App.suspend` from `update` (for example on Ctrl-Z) to suspend to the shell;
+`Sub.onResume` tells `update` the program runs again. `App.withPaste` and
+`App.withMouse` turn bracketed paste and mouse tracking on and deliver typed
+Msgs. See `docs/skytui/overview.md`.
 
 ## Client targets — same source, no `Std.Spa` entry
 
@@ -705,8 +720,8 @@ device: `docs/skyspa/client-crypto.md`), applied by the backend at boot
 and telemetry the code names, operator env > code > default, see
 `docs/skyspa/auto-split.md` §25), read by the build for the native shell
 (`withAppUrl`, see below), or listed in a build warning as not applying to a client
-(`withInput`, `withWindow`, `withOnKey`, `withDurable`, `withDurableId`,
-`withDirectSend`). Anything else fails the build with an error
+(`withInput`, `withWindow`, `withOnKey`, `withEscapeTimeout`, `withDurable`,
+`withDurableId`, `withDirectSend`). Anything else fails the build with an error
 that names it: an unknown builder, a function from another module applied to the
 app, or a builder argument that uses a local of the code building the app (the
 client build places that argument at top level). A guard is never dropped

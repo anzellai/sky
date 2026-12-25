@@ -37,6 +37,22 @@ use std::path::{Path, PathBuf};
 /// A new entry here is a decision, not a formality: prefer a name that does not
 /// collide. The failure message lists the module pairs for each name.
 const EXPECTED_COLLISIONS: &[&str] = &[
+    // v0.34.4 (#448): Std.Config.keyValuePairs beside Json.Decode.keyValuePairs
+    // (the same decoder for a TOML / YAML table). A program that exposes both
+    // modules with `(..)` and uses the bare name gets `[E1012]`: write
+    // `Config.keyValuePairs`. Listed in docs/migration/v0.34.md, "New stdlib
+    // names" (`Config.dict` joins the `dict` entry below).
+    "value keyValuePairs",
+    // v0.34.4 (#454): Sky.Core.Dict.filter (Elm's name) beside List.filter and
+    // Std.Css.filter. A program that exposes Dict and one of them with `(..)`
+    // and uses the bare name gets `[E1012]`: write `Dict.filter`. Listed in
+    // docs/migration/v0.34.md, "New stdlib names".
+    "value filter",
+    // v0.34.4 (#452): Sky.Core.String.map (Elm's name) beside List.map, Dict.map,
+    // Maybe.map and the other `map`s. A program that exposes String and one of
+    // them with `(..)` and uses the bare name gets `[E1012]`: write
+    // `String.map`. Listed in docs/migration/v0.34.md, "New stdlib names".
+    "value map",
     // v0.33.0: the security builders. Std.App, its Std.Live twins and the
     // Sky.Http.Server settings / routes share the builder names
     // (`withMaxBody`, `withHsts`, `withCsp`, …). A program that exposes two
@@ -1043,5 +1059,36 @@ fn e1012_points_v0_31_and_v0_32_names_at_their_guides() {
         let snap = hir::stdlib_history::new_since("Sky.Core.Task", name).expect("a v0.32.0 name");
         assert_eq!(snap.release, "v0.31.2", "Task.{name}");
         assert_eq!(snap.migration, "docs/migration/v0.32.md#new-stdlib-names");
+    }
+}
+
+#[test]
+fn e1012_points_a_v0_34_4_name_at_the_v0_34_guide() {
+    // v0.34.4 is a patch that adds names: each is new since v0.34.3 and its
+    // `[E1012]` message links the v0.34 guide, not the v0.32 one.
+    for (module, name) in [
+        ("Std.Config", "keyValuePairs"),
+        ("Std.Config", "dict"),
+        ("Sky.Core.Array", "insertAt"),
+        ("Std.Sub", "terminalSize"),
+        ("Std.Sub", "onQuitSignal"),
+        ("Std.Sub", "onResume"),
+        ("Sky.Core.File", "writeFileWithMode"),
+        ("Sky.Core.File", "writeAtomic"),
+        ("Sky.Core.File", "fsync"),
+        ("Sky.Core.File", "linkCount"),
+        ("Std.App", "withEscapeTimeout"),
+        ("Std.App", "withCtrlCAsKey"),
+        ("Std.App", "withPaste"),
+        ("Std.App", "withMouse"),
+        ("Std.App", "suspend"),
+        ("Std.App", "MouseEvent"),
+        ("Sky.Core.String", "map"),
+        ("Sky.Core.Io", "readLineMaybe"),
+        ("Sky.Core.Dict", "filter"),
+    ] {
+        let snap = hir::stdlib_history::new_since(module, name).expect("a v0.34.4 name");
+        assert_eq!(snap.release, "v0.34.3", "{module}.{name}");
+        assert_eq!(snap.migration, "docs/migration/v0.34.md#new-stdlib-names");
     }
 }

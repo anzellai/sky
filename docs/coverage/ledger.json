@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2404,
+      "expected_assertions": 2431,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -437,7 +437,7 @@
       "tier": "T1"
     },
     "corpus-1": {
-      "expected_assertions": 211,
+      "expected_assertions": 215,
       "falsifier_mutation": "corpus-1.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 0 of 4: each case built + run; values compared against the generator's own",
@@ -475,7 +475,7 @@
       "tier": "T2"
     },
     "corpus-2": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-2.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 1 of 4: each case built + run; values compared against the generator's own",
@@ -513,7 +513,7 @@
       "tier": "T2"
     },
     "corpus-3": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-3.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 2 of 4: each case built + run; values compared against the generator's own",
@@ -551,7 +551,7 @@
       "tier": "T2"
     },
     "corpus-4": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-4.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 3 of 4: each case built + run; values compared against the generator's own",
@@ -611,7 +611,7 @@
       "tier": "T2"
     },
     "corpus-manifest": {
-      "expected_assertions": 1059,
+      "expected_assertions": 1075,
       "falsifier_mutation": "corpus-manifest.drift",
       "falsifier_proven": true,
       "summary": "the generator and corpus/manifest.toml declare the same membership",
@@ -1052,12 +1052,6 @@
           "tests/conformance"
         ]
       },
-      "Std.Config": {
-        "path": "apps/relay",
-        "units": [
-          "apps:relay"
-        ]
-      },
       "Std.Crypto.Kx.Hybrid": {
         "path": "tests/Crypto",
         "units": [
@@ -1158,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3591,
+    "stdlib_entries": 3611,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -14638,14 +14632,25 @@
             "by": "apps:relay (gate `apps-relay`)",
             "class": "Falsified",
             "strength": 4
+          },
+          {
+            "by": "tests/conformance (gate `conformance`)",
+            "class": "Falsified",
+            "strength": 4
           }
         ],
         "strength": 4
       },
       "cover_today": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Asserted",
+        "evidence": [
+          {
+            "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
+            "class": "Asserted",
+            "strength": 3
+          }
+        ],
+        "strength": 3
       },
       "description": "the Std.Config public API",
       "id": "stdlib.Std.Config",
@@ -21582,9 +21587,10 @@
           ]
         },
         "Sky.Core.Io": {
-          "count": 3,
+          "count": 4,
           "symbols": [
             "readLine",
+            "readLineMaybe",
             "writeStderr",
             "writeStdout"
           ]
@@ -22100,12 +22106,13 @@
           ]
         },
         "Std.App": {
-          "count": 43,
+          "count": 49,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
             "DurableWiring",
             "MobileOpts",
+            "MouseEvent",
             "TabletOpts",
             "TerminalOpts",
             "WebOpts",
@@ -22120,6 +22127,7 @@
             "mobileDefaults",
             "runLiveWindow",
             "spaRoute",
+            "suspend",
             "tabletDefaults",
             "terminalDefaults",
             "withAppUrl",
@@ -22130,12 +22138,16 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withCtrlCAsKey",
+            "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
+            "withMouse",
+            "withPaste",
             "withPersistExclude",
             "withPublicEgress",
             "withPublicRpc",
@@ -22821,6 +22833,14 @@
             "withRoutes"
           ]
         },
+        "Std.Sub": {
+          "count": 3,
+          "symbols": [
+            "onQuitSignal",
+            "onResume",
+            "terminalSize"
+          ]
+        },
         "Std.Sync": {
           "count": 2,
           "symbols": [
@@ -23107,8 +23127,8 @@
           ]
         }
       },
-      "count": 1014,
-      "pct_of_denominator": 28.2
+      "count": 1024,
+      "pct_of_denominator": 28.4
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23214,9 +23234,10 @@
           ]
         },
         "Sky.Core.Io": {
-          "count": 3,
+          "count": 4,
           "symbols": [
             "readLine",
+            "readLineMaybe",
             "writeStderr",
             "writeStdout"
           ]
@@ -23769,7 +23790,7 @@
           ]
         },
         "Std.App": {
-          "count": 46,
+          "count": 52,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23777,6 +23798,7 @@
             "DurableWiring",
             "HasFallback",
             "MobileOpts",
+            "MouseEvent",
             "SessionTransport",
             "TabletOpts",
             "TerminalOpts",
@@ -23792,6 +23814,7 @@
             "mobileDefaults",
             "runLiveWindow",
             "spaRoute",
+            "suspend",
             "tabletDefaults",
             "terminalDefaults",
             "withAppUrl",
@@ -23802,12 +23825,16 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withCtrlCAsKey",
+            "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
+            "withMouse",
+            "withPaste",
             "withPersistExclude",
             "withPublicEgress",
             "withPublicRpc",
@@ -24567,9 +24594,12 @@
           ]
         },
         "Std.Sub": {
-          "count": 1,
+          "count": 4,
           "symbols": [
-            "ConnectionState"
+            "ConnectionState",
+            "onQuitSignal",
+            "onResume",
+            "terminalSize"
           ]
         },
         "Std.Sync": {
@@ -24873,8 +24903,8 @@
           ]
         }
       },
-      "count": 1135,
-      "pct_of_denominator": 31.6
+      "count": 1145,
+      "pct_of_denominator": 31.7
     }
   },
   "units": [
@@ -27196,12 +27226,12 @@
       "db_drivers": [],
       "gate": "conformance",
       "id": "tests/conformance",
-      "modules_imported": 67,
+      "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1073,
-      "refs_qualified": 1046,
+      "refs_generous": 1089,
+      "refs_qualified": 1062,
       "role": "Conformance",
-      "sky_files": 71,
+      "sky_files": 74,
       "sky_toml_sections": []
     }
   ]

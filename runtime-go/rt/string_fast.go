@@ -301,3 +301,15 @@ func joinErased(sep string, list any) string {
 	}
 	return b.String()
 }
+
+// String_map : (Char -> Char) -> String -> String — fn applied to each code
+// point, in order (Elm's String.map). One pass, one builder: O(n).
+func String_map(fn any, s any) any {
+	str := skyStr(s)
+	var b strings.Builder
+	b.Grow(len(str))
+	for _, r := range str {
+		b.WriteRune(AsRune(SkyCall(fn, r)))
+	}
+	return b.String()
+}

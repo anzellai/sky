@@ -186,6 +186,7 @@ pub const PRELUDE_QUALIFIERS: &[(&str, &[&str])] = &[
             "uncons",
             "foldl",
             "foldr",
+            "map",
             "isEmpty",
             "toBytes",
             "fromBytes",
@@ -238,7 +239,7 @@ pub const PRELUDE_QUALIFIERS: &[(&str, &[&str])] = &[
         "Dict",
         &[
             "empty", "insert", "get", "remove", "member", "keys", "values", "toList", "fromList",
-            "map", "foldl", "union",
+            "map", "foldl", "filter", "union",
         ],
     ),
     (
@@ -428,6 +429,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "uncons",
             "foldl",
             "foldr",
+            "map",
             "isEmpty",
             "toBytes",
             "fromBytes",
@@ -499,7 +501,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
         "Dict",
         &[
             "empty", "insert", "get", "remove", "member", "keys", "values", "toList", "fromList",
-            "map", "foldl", "union", "isEmpty", "size",
+            "map", "foldl", "filter", "union", "isEmpty", "size",
         ],
     ),
     (
@@ -689,7 +691,13 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
     ),
     (
         "Io",
-        &["readLine", "writeStdout", "writeStderr", "writeString"],
+        &[
+            "readLine",
+            "readLineMaybe",
+            "writeStdout",
+            "writeStderr",
+            "writeString",
+        ],
     ),
     (
         "File",
@@ -699,6 +707,10 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "readFileBytes",
             "writeFile",
             "writeBytes",
+            "writeFileWithMode",
+            "writeAtomic",
+            "fsync",
+            "linkCount",
             "append",
             "mkdirAll",
             "readDir",
@@ -887,6 +899,9 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "onBreakpoint",
             "viewport",
             "onQuery",
+            "terminalSize",
+            "onQuitSignal",
+            "onResume",
         ],
     ),
     (

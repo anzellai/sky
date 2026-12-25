@@ -49,6 +49,7 @@ module Std.App exposing
     , DesktopOpts
     , TerminalOpts
     , MobileOpts
+    , MouseEvent
     , app
     , web
     , cli
@@ -69,6 +70,11 @@ module Std.App exposing
     , withDocument
     , withGuard
     , withOnKey
+    , withEscapeTimeout
+    , withCtrlCAsKey
+    , withPaste
+    , withMouse
+    , suspend
     , withOnNavigate
     , withRequest
     , withConsoleAuth
@@ -480,6 +486,7 @@ type App fallback seed page model msg key
 , document : Maybe (model -> List Document.Attribute)
 , guard : Maybe (msg -> model -> Result Error ())
 , onKey : Maybe (key -> msg)
+, terminalInput : Maybe (TerminalInput_ msg)
 , onNavigate : Maybe (page -> msg)
 , onRequest : Maybe (Request -> model -> ( model, Cmd msg ))
 , consoleAuth : Maybe (Request -> model -> Task Error (Maybe Console.Identity))
@@ -565,6 +572,7 @@ app cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -603,6 +611,7 @@ web cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -615,9 +624,9 @@ web cfg =
 
 -- | Describe an app whose `view` returns a plain `String` — the line-oriented
 -- CLI shape (`--target terminal:cli`, = Sky.Cli). Feed stdin lines to a `Msg`
--- with [`withOnLine`]. A `String` view is terminal-only: the web / desktop /
--- mobile runners reject it at boot (use [`app`] for a cross-platform `Std.Ui`
--- view). This is the first-class home of what used to be `Std.Cli.program`.
+-- with [`withInput`]. A `String` view is terminal-only: `sky check` and
+-- `sky build` refuse it on a web / desktop / mobile target (use [`app`] for a
+-- cross-platform `Std.Ui` view). This is the first-class home of what used to be `Std.Cli.program`.
 cli :
     { init : () -> ( model, Cmd msg )
     , update : msg -> model -> ( model, Cmd msg )
@@ -640,6 +649,7 @@ cli cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -654,7 +664,8 @@ cli cfg =
 -- on the terminal (`--target terminal:tui`, = Sky.Tui's `program` loop). Attach
 -- a key handler with [`withOnKey`]. Identical to [`cli`] in shape — both carry a
 -- `ViewString` — differing only in which terminal runner draws it; a `String`
--- view is terminal-only (the web / desktop / mobile runners reject it at boot).
+-- view is terminal-only (`sky check` and `sky build` refuse it on a web /
+-- desktop / mobile target). Read the terminal size with `Sub.terminalSize`.
 -- Use [`app`] instead when you want a `Std.Ui` view that renders full-screen
 -- ANSI *and* the web. This is the first-class home of `Std.Tui.program`.
 tui :
@@ -679,6 +690,7 @@ tui cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -976,10 +988,248 @@ withGuard guard (App a) =
 
 -- | Attach a raw key-event handler (terminal target → `Tui.withOnKey`). The
 -- key-event type is whatever the handler declares. Optional: without it a
--- terminal app quits on `q`. Ctrl-C always quits and never reaches the handler.
+-- terminal app quits on `q`. Ctrl-C quits and does not reach the handler,
+-- unless [`withCtrlCAsKey`]. Ctrl-Z is a key too: return [`suspend`] to stop.
 withOnKey : (key -> msg) -> App fallback seed page model msg key -> App fallback seed page model msg key
 withOnKey onKey (App a) =
     App { a | onKey = Just onKey }
+
+
+-- | How long, in milliseconds, a lone Esc key waits for the rest of an escape
+-- sequence before it is the Escape key (`terminal:tui`; the other targets
+-- ignore it). A terminal sends an arrow key or a function key as Esc and
+-- more bytes, so the key reader waits a moment after an Esc it receives
+-- alone; the default is 50 ms. A modal editor that changes mode on every Esc
+-- feels that wait. Most terminals send a whole sequence in one write, so 0 to
+-- 10 ms is a common choice (as Neovim's `ttimeoutlen`). Over a slow link
+-- (SSH) a longer wait keeps an arrow key from reading as Esc and letters.
+--
+-- The value must be 0 to 1000. Another value stops the app at start with an
+-- `InvalidInput` error that names this builder. There is no environment
+-- variable for it.
+--
+--     app
+--         |> App.withOnKey KeyPressed
+--         |> App.withEscapeTimeout 10
+withEscapeTimeout : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
+withEscapeTimeout ms (App a) =
+    let
+        t = currentTerminalInput_ a.terminalInput
+    in
+        App { a | terminalInput = Just { t | escapeTimeout = Just ms } }
+
+
+-- | Hand Ctrl-C to the key handler ([`withOnKey`]) as
+-- `{ kind = "ctrl", value = "c" }` instead of ending the program
+-- (`terminal:tui`; the other targets ignore it). A modal editor uses Ctrl-C as
+-- a key, or saves unsaved work before it quits; the app then decides when to
+-- quit (for example `System.exit 0` from `update`, which restores the terminal
+-- too). Without this builder
+-- Ctrl-C always quits. An app with this builder and no key handler still quits
+-- on Ctrl-C, so it is never left with no way out, and a SIGINT or SIGTERM from
+-- outside the terminal still ends it.
+--
+--     app
+--         |> App.withOnKey KeyPressed
+--         |> App.withCtrlCAsKey
+withCtrlCAsKey : App fallback seed page model msg key -> App fallback seed page model msg key
+withCtrlCAsKey (App a) =
+    let
+        t = currentTerminalInput_ a.terminalInput
+    in
+        App { a | terminalInput = Just { t | ctrlCAsKey = True } }
+
+
+-- | Hand each paste to `onPaste` as one `String` (`terminal:tui`; the other
+-- targets ignore it). The runtime turns bracketed paste on, so a paste of
+-- many lines arrives as one Msg, not as one key per character with an Enter
+-- per line. Line breaks are `"\n"` and tabs stay; any other control
+-- character (an escape sequence in the pasted text) is a `·`, so a view
+-- that shows the text cannot be driven by it. Without this builder a paste
+-- reaches the key handler ([`withOnKey`]) as `{ kind = "paste", value = … }`
+-- only when the app turned bracketed paste on itself.
+--
+-- A paste larger than 1 MiB arrives as several Msgs in order, each with at
+-- most 1 MiB of the text (never a split character or line break), so the
+-- app joins them when it needs the whole text. No byte of a paste becomes a
+-- key. A paste whose end marker never arrives (a broken terminal) ends after
+-- 1 second with no input, with the text that came.
+--
+-- On an [`app`] (`Std.Ui`) view a paste goes to the focused text input; a
+-- paste with no text input focused goes to `onPaste`. The runtime turns
+-- bracketed paste off on every exit (quit, Ctrl-C, `System.exit`, a panic,
+-- SIGTERM, SIGHUP) and while the app is suspended ([`suspend`]).
+--
+--     app
+--         |> App.withOnKey KeyPressed
+--         |> App.withPaste Pasted
+withPaste : (String -> msg) -> App fallback seed page model msg key -> App fallback seed page model msg key
+withPaste onPaste (App a) =
+    let
+        t = currentTerminalInput_ a.terminalInput
+    in
+        App { a | terminalInput = Just { t | onPaste = Just onPaste } }
+
+
+-- | Hand mouse events to `onMouse` as a [`MouseEvent`] (`terminal:tui`; the
+-- other targets ignore it). The runtime turns SGR mouse tracking on: a
+-- press, a release, the wheel, and a move with a button held down (a drag,
+-- for a selection). Columns and rows count from 0 at the top-left cell, as
+-- the lines of a `String` view do. Without this builder mouse reports reach
+-- the key handler ([`withOnKey`]) as `{ kind = "mouse", … }` only when the
+-- app turned mouse tracking on itself.
+--
+-- On an [`app`] (`Std.Ui`) view the runtime still moves focus, clicks and
+-- scrolls with the mouse, and `onMouse` gets every event too. While mouse
+-- tracking is on, most terminals select text only with Shift held. The
+-- runtime turns every mouse mode off on every exit and while the app is
+-- suspended ([`suspend`]).
+--
+--     app
+--         |> App.withMouse Mouse
+withMouse : (MouseEvent -> msg) -> App fallback seed page model msg key -> App fallback seed page model msg key
+withMouse onMouse (App a) =
+    let
+        t = currentTerminalInput_ a.terminalInput
+    in
+        App { a | terminalInput = Just { t | onMouse = Just onMouse } }
+
+-- | A mouse event of a terminal app ([`withMouse`]).
+--
+--   - `action`: `"press"`, `"release"`, `"drag"` (a move with a button
+--     held), `"move"` (a move with none, from terminals that report it),
+--     `"scrollUp"`, `"scrollDown"`, `"scrollLeft"`, `"scrollRight"`.
+--   - `button`: 1 left, 2 middle, 3 right; 0 for the wheel and a `"move"`.
+--   - `col`, `row`: the cell, from 0 at the top-left.
+--   - `shift`, `alt`, `ctrl`: the modifier keys held (many terminals keep
+--     Shift + click for their own text selection).
+type alias MouseEvent =
+    { action : String
+    , button : Int
+    , col : Int
+    , row : Int
+    , shift : Bool
+    , alt : Bool
+    , ctrl : Bool
+    }
+
+
+-- | Suspend the program to the shell, as Ctrl-Z does in a terminal that is
+-- not in raw mode (`terminal:tui` on Linux, macOS and the BSDs). A
+-- full-screen app reads Ctrl-Z as a key (`{ kind = "ctrl", value = "z" }`),
+-- so it returns this command from `update` when it wants to stop:
+--
+--     update msg model =
+--         case msg of
+--             KeyPressed { kind = "ctrl", value = "z" } ->
+--                 ( model, App.suspend )
+--
+-- The runtime gives the terminal back first: cooked mode, the main screen,
+-- the cursor shown in its default shape, and the mouse and paste modes off.
+-- It then stops the process group (SIGTSTP) and the shell prints its prompt.
+-- On `fg` (SIGCONT) it takes raw mode and the alternate screen again,
+-- repaints the whole frame, sends the terminal size to `Sub.terminalSize`
+-- when it changed, and then sends `Sub.onResume`'s Msg. A SIGTSTP from
+-- outside (`kill -TSTP`) suspends the same way.
+--
+-- When no shell with job control started the program (an orphaned process
+-- group), nothing can resume it, so it does not stop: the terminal is given
+-- back and taken again at once. On Windows, which has no job control, and on
+-- every other target, the command does nothing.
+--
+-- Cost: O(1) to build. The repaint on resume is one full frame.
+suspend : Cmd msg
+suspend =
+    Ffi.kernel "Tui_suspend"
+
+-- The terminal input settings of an App: [`withEscapeTimeout`],
+-- [`withCtrlCAsKey`], [`withPaste`] and [`withMouse`]. Not exposed.
+type alias TerminalInput_ msg =
+    { escapeTimeout : Maybe Int
+    , ctrlCAsKey : Bool
+    , onPaste : Maybe (String -> msg)
+    , onMouse : Maybe (MouseEvent -> msg)
+    }
+
+
+noTerminalInput_ : TerminalInput_ msg
+noTerminalInput_ =
+    { escapeTimeout = Nothing
+    , ctrlCAsKey = False
+    , onPaste = Nothing
+    , onMouse = Nothing
+    }
+
+
+-- The settings so far. The App holds them in a `Maybe` (Nothing until a
+-- terminal builder runs) so that reading the App record narrows no record.
+currentTerminalInput_ : Maybe (TerminalInput_ msg) -> TerminalInput_ msg
+currentTerminalInput_ m =
+    case m of
+
+        Just t ->
+            t
+
+        Nothing ->
+            noTerminalInput_
+
+
+-- The Std.Tui config setter behind `withEscapeTimeout`. Not exposed: Std.Tui
+-- is reached only through Std.App.
+tuiWithEscapeTimeout_ : Int -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithEscapeTimeout_ =
+    Ffi.kernel "Tui_withEscapeTimeout"
+
+
+tuiWithCtrlCAsKey_ : Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithCtrlCAsKey_ =
+    Ffi.kernel "Tui_withCtrlCAsKey"
+
+
+tuiWithOnPaste_ : (String -> msg) -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithOnPaste_ =
+    Ffi.kernel "Tui_withOnPaste"
+
+
+tuiWithOnMouse_ : (MouseEvent -> msg) -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithOnMouse_ =
+    Ffi.kernel "Tui_withOnMouse"
+
+
+applyTerminalInput_ : Maybe (TerminalInput_ msg) -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+applyTerminalInput_ m cfg =
+    let
+        t = currentTerminalInput_ m
+        withEsc =
+            case t.escapeTimeout of
+
+                Just m ->
+                    tuiWithEscapeTimeout_ m cfg
+
+                Nothing ->
+                    cfg
+        withCtrlC =
+            if t.ctrlCAsKey then
+                tuiWithCtrlCAsKey_ withEsc
+
+            else
+                withEsc
+        withPaste_ =
+            case t.onPaste of
+
+                Just f ->
+                    tuiWithOnPaste_ f withCtrlC
+
+                Nothing ->
+                    withCtrlC
+    in
+        case t.onMouse of
+
+            Just f ->
+                tuiWithOnMouse_ f withPaste_
+
+            Nothing ->
+                withPaste_
 
 
 -- | Wire a navigation handler — `onNavigate page` yields a `msg` when the app
@@ -2524,7 +2774,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.app withDur_
+                Tui.app (applyTerminalInput_ a.terminalInput withDur_)
 
         ViewString v ->
             -- App.tui: a hand-authored String view, drawn full-screen by
@@ -2571,7 +2821,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.program withDur_
+                Tui.program (applyTerminalInput_ a.terminalInput withDur_)
 
         ViewHtml _ ->
             Task.fail

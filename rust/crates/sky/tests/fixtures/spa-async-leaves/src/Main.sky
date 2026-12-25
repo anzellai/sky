@@ -198,7 +198,9 @@ update msg model =
                     case m2.mode of
 
                         Just s ->
-                            ( { m2 | busy = True }, Cmd.perform (fetchWith s) Got )
+                            ( { m2 | busy = True }
+                            , Cmd.perform (fetchWith s) Got
+                            )
 
                         Nothing ->
                             ( m2, Cmd.none )
@@ -210,7 +212,9 @@ update msg model =
             case model.mode of
 
                 Just k ->
-                    ( { model | log = k, busy = True }, Cmd.perform (fetchWith k) Got )
+                    ( { model | log = k, busy = True }
+                    , Cmd.perform (fetchWith k) Got
+                    )
 
                 Nothing ->
                     ( { model | log = k }, Cmd.none )
@@ -223,16 +227,16 @@ update msg model =
                 ( { model | log = "flag" }, Cmd.none )
 
             else
-                ( { model | busy = True, log = "else" }, Cmd.perform (fetchWith "else") Got )
+                ( { model | busy = True, log = "else" }
+                , Cmd.perform (fetchWith "else") Got
+                )
 
         Commented ->
             -- a comment before the body
             if model.flag then
                 ( { model | busy = True }
                 , -- the command spans lines
-                  Cmd.perform
-                      (fetchWith "commented")
-                      Got
+                  Cmd.perform (fetchWith "commented") Got
                 )
 
             else
@@ -252,7 +256,8 @@ update msg model =
             else
                 ( { model | busy = True }, Cmd.perform fetchEnv Got )
 
-        BodyInline -> openItem 1 model
+        BodyInline ->
+            openItem 1 model
 
         CrossHelper ->
             Remote.pick model
@@ -322,7 +327,9 @@ update msg model =
                 r
 
         Wrapped ->
-            requireFlag model (\_ -> ( { model | busy = True }, Cmd.perform fetchEnv Got ))
+            requireFlag
+                model
+                (\_ -> ( { model | busy = True }, Cmd.perform fetchEnv Got ))
 
         Got r ->
             case r of

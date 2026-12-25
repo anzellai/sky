@@ -158,6 +158,117 @@ tests =
                   (Array.fromList [ 1, 2 ]
                       == Array.push 2 (Array.push 1 Array.empty)))
     , Test.test
+          "Array.insertAt then get gives the inserted element, and length grows by one"
+          (\_ ->
+              let
+                  a = Array.initialize 5000 identity
+                  b = Array.insertAt 2500 (-1) a
+              in
+                  Test.equal
+                      ( Just (-1), Just 2500, Just 2499, 5001 )
+                      ( Array.get 2500 b
+                      , Array.get 2501 b
+                      , Array.get 2499 b
+                      , Array.length b
+                      ))
+    , Test.test
+          "Array.insertAt at 0 and at length; out of range is unchanged"
+          (\_ ->
+              let
+                  a = Array.fromList [ 1, 2, 3 ]
+              in
+                  Test.equal
+                      ( [ 0, 1, 2, 3 ]
+                      , [ 1, 2, 3, 4 ]
+                      , ( [ 1, 2, 3 ], [ 1, 2, 3 ] )
+                      )
+                      ( Array.toList (Array.insertAt 0 0 a)
+                      , Array.toList (Array.insertAt 3 4 a)
+                      , ( Array.toList (Array.insertAt (-1) 9 a)
+                        , Array.toList (Array.insertAt 4 9 a)
+                        )
+                      ))
+    , Test.test
+          "Array.removeAt then length shrinks by one; removeAt undoes insertAt"
+          (\_ ->
+              let
+                  a = Array.initialize 3000 identity
+                  b = Array.removeAt 1000 a
+              in
+                  Test.equal
+                      ( 2999, Just 1001, True, [ 1, 2, 3 ] )
+                      ( Array.length b
+                      , Array.get 1000 b
+                      , Array.removeAt 1700 (Array.insertAt 1700 7 a) == a
+                      , Array.toList
+                            (Array.removeAt 5 (Array.fromList [ 1, 2, 3 ]))
+                      ))
+    , Test.test
+          "Array.slice and append round trip at every cut of a large array"
+          (\_ ->
+              let
+                  a = Array.initialize 4100 (\i -> i * 3)
+                  cuts = [ 0, 1, 31, 32, 33, 1023, 1024, 2050, 4099, 4100 ]
+              in
+                  Test.equal
+                      True
+                      (List.all
+                          (\k ->
+                              Array.append
+                                  (Array.slice 0 k a)
+                                  (Array.slice k (Array.length a) a)
+                                  == a)
+                          cuts))
+    , Test.test
+          "editing an Array keeps the old value as it was (persistence)"
+          (\_ ->
+              let
+                  a = Array.initialize 2000 identity
+                  b = Array.insertAt 10 (-1) a
+                  c = Array.removeAt 1999 b
+                  d = Array.append c (Array.slice 0 500 a)
+              in
+                  Test.equal
+                      ( Array.toList (Array.initialize 2000 identity)
+                      , 2001
+                      , 2000
+                      , 2500
+                      )
+                      ( Array.toList a
+                      , Array.length b
+                      , Array.length c
+                      , Array.length d
+                      ))
+    , Test.test
+          "a text buffer: many inserts and removes in the middle agree with a List model"
+          (\_ ->
+              let
+                  step k ( arr, list ) =
+                      let
+                          i = modBy (List.length list + 1) (k * 7919)
+                          arr2 = Array.insertAt i k arr
+                          list2 =
+                              List.take i list ++ (k :: List.drop i list)
+                      in
+                          if modBy 3 k == 0 then
+                              let
+                                  j = modBy (List.length list2) (k * 104729)
+                              in
+                                  ( Array.removeAt j arr2
+                                  , List.take j list2 ++ List.drop (j + 1) list2
+                                  )
+
+                          else
+                              ( arr2, list2 )
+                  start = List.range 0 999
+                  ( final, model ) =
+                      List.foldl
+                          step
+                          ( Array.fromList start, start )
+                          (List.range 1 600)
+              in
+                  Test.equal model (Array.toList final))
+    , Test.test
           "an edit-distance table built row by row"
           (\_ ->
               Test.equal

@@ -421,7 +421,8 @@ than parsing a string by hand.
 `x :: xs` is now amortised O(1) and `String.uncons` / `foldl` exist, so a
 character loop or an accumulator loop is O(n). Rewrite a loop that used
 `String.slice i (i + 1)` or `++` per step to `uncons` and a reversed list of
-pieces. Use `Sky.Core.Array` where a list needed an index. Read the `Cost:`
+pieces. Use `Sky.Core.Array` where a list needed an index, or an insert or
+remove in the middle (`Array.insertAt` / `removeAt`, O(log n)). Read the `Cost:`
 line in `sky doc` before choosing a collection function.
 
 `Codec.maybe` now reads only `null` as `Nothing`: a value the inner codec does

@@ -78,122 +78,119 @@ tests : List Test
 tests =
     [ -- ── sqlOf: typed codec-driven encoding to the exact SqlValue variant ──
       Test.test
-        "sqlOf String -> SqlString"
-        (\_ -> Test.equal (SqlString "hello") (Store.sqlOf Codec.string "hello"))
+          "sqlOf String -> SqlString"
+          (\_ ->
+              Test.equal (SqlString "hello") (Store.sqlOf Codec.string "hello"))
     , Test.test
-        "sqlOf Int -> SqlInt"
-        (\_ -> Test.equal (SqlInt 42) (Store.sqlOf Codec.int 42))
+          "sqlOf Int -> SqlInt"
+          (\_ -> Test.equal (SqlInt 42) (Store.sqlOf Codec.int 42))
     , Test.test
-        "sqlOf Bool -> SqlBool"
-        (\_ -> Test.equal (SqlBool True) (Store.sqlOf Codec.bool True))
-
+          "sqlOf Bool -> SqlBool"
+          (\_ -> Test.equal (SqlBool True) (Store.sqlOf Codec.bool True))
     -- ── Cond + gte/lte/neq/not_: operator identity on the opaque Cond ──
     , Test.test
-        "gte is reflexive (same col+value builds an equal Cond)"
-        (\_ -> Test.equal (Store.gte "qty" v) (Store.gte "qty" v))
+          "gte is reflexive (same col+value builds an equal Cond)"
+          (\_ -> Test.equal (Store.gte "qty" v) (Store.gte "qty" v))
     , Test.test
-        "gte (>=) is NOT gt (>) — pins the operator, catches gte==gt"
-        (\_ -> Test.notEqual (Store.gte "qty" v) (Store.gt "qty" v))
+          "gte (>=) is NOT gt (>) — pins the operator, catches gte==gt"
+          (\_ -> Test.notEqual (Store.gte "qty" v) (Store.gt "qty" v))
     , Test.test
-        "gte (>=) is NOT lte (<=)"
-        (\_ -> Test.notEqual (Store.gte "qty" v) (Store.lte "qty" v))
+          "gte (>=) is NOT lte (<=)"
+          (\_ -> Test.notEqual (Store.gte "qty" v) (Store.lte "qty" v))
     , Test.test
-        "lte is reflexive"
-        (\_ -> Test.equal (Store.lte "qty" v) (Store.lte "qty" v))
+          "lte is reflexive"
+          (\_ -> Test.equal (Store.lte "qty" v) (Store.lte "qty" v))
     , Test.test
-        "lte (<=) is NOT lt (<) — pins the operator, catches lte==lt"
-        (\_ -> Test.notEqual (Store.lte "qty" v) (Store.lt "qty" v))
+          "lte (<=) is NOT lt (<) — pins the operator, catches lte==lt"
+          (\_ -> Test.notEqual (Store.lte "qty" v) (Store.lt "qty" v))
     , Test.test
-        "neq is reflexive"
-        (\_ -> Test.equal (Store.neq "qty" v) (Store.neq "qty" v))
+          "neq is reflexive"
+          (\_ -> Test.equal (Store.neq "qty" v) (Store.neq "qty" v))
     , Test.test
-        "neq (<>) is NOT eq (=) — pins the operator, catches neq==eq"
-        (\_ -> Test.notEqual (Store.neq "qty" v) (Store.eq "qty" v))
+          "neq (<>) is NOT eq (=) — pins the operator, catches neq==eq"
+          (\_ -> Test.notEqual (Store.neq "qty" v) (Store.eq "qty" v))
     , Test.test
-        "not_ WRAPS its argument (negation changes the Cond)"
-        (\_ -> Test.notEqual (Store.not_ (Store.eq "qty" v)) (Store.eq "qty" v))
+          "not_ WRAPS its argument (negation changes the Cond)"
+          (\_ -> Test.notEqual (Store.not_ (Store.eq "qty" v)) (Store.eq "qty" v))
     , Test.test
-        "not_ is reflexive over the same inner Cond"
-        (\_ ->
-            Test.equal
-                (Store.not_ (Store.eq "qty" v))
-                (Store.not_ (Store.eq "qty" v))
-        )
+          "not_ is reflexive over the same inner Cond"
+          (\_ ->
+              Test.equal
+                  (Store.not_ (Store.eq "qty" v))
+                  (Store.not_ (Store.eq "qty" v)))
     , Test.test
-        "not_ does NOT eliminate double negation"
-        (\_ ->
-            Test.notEqual
-                (Store.not_ (Store.not_ (Store.eq "qty" v)))
-                (Store.eq "qty" v)
-        )
+          "not_ does NOT eliminate double negation"
+          (\_ ->
+              Test.notEqual
+                  (Store.not_ (Store.not_ (Store.eq "qty" v)))
+                  (Store.eq "qty" v))
     , Test.test
-        "not_ (eq) is a distinct Cond from neq (structural NOT, not <>)"
-        (\_ -> Test.notEqual (Store.not_ (Store.eq "qty" v)) (Store.neq "qty" v))
-
+          "not_ (eq) is a distinct Cond from neq (structural NOT, not <>)"
+          (\_ ->
+              Test.notEqual (Store.not_ (Store.eq "qty" v)) (Store.neq "qty" v))
     -- ── defaultBool: DDL flag through the public toTable window ──
     , Test.test
-        "defaultBool True stamps dbool=true on the target column"
-        (\_ ->
-            Test.equal
-                True
-                (String.contains
-                    "dbool=true"
-                    (kindOf "active" (Store.toTable (Store.defaultBool "active" True baseStore)).cols)
-                )
-        )
+          "defaultBool True stamps dbool=true on the target column"
+          (\_ ->
+              Test.equal
+                  True
+                  (String.contains
+                      "dbool=true"
+                      (kindOf
+                          "active"
+                          (Store.toTable
+                              (Store.defaultBool "active" True baseStore)).cols)))
     , Test.test
-        "defaultBool False stamps dbool=false on the target column"
-        (\_ ->
-            Test.equal
-                True
-                (String.contains
-                    "dbool=false"
-                    (kindOf "active" (Store.toTable (Store.defaultBool "active" False baseStore)).cols)
-                )
-        )
+          "defaultBool False stamps dbool=false on the target column"
+          (\_ ->
+              Test.equal
+                  True
+                  (String.contains
+                      "dbool=false"
+                      (kindOf
+                          "active"
+                          (Store.toTable
+                              (Store.defaultBool "active" False baseStore)).cols)))
     , Test.test
-        "defaultBool touches ONLY the named column (id kind unchanged)"
-        (\_ ->
-            Test.equal
-                (kindOf "id" baseCols)
-                (kindOf "id" (Store.toTable (Store.defaultBool "active" True baseStore)).cols)
-        )
-
+          "defaultBool touches ONLY the named column (id kind unchanged)"
+          (\_ ->
+              Test.equal
+                  (kindOf "id" baseCols)
+                  (kindOf
+                      "id"
+                      (Store.toTable (Store.defaultBool "active" True baseStore)).cols))
     -- ── defaultWith: app-side computed default is schema-column-neutral ──
     , Test.test
-        "defaultWith leaves the column list unchanged (no DDL column added)"
-        (\_ ->
-            Test.equal
-                baseCols
-                (Store.toTable (Store.defaultWith "id" (\_ -> SqlString "x") baseStore)).cols
-        )
+          "defaultWith leaves the column list unchanged (no DDL column added)"
+          (\_ ->
+              Test.equal
+                  baseCols
+                  (Store.toTable
+                      (Store.defaultWith "id" (\_ -> SqlString "x") baseStore)).cols)
     , Test.test
-        "defaultWith leaves table name and primary key unchanged"
-        (\_ ->
-            let
-                t =
-                    Store.toTable (Store.defaultWith "id" (\_ -> SqlString "x") baseStore)
-            in
-            Test.equal ( "widgets", "id" ) ( t.name, t.pk )
-        )
-
+          "defaultWith leaves table name and primary key unchanged"
+          (\_ ->
+              let
+                  t =
+                      Store.toTable
+                          (Store.defaultWith "id" (\_ -> SqlString "x") baseStore)
+              in
+                  Test.equal ( "widgets", "id" ) ( t.name, t.pk ))
     -- ── generated: DB-filled marker is schema-column-neutral ──
     , Test.test
-        "generated leaves the column list unchanged (marks omit, not schema)"
-        (\_ ->
-            Test.equal
-                baseCols
-                (Store.toTable (Store.generated [ "id" ] baseStore)).cols
-        )
+          "generated leaves the column list unchanged (marks omit, not schema)"
+          (\_ ->
+              Test.equal
+                  baseCols
+                  (Store.toTable (Store.generated [ "id" ] baseStore)).cols)
     , Test.test
-        "generated leaves table name and primary key unchanged"
-        (\_ ->
-            let
-                t =
-                    Store.toTable (Store.generated [ "id", "qty" ] baseStore)
-            in
-            Test.equal ( "widgets", "id" ) ( t.name, t.pk )
-        )
+          "generated leaves table name and primary key unchanged"
+          (\_ ->
+              let
+                  t =
+                      Store.toTable (Store.generated [ "id", "qty" ] baseStore)
+              in
+                  Test.equal ( "widgets", "id" ) ( t.name, t.pk ))
     ]
 
 

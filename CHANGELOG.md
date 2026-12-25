@@ -16,6 +16,168 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting, operator sections (2026-12-24)
+
+### Fixed
+
+- **A tail-recursive function in a `let` is a loop (#466).** A function
+  defined in a `let` whose every self-call is a tail call was one Go call
+  (with `rt.RecGuard`) per step, so
+  `let go i acc = if i <= 0 then acc else go (i - 1) (acc + 1) in go n 0`
+  ended in `RecursionLimit` at about five million steps. The same function at
+  the top level was already a `for {}` loop. A `let`-bound one is now the same
+  loop: also nested in another local function or a lambda, reading variables
+  of the enclosing function, unannotated, or in the tail `else` of a
+  top-level loop. Closures made in the loop keep the values of their own
+  step. Two `let` functions that call each other are not a loop yet (#467).
+- **Two advisories in the Unsloth training lock do not reach Sky.**
+  transformers 5.17.0 (CVE-2026-145808, the `transformers serve` model pin)
+  and pillow 13.0.0 (CVE-2026-137940, an ImageMath divide trap). The Sky
+  driver runs no `transformers serve` and calls no ImageMath. The fixed
+  transformers 5.25.0 cannot be installed with any unsloth release
+  (`transformers <= 5.18.0`), and Pillow has no fix yet. Each has a dated,
+  reasoned exception in `osv-scanner.toml` until 2027-01-31.
+- **`sky check` and `sky build` refuse a String-view app off the terminal
+  (#444).** An `App.tui` / `App.cli` app (a `String` view) built for `web`,
+  `web:app`, `desktop`, `tablet` or `mobile` type-checked, built, and then
+  failed when it started (`guardTerminalView_`). Without `App.withNotFound`
+  the build error said the app "requires a fallback page", which pointed at
+  the wrong fix. Both now fail at compile time with an error that names the
+  terminal target and `App.app`, so check ≡ build ≡ run. The app is read as
+  the build reads it; when it is built in another module, the project's
+  sources decide. Such an app never ran on those targets (see
+  `docs/migration/v0.34.md`).
+- **A String-view terminal app paints only the rows that changed (#449).**
+  `App.tui` cleared the screen and wrote the whole frame on every update.
+  After the first frame it now writes only the changed rows, each from the
+  colour it starts in, inside synchronized output (`ESC[?2026h` / `l`), and an
+  unchanged frame writes nothing. The first frame after a resize, and a frame
+  with a line wider than the terminal or more lines than it has rows, is a
+  full repaint as before. Less output over SSH, and no flicker.
+- **The terminal teardown resets the cursor shape (#451).** A shape an app
+  set with `ESC [ n SP q` (a bar cursor in an insert mode) stayed in the
+  shell after the app ended. Every exit path (Ctrl-C, quit, a signal, a
+  panic) now writes `ESC [ 0 SP q`, the terminal's default shape.
+- **Operator sections parse (#453).** `(op)` was the parse error `[E0001]`
+  for every operator. It is now the operator as a two-argument function, as
+  in Elm: `List.map2 (::) heads tails`, `List.foldl (+) 0 xs`,
+  `List.foldr (::) [] xs`. `(::) : a -> List a -> List a`.
+- **`sky fmt` formats a list or record with a comment after `[` or `,`
+  (#455).** A line comment right after `[`, `(`, `{` or `,` made `sky fmt`
+  keep the whole declaration as written, with a warning. The declaration is
+  now formatted and the comment stays after its separator, with the element
+  on the next line. Files with such a comment change the first time they are
+  formatted.
+- **A bracketed paste over 1 MiB stays a paste (#471).** In a terminal app
+  a paste that grew past 1 MiB left paste mode, and every later byte, the
+  end marker too, was one key, one update and one repaint. A 2 MB paste took
+  about an hour, and Ctrl-C waited behind it. A paste now stays a paste
+  until its end marker, whatever its size, and comes as ordered paste
+  events of at most 1 MiB each (to `App.withPaste` and to the key path, on
+  String and `Std.Ui` views), cut on a character boundary and never between
+  CR and LF. A 5 MB paste takes about 12 ms. A paste with no end marker
+  still ends after 1 s with no input.
+- **A Msg payload record that has some of the Model's fields is its own type.**
+  Found while testing `Sub.terminalSize`: `Resized { cols : Int, rows : Int }`
+  beside a Model with `cols` and `rows` was typed as the Model in the
+  generated Go, and the first `Resized` failed at run time with a classified
+  `CoerceFailure`. Only an open record (a subset view of a wider value) maps
+  to the Model now; a closed record keeps its own fields.
+
+### Added
+
+- **`Io.readLineMaybe` (#450).** `Io.readLine` gives `Ok ""` at the end of
+  input, the same value as an empty line, so a read loop over piped input
+  never ended. `Io.readLineMaybe ()` gives `Ok (Just line)` for a line (a
+  last line with no newline too) and `Ok Nothing` at the end of input.
+  `readLine` is unchanged, and its doc comment now says what it gives at the
+  end of input.
+- **`App.withCtrlCAsKey` (#457).** A `terminal:tui` app with `withOnKey` can
+  take Ctrl-C as a key (`{ kind = "ctrl", value = "c" }`) and quit when it
+  decides, for example after saving its work. Without the builder Ctrl-C
+  quits as before; with it and no key handler Ctrl-C still quits.
+- **`Sub.onQuitSignal` (#460).** A `terminal:tui` app can save unsaved work
+  when its terminal closes or it is stopped: while subscribed, SIGHUP
+  (`"hangup"`), SIGTERM (`"terminate"`) and an outside SIGINT (`"interrupt"`)
+  reach `update` as a Msg, and the runtime waits 5 seconds before it restores
+  the terminal and exits 129 / 143 / 130
+  (`System.exit 0` quits sooner; a second signal exits at once). Without the
+  subscription these signals end the program at once, as before.
+- **`App.suspend` and `Sub.onResume` (#464).** A full-screen terminal app
+  reads Ctrl-Z as a key, so it had no way to suspend to the shell. Return
+  `App.suspend` from `update` and the runtime gives the terminal back
+  (cooked mode, the main screen, the cursor shown in its default shape, the
+  mouse and paste modes off), stops the process group, and on `fg` takes the
+  terminal again, repaints the whole frame and sends `Sub.onResume`'s Msg. A
+  SIGTSTP from outside (`kill -TSTP`) suspends the same way, and after a
+  SIGSTOP from outside the runtime repaints on SIGCONT. In a process group no
+  job control shell started, the program does not stop (nothing could resume
+  it). On Windows and off `terminal:tui` the command does nothing.
+- **`App.withPaste` and `App.withMouse` for a `String` view (#465).** Only
+  the `Std.Ui` terminal loop turned bracketed paste and mouse tracking on. An
+  `App.tui` app now opts in: `withPaste` hands each paste to its handler as
+  one `String` (line breaks as `"\n"`, other control characters as `·`), and
+  `withMouse` hands each press, release, drag and wheel event to its handler
+  as an `App.MouseEvent` (`action`, `button`, `col`, `row`, from 0, and the
+  modifiers). On an `App.app` view the handlers get the events the view does
+  not use (a paste with no text input focused) and every mouse event. The
+  runtime turns every mouse and paste mode off on every exit (quit, Ctrl-C,
+  `System.exit`, a panic, SIGTERM, SIGHUP, `Sub.onQuitSignal`) and while the
+  app is suspended, also when the app turned a mode on itself.
+- **A terminal app started without a terminal fails with an error it can
+  handle (#458).** When stdin is not a terminal (or `TERM` cannot render
+  ANSI), `App.run` fails with an `Io` error of domain `"tui"` and code
+  `"NotATerminal"` (`"UnsupportedTerminal"`), and the runtime no longer
+  prints its own message. `App.run app |> Task.onError …` can fall back to
+  another mode. An app that does not handle it gets the message once (it was
+  printed twice) and exit 1, as before.
+- **Durable and private file saves (#461, #462, #463).** `File.writeAtomic
+  path text` (temporary file in the same directory, the old mode kept,
+  fsync, rename, directory fsync: a reader or a crash sees the old text or
+  the new), `File.fsync path`, `File.writeFileWithMode mode path text` (the
+  file is created with `mode`, never readable at the default 0644 first) and
+  `File.linkCount path` (more than 1 for a hard-linked file; `Err
+  Unavailable` on Windows and in the browser). `FileInfo` does not change.
+- **`Dict.filter` (#454).** `Dict.filter : (k -> v -> Bool) -> Dict k v ->
+  Dict k v`, as in Elm: keep the entries whose test is `True`. The test
+  gets each key as its Sky type, also in a key-polymorphic helper.
+- **`String.map` (#452).** `String.map : (Char -> Char) -> String -> String`,
+  as in Elm, O(n).
+
+- **`Array.insertAt` and `Array.removeAt`; `append` and `slice` in O(log n)
+  (#445).** `Sky.Core.Array` is now a relaxed radix balanced (RRB) tree.
+  `insertAt`, `removeAt`, `append` and `slice` rebuild only the nodes along
+  the cut and share the rest with the old array: an insert in the middle of
+  200,000 elements takes about 3 µs (it copied the array before, about 40 ms),
+  and an undo history holds each version in a few nodes. `get` and `set` stay
+  O(log32 n) and `push` amortised O(1). `insertAt` outside `0 .. length` and
+  `removeAt` outside `0 .. length - 1` leave the array unchanged, as `set`.
+- **`Sub.terminalSize` (#446).** A `terminal:tui` app (String or Std.Ui view)
+  receives `{ cols, rows }` when the subscription starts and after each
+  resize that changes the size (coalesced, never the same size twice). It
+  never fires on `terminal:cli` or on a web, desktop or mobile target.
+- **`App.withEscapeTimeout ms` (#447).** How long a lone Esc waits for the
+  rest of an escape sequence (0 to 1000 ms, default 50), for a modal app
+  that changes mode on Esc. Another value stops the app at start with an
+  `InvalidInput` error naming the builder. Code only, no environment
+  variable. Half of a UTF-8 character keeps the 50 ms wait.
+- **`Config.dict` and `Config.keyValuePairs` (#448).** `Std.Config` reads a
+  table whose keys are not known in advance (a TOML table, a YAML mapping, a
+  JSON object), in byte-wise key order, as `Json.Decode.dict` /
+  `keyValuePairs`. A value the inner decoder refuses names its key.
+
+### New names
+
+- `String.map` shares its name with `List.map` and the other `map`s,
+  `Dict.filter` with `List.filter` and the other `filter`s, and
+  `Config.dict` and `Config.keyValuePairs` share their names with
+  `Json.Decode`. A module that imports both `Std.Config` and
+  `Sky.Core.Json.Decode` with `exposing (..)` and writes a bare `dict` or
+  `keyValuePairs` (or `Sky.Core.String` and `Sky.Core.List` and a bare `map`)
+  gets `[E1012]`, which names both modules: write `Config.dict` /
+  `Decode.dict`, `String.map` / `List.map`. The other new names collide with no stdlib
+  name (`docs/migration/v0.34.md#new-stdlib-names`).
+
 ## v0.34.3 — A native app can carry its client inside the app (2026-12-21)
 
 ### Added

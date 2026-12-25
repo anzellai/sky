@@ -16,6 +16,9 @@ module Std.Sub exposing
     , onBreakpoint
     , viewport
     , onQuery
+    , terminalSize
+    , onQuitSignal
+    , onResume
     , ConnectionState(..)
     , connection
     )
@@ -178,6 +181,76 @@ viewport =
 onQuery : (Dict String String -> msg) -> Sub msg
 onQuery =
     Ffi.kernel "Sub_onQuery"
+
+
+-- | `terminalSize toMsg` — receive the size of the terminal in character
+-- cells, so a hand-written `String` view (`App.tui`) can lay itself out for
+-- the width and height it has. It arrives when the subscription starts (at
+-- start for a subscription in the first `subscriptions`), and again after a
+-- resize that changes the size: resizes in quick succession are coalesced,
+-- and the same size never arrives twice. On `terminal:tui` only, for an
+-- `App.tui` and an `App.app` view alike. A line-oriented `terminal:cli`
+-- program and the web, desktop and mobile targets have no terminal screen:
+-- there it never fires. Keep a default in the model (80 by 24) for the first
+-- paint.
+--
+--     subscriptions _ =
+--         Sub.terminalSize Resized
+--
+--     update msg model =
+--         case msg of
+--             Resized size ->
+--                 ( { model | cols = size.cols, rows = size.rows }, Cmd.none )
+terminalSize : ({ cols : Int, rows : Int } -> msg) -> Sub msg
+terminalSize =
+    Ffi.kernel "Sub_terminalSize"
+
+
+-- | `onQuitSignal toMsg` — receive SIGHUP (`"hangup"`: the terminal window or
+-- tab closed, an SSH session dropped), SIGTERM (`"terminate"`) and SIGINT from
+-- outside the terminal (`"interrupt"`, `kill -INT`) as a Msg, so
+-- `update` can save unsaved work before the program ends. On `terminal:tui`
+-- only, for an `App.tui` and an `App.app` view alike; the other targets never
+-- send it.
+--
+-- Without this subscription the runtime ends the program at once on these
+-- signals (it restores the terminal and exits 129 / 143 / 130), as before. With it,
+-- the Msg goes to `update` first, and the runtime waits 5 seconds before it
+-- restores the terminal and exits with the same code; quit sooner with
+-- `System.exit 0` once the work is saved. A second signal, Ctrl-C (unless
+-- [`App.withCtrlCAsKey`]) and SIGQUIT still end the program at once.
+-- After a hangup the terminal is gone, so a frame drawn then is not seen.
+--
+--     subscriptions _ =
+--         Sub.onQuitSignal QuitRequested
+--
+--     update msg model =
+--         case msg of
+--             QuitRequested _ ->
+--                 ( model, Cmd.perform (saveAll model) Saved )
+onQuitSignal : (String -> msg) -> Sub msg
+onQuitSignal =
+    Ffi.kernel "Sub_onQuitSignal"
+
+
+-- | `onResume msg` — receive `msg` each time a terminal app runs again after
+-- a stop: an `App.suspend`, a SIGTSTP from outside (`kill -TSTP`), or a
+-- SIGSTOP from outside, each followed by `fg` (SIGCONT). On `terminal:tui`
+-- only, for an `App.tui` and an `App.app` view alike; the other targets, and
+-- Windows (no job control), never send it.
+--
+-- The runtime has already taken the terminal again (raw mode, the alternate
+-- screen, the mouse and paste modes the app asked for) and repainted the
+-- whole frame before the Msg arrives. Use it for work the stop made stale,
+-- such as reading again a file another program changed meanwhile.
+--
+--     subscriptions _ =
+--         Sub.onResume Resumed
+--
+-- Cost: O(1) per resume.
+onResume : msg -> Sub msg
+onResume =
+    Ffi.kernel "Sub_onResume"
 
 -- | The client's connection to its server, as `connection` reports it.
 -- `Online`: requests reach the server. `Reconnecting`: a request failed for a
