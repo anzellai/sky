@@ -70,6 +70,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   take Ctrl-C as a key (`{ kind = "ctrl", value = "c" }`) and quit when it
   decides, for example after saving its work. Without the builder Ctrl-C
   quits as before; with it and no key handler Ctrl-C still quits.
+- **`Sub.onQuitSignal` (#460).** A `terminal:tui` app can save unsaved work
+  when its terminal closes or it is stopped: while subscribed, SIGHUP
+  (`"hangup"`) and SIGTERM (`"terminate"`) reach `update` as a Msg, and the
+  runtime waits 5 seconds before it restores the terminal and exits 129 / 143
+  (`System.exit 0` quits sooner; a second signal exits at once). Without the
+  subscription these signals end the program at once, as before.
 - **A terminal app started without a terminal fails with an error it can
   handle (#458).** When stdin is not a terminal (or `TERM` cannot render
   ANSI), `App.run` fails with an `Io` error of domain `"tui"` and code

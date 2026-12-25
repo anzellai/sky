@@ -17,6 +17,7 @@ module Std.Sub exposing
     , viewport
     , onQuery
     , terminalSize
+    , onQuitSignal
     , ConnectionState(..)
     , connection
     )
@@ -202,6 +203,32 @@ onQuery =
 terminalSize : ({ cols : Int, rows : Int } -> msg) -> Sub msg
 terminalSize =
     Ffi.kernel "Sub_terminalSize"
+
+
+-- | `onQuitSignal toMsg` — receive SIGHUP (`"hangup"`: the terminal window or
+-- tab closed, an SSH session dropped) and SIGTERM (`"terminate"`) as a Msg, so
+-- `update` can save unsaved work before the program ends. On `terminal:tui`
+-- only, for an `App.tui` and an `App.app` view alike; the other targets never
+-- send it.
+--
+-- Without this subscription the runtime ends the program at once on these
+-- signals (it restores the terminal and exits 129 / 143), as before. With it,
+-- the Msg goes to `update` first, and the runtime waits 5 seconds before it
+-- restores the terminal and exits with the same code; quit sooner with
+-- `System.exit 0` once the work is saved. A second signal, Ctrl-C (unless
+-- [`App.withCtrlCAsKey`]) and SIGINT / SIGQUIT still end the program at once.
+-- After a hangup the terminal is gone, so a frame drawn then is not seen.
+--
+--     subscriptions _ =
+--         Sub.onQuitSignal QuitRequested
+--
+--     update msg model =
+--         case msg of
+--             QuitRequested _ ->
+--                 ( model, Cmd.perform (saveAll model) Saved )
+onQuitSignal : (String -> msg) -> Sub msg
+onQuitSignal =
+    Ffi.kernel "Sub_onQuitSignal"
 
 -- | The client's connection to its server, as `connection` reports it.
 -- `Online`: requests reach the server. `Reconnecting`: a request failed for a

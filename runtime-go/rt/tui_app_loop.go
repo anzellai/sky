@@ -93,6 +93,8 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 	subMgr := loop.subs
 	subMgr.update(subsFn, model)
 	defer subMgr.stopAll()
+	tuiSetQuitHook(tuiQuitHookFor(subMgr, msgCh, quitCh))
+	defer tuiSetQuitHook(nil)
 
 	s := &tuiAppState{
 		viewFn:   viewFn,
@@ -229,6 +231,12 @@ func (s *tuiAppState) applyOne(loop *teaLoop, raw any) {
 		}
 		if msg := SkyCall(s.onLineFn, m.text); msg != nil {
 			s.model = loop.apply(msg, s.model)
+		}
+	case tuiQuitSignalMsg:
+		if f := loop.subs.quitSignalToMsg(); f != nil {
+			if msg := SkyCall(f, m.name); msg != nil {
+				s.model = loop.apply(msg, s.model)
+			}
 		}
 	case tuiFormErrorMsg:
 		tuiWarn("form", m.detail)

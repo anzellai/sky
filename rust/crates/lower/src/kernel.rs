@@ -771,6 +771,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Sub", "onBreakpoint", "rt.Sub_onBreakpoint"),
     ("Sub", "viewport", "rt.Sub_viewport"),
     ("Sub", "terminalSize", "rt.Sub_terminalSize"),
+    ("Sub", "onQuitSignal", "rt.Sub_onQuitSignal"),
     ("Sub", "onQuery", "rt.Sub_onQuery"),
     ("Sub", "subscribeStream", "rt.Sub_subscribeStream"),
     ("HttpStream", "open", "rt.HttpStream_open"),

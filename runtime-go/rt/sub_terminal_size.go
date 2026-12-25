@@ -48,3 +48,41 @@ func (f *tuiSizeFeed) next(toMsg any, cols, rows int) any {
 	f.cols, f.rows, f.sent = cols, rows, true
 	return SkyCall(toMsg, terminalSizeRecord(cols, rows))
 }
+
+// Sub_onQuitSignal builds the "quitSignal" Sub (#460). Sky-side surface:
+//
+//	Std.Sub.onQuitSignal : (String -> msg) -> Sub msg
+//
+// On `terminal:tui`, while it is subscribed, SIGHUP and SIGTERM do not end
+// the program at once: the loop sends `toMsg "hangup"` / `toMsg "terminate"`
+// to `update`, which can save its work with the model it has, and the
+// runtime then waits tuiQuitGrace before it restores the terminal and exits
+// 128 + signal as before (a second signal exits at once). A Sub, not an Err
+// from App.run, because only `update` has the model the work is in. Other
+// targets never send it.
+func Sub_onQuitSignal(toMsg any) SkySub {
+	return subT{kind: "quitSignal", toMsg: toMsg}
+}
+
+// quitSignalToMsg finds the "quitSignal" leaf of a Sub tree; several leaves:
+// the last one wins.
+func quitSignalToMsg(sub any) any {
+	StackGuard()
+	s, ok := sub.(subT)
+	if !ok {
+		return nil
+	}
+	switch s.kind {
+	case "quitSignal":
+		return s.toMsg
+	case "batch":
+		var found any
+		for _, c := range s.batch {
+			if f := quitSignalToMsg(c); f != nil {
+				found = f
+			}
+		}
+		return found
+	}
+	return nil
+}

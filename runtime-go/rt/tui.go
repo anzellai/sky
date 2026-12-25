@@ -213,6 +213,8 @@ func tuiProgramRun(cfg any) any {
 	subMgr := loop.subs
 	subMgr.update(subsFn, model)
 	defer subMgr.stopAll()
+	tuiSetQuitHook(tuiQuitHookFor(subMgr, msgCh, quitCh))
+	defer tuiSetQuitHook(nil)
 
 	// Line input (App.withInput on a String-view TUI): the runtime owns
 	// a one-line prompt on the bottom row; Enter dispatches onLine.
@@ -248,6 +250,14 @@ func tuiProgramRun(cfg any) any {
 		}
 		var appMsg any
 		switch m := raw.(type) {
+		case tuiQuitSignalMsg:
+			f := subMgr.quitSignalToMsg()
+			if f == nil {
+				continue
+			}
+			if appMsg = SkyCall(f, m.name); appMsg == nil {
+				continue
+			}
 		case tuiResizeMsg:
 			painter.reset()
 			feedSize()

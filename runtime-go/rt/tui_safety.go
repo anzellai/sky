@@ -48,7 +48,9 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -282,8 +284,7 @@ func installCleanShutdown() chan struct{} {
 				ExitProcess(2)
 			}
 		}()
-		select {
-		case sig := <-sigCh:
+		exitFor := func(sig os.Signal) {
 			tuiTeardown()
 			num := 1
 			if s, ok := sig.(syscall.Signal); ok {
@@ -292,10 +293,89 @@ func installCleanShutdown() chan struct{} {
 			// 128 + signal-number is the POSIX convention. Lets the
 			// parent shell see "killed by SIGTERM" via $?.
 			ExitProcess(128 + num)
+		}
+		select {
+		case sig := <-sigCh:
+			// Sub.onQuitSignal (#460): SIGHUP / SIGTERM go to the app's
+			// update first, and the exit waits tuiQuitGrace (a second
+			// signal, or SIGINT / SIGQUIT, ends it at once).
+			if name := tuiQuitSignalName(sig); name != "" && tuiDeliverQuitSignal(name) {
+				timer := time.NewTimer(tuiQuitGrace)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					exitFor(sig)
+				case <-sigCh:
+					exitFor(sig)
+				case <-done:
+					signal.Stop(sigCh)
+					releaseSignals()
+				}
+				return
+			}
+			exitFor(sig)
 		case <-done:
 			signal.Stop(sigCh)
 			releaseSignals()
 		}
 	}()
 	return done
+}
+
+// tuiQuitGrace is how long the runtime waits, after it has sent SIGHUP or
+// SIGTERM to an app's Sub.onQuitSignal, before it restores the terminal and
+// exits as it would have (#460). Long enough to write a file; bounded, so an
+// app that never quits still ends.
+var tuiQuitGrace = 5 * time.Second
+
+// tuiQuitHook is set by a running terminal loop: it sends the signal to the
+// app's Sub.onQuitSignal and reports whether the app has one.
+var tuiQuitHook atomic.Pointer[func(name string) bool]
+
+// tuiSetQuitHook installs (or, with nil, removes) the running loop's hook.
+func tuiSetQuitHook(h func(name string) bool) {
+	if h == nil {
+		tuiQuitHook.Store(nil)
+		return
+	}
+	tuiQuitHook.Store(&h)
+}
+
+// tuiDeliverQuitSignal hands a quit signal to the app, if it subscribed.
+func tuiDeliverQuitSignal(name string) bool {
+	h := tuiQuitHook.Load()
+	return h != nil && (*h)(name)
+}
+
+// tuiQuitSignalName is the Sub.onQuitSignal name of a signal, or "" for one
+// that always ends the program at once.
+func tuiQuitSignalName(sig os.Signal) string {
+	switch sig {
+	case syscall.SIGHUP:
+		return "hangup"
+	case syscall.SIGTERM:
+		return "terminate"
+	}
+	return ""
+}
+
+// tuiQuitSignalMsg carries a quit signal into a terminal loop.
+type tuiQuitSignalMsg struct{ name string }
+
+// tuiQuitHookFor is the hook a loop installs: when the app subscribes, the
+// signal is queued on msgCh (from a goroutine, so the signal handler never
+// blocks on a full queue) and true is reported.
+func tuiQuitHookFor(subs *subManager, msgCh chan<- any, quitCh <-chan struct{}) func(string) bool {
+	return func(name string) bool {
+		if subs.quitSignalToMsg() == nil {
+			return false
+		}
+		go func() {
+			select {
+			case msgCh <- tuiQuitSignalMsg{name: name}:
+			case <-quitCh:
+			}
+		}()
+		return true
+	}
 }

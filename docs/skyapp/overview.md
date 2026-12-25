@@ -682,7 +682,8 @@ sets the lone-Esc wait with `App.withEscapeTimeout 10` (milliseconds, 0 to
 1000, default 50). After the first frame the runtime writes only the rows that
 changed. `App.withCtrlCAsKey` hands Ctrl-C to the key handler instead of quitting,
 and when stdin is not a terminal `App.run` fails with the classified error
-`"tui"` / `"NotATerminal"`, which `Task.onError` can turn into a fallback. See `docs/skytui/overview.md`.
+`"tui"` / `"NotATerminal"`, which `Task.onError` can turn into a fallback. `Sub.onQuitSignal` lets
+`update` save unsaved work on SIGHUP or SIGTERM before the program ends. See `docs/skytui/overview.md`.
 
 ## Client targets — same source, no `Std.Spa` entry
 
