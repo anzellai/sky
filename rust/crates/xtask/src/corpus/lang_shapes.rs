@@ -17,6 +17,7 @@ use super::axes::{
     TASK_LINK, TASK_RESULT, UNION_REP,
 };
 use super::axes::{LB_ANNOT, LB_MONAD, LB_PATTERN, LB_POSITION};
+use super::axes::{LTL_ANNOT, LTL_CAPTURE, LTL_SITE};
 use super::gen::{Body, SURVIVOR, UPDATED};
 
 // ---------------------------------------------------------------------------
@@ -645,6 +646,96 @@ pub fn let_mutual_recursion(a: &Assignment) -> (Body, String) {
             imports: String::new(),
             decls,
             check,
+        },
+        expected,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// let_tail_loop (v0.34.4)
+// ---------------------------------------------------------------------------
+
+/// The steps every `let_tail_loop` case runs: far past the depth a Go call
+/// per step reaches before RecursionLimit, and still well under a second.
+const LTL_STEPS: i64 = 10_000_000;
+
+/// A local function `go i acc` that counts `i` down to 0 with one tail
+/// self-call per step, written at four sites. `go` returns `acc` (one per
+/// step, so `LTL_STEPS`, from a start of `SURVIVOR`) plus, for `outer`, the
+/// parameter of the enclosing function it captures (`LTL_STEPS` again):
+/// `10000042` or `20000042`. Before
+/// v0.34.4 each step was a Go call and the run ended in RecursionLimit.
+pub fn let_tail_loop(a: &Assignment) -> (Body, String) {
+    let annotated = a.get(LTL_ANNOT) == "annotated";
+    let outer = a.get(LTL_CAPTURE) == "outer";
+    let steps = LTL_STEPS;
+    // The accumulator starts at `SURVIVOR`, so the answer rests on a
+    // generator-chosen literal: a loop that dropped or re-read its start
+    // value would not print it.
+    let expected = (SURVIVOR + if outer { 2 * steps } else { steps }).to_string();
+    // `go` at `ind` spaces, reading `cap` (the enclosing parameter) when the
+    // case captures, then the `in` line and `go <cap> 0` at `ind - 4`.
+    let go = |ind: usize, cap: &str| -> String {
+        let i = " ".repeat(ind);
+        let j = " ".repeat(ind + 4);
+        let k = " ".repeat(ind + 8);
+        let o = " ".repeat(ind - 4);
+        let anno = if annotated {
+            format!("{i}go : Int -> Int -> Int\n")
+        } else {
+            String::new()
+        };
+        let base = if outer {
+            format!("acc + {cap}")
+        } else {
+            "acc".to_string()
+        };
+        format!(
+            "let\n{anno}{i}go i acc =\n{j}if i <= 0 then\n{k}{base}\n\n{j}else\n{k}go (i - 1) (acc + 1)\n{o}in\n{o}go {cap} {SURVIVOR}"
+        )
+    };
+    let sig = |line: &str| -> String {
+        if annotated {
+            format!("{line}\n")
+        } else {
+            String::new()
+        }
+    };
+    let decls = match a.get(LTL_SITE) {
+        "in_def" => format!("{}run n =\n    {}\n", sig("run : Int -> Int"), go(8, "n")),
+        "nested" => format!(
+            "{}run n =\n    let\n{}        outer m =\n            {}\n    in\n    outer n\n",
+            sig("run : Int -> Int"),
+            if annotated {
+                "        outer : Int -> Int\n"
+            } else {
+                ""
+            },
+            go(16, "m"),
+        ),
+        "in_lambda" => format!(
+            "{}run n =\n    let\n        f =\n            \\m ->\n                {}\n    in\n    f n\n",
+            sig("run : Int -> Int"),
+            go(20, "m"),
+        ),
+        // The local loop sits in the `else` of a top-level loop and reads
+        // the top-level loop's own parameter `n`: one round of the outer loop.
+        "tail_loop" => format!(
+            "{}loop k n total =\n    if k <= 0 then\n        total\n\n    else\n        {}\n\n\n{}run n =\n    loop 1 n 0\n",
+            sig("loop : Int -> Int -> Int -> Int"),
+            go(12, "n").replace(
+                &format!("go n {SURVIVOR}"),
+                &format!("loop (k - 1) n (total + go n {SURVIVOR})"),
+            ),
+            sig("run : Int -> Int"),
+        ),
+        other => panic!("let_tail_loop: unknown site {other:?}"),
+    };
+    (
+        Body {
+            imports: String::new(),
+            decls,
+            check: format!("String.fromInt (run {steps})"),
         },
         expected,
     )

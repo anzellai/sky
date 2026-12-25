@@ -430,6 +430,25 @@ pub const LETREC_SITE: Axis = Axis::new(
     &["in_def", "in_case_branch", "in_lambda", "tail_loop"],
 );
 
+/// **Where a `let`-bound tail loop sits** (v0.34.4). A local function whose
+/// every self-call is a saturated tail call is a `for {}` loop, as a top-level
+/// one is. Before v0.34.4 it was one Go call (and one `rt.RecGuard`) per
+/// step, so a few million steps ended in RecursionLimit. `in_def`: the `let`
+/// of a top-level def; `nested`: inside another local function; `in_lambda`:
+/// inside a lambda; `tail_loop`: the `else` of a top-level tail loop, whose
+/// own params the local loop reads.
+pub const LTL_SITE: Axis = Axis::new("ltl_site", &["in_def", "nested", "in_lambda", "tail_loop"]);
+
+/// **What the local loop reads from outside it** (v0.34.4). `outer`: the base
+/// case adds a parameter of the enclosing function, which the closure
+/// captures (a frozen copy when the enclosing function is itself a loop).
+pub const LTL_CAPTURE: Axis = Axis::new("ltl_capture", &["none", "outer"]);
+
+/// **Whether the functions carry annotations** (v0.34.4). `bare` leaves the
+/// numbers generic, so the local loop takes numeric evidence parameters that
+/// each tail jump reassigns.
+pub const LTL_ANNOT: Axis = Axis::new("ltl_annot", &["annotated", "bare"]);
+
 /// **Which slot a record literal of FUNCTIONS lands in** (v0.29.6). The
 /// literal builds a parametric record alias whose fields are functions
 /// (`Wiring model = { restore : String -> Maybe model, persist : model ->
@@ -748,6 +767,16 @@ pub const STRATA: &[Stratum] = &[
         // One module, one `let`: nothing here depends on a neighbour.
         isolated: false,
     },
+    // ---- v0.34.4 ------------------------------------------------------------
+    Stratum {
+        name: "let_tail_loop",
+        axes: &[LTL_SITE, LTL_CAPTURE, LTL_ANNOT],
+        coordinate: Some(
+            "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit",
+        ),
+        // One module, one `let`: nothing here depends on a neighbour.
+        isolated: false,
+    },
     // ---- v0.29.6 ------------------------------------------------------------
     Stratum {
         name: "generic_fn_record_slot",
@@ -934,6 +963,13 @@ pub fn pinned_coordinate(stratum: &str) -> Option<Assignment> {
                 .with(LETREC_GROUP, "two")
                 .with(LETREC_DEP, "none")
                 .with(LETREC_SITE, "in_def"),
+        ),
+        // v0.34.4: the reported reproduction, an unannotated `go` in a `let`.
+        "let_tail_loop" => Some(
+            Assignment::new()
+                .with(LTL_SITE, "in_def")
+                .with(LTL_CAPTURE, "none")
+                .with(LTL_ANNOT, "bare"),
         ),
         // v0.29.6: the reported reproduction, `{ cfg | wiring = Just { … } }`.
         "generic_fn_record_slot" => Some(

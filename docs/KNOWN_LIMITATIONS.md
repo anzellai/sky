@@ -59,7 +59,11 @@ under `docs/history/`. This file lists ONLY what's still active at HEAD.
     residuals remain.** Go has no tail calls, and past a goroutine's stack
     cap it stops the whole process with `fatal error: stack overflow`, which
     no handler sees. A self-recursion whose every self-call is in tail
-    position is a loop (no stack growth). Every other recursion is now
+    position is a loop (no stack growth), for a top-level function and,
+    since v0.34.4, for a function defined in a `let` (also nested, and one
+    that reads variables of the enclosing function). Two `let` functions
+    that call each other in tail position are not a loop yet (one Go frame
+    per call, bounded below). Every other recursion is now
     bounded by the stack it USES, in bytes: `runtime-go/rt/stackhi` reads the
     goroutine's stack bound (assembly on amd64, arm64 and wasm), and
     `rt.StackGuard` raises the classified `RecursionLimit` when the stack in

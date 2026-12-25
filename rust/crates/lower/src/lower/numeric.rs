@@ -271,7 +271,7 @@ impl Ctx<'_> {
                 ty,
             )
         } else {
-            let mut value = self.lower_local_fn(&d.params, d.body);
+            let mut value = self.lower_local_fn((binder, count), &d.params, d.body);
             if let GoExprKind::FuncLit(params, _, _) = &mut value.kind {
                 let mut all = hidden;
                 all.append(params);

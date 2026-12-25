@@ -467,6 +467,24 @@ HIR. Codegen still stays dumb, which was the property that mattered.
   to be re-run per iteration. Such a def falls through to the ordinary
   `GoStmt::Return` path.
 
+**`let`-bound functions (v0.34.4).** A local function takes the same loop.
+`lower_local_fn` (`lower.rs`, the `TcoTarget::Local` branch) runs the same
+`is_tail_recursive` test with the target `TcoTarget::Local(lid)`: a
+`Res::Local` self-call in place of a `Res::Def` one (`is_self_call`). When it
+holds and the params are simple, the closure body is `lower_tail_stmts` inside
+`GoStmt::Loop`, under a `TcoCtx` whose numeric evidence is the local's own
+(`NumericBinder::Local(lid)`, the hidden params `lower_numeric_local` adds), so
+a tail jump reassigns them as a top-level jump reassigns the `Top` ones. The
+enclosing def's `TcoCtx` is saved and restored around it: the enclosing loop's
+params are frozen copies inside the closure (`freeze_closure_context` runs on
+it), and closures made inside the local loop freeze the local loop's params
+(`freeze_closure_scope`). With no self-call left in the body, the recursion
+depth pass (`rec_depth.rs`) gives the closure no depth twin. Mutual recursion
+between `let` functions is not a loop (each member keeps its depth twin).
+Gates: `tco_tests::let_bound_tail_recursion_emits_a_loop`, the corpus stratum
+`let_tail_loop` (4 sites x 2 captures x 2 annotations, 10,000,000 steps each)
+and `tests/conformance/tests/LetTailLoopConformanceTest.sky`.
+
 Because the transform is inline rather than a pass, `self.tco` is a lowering
 context field (`lower.rs:1902`), set and cleared around exactly one body. The
 in-crate tests are `mod tco_tests` (`lower.rs:7277`).

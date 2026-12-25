@@ -17,15 +17,15 @@
 #            (lower/src/lower.rs:246-266).
 
 [corpus]
-n_min = 1059
+n_min = 1075
 n_iso = 61
 n_iso_ceiling = 62
 n_iso_static = 218
 n_iso_static_ceiling = 300
-class_v = 1058
+class_v = 1074
 class_d = 1
 family_S = 233
-family_L = 609
+family_L = 625
 family_E = 10
 family_R = 207
 family_F = 0
@@ -9104,6 +9104,214 @@ axes       = { letrec_dep = "after", letrec_group = "three", letrec_site = "tail
 coordinate = "v0.29.0: two local functions of one `let` that call each other"
 expect     = "accept"
 stdout     = "42"
+
+[[case]]
+id         = "let_tail_loop/annotated-none-in_def"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "none", ltl_site = "in_def" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/bare-none-in_def"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "none", ltl_site = "in_def" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-outer-in_def"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "outer", ltl_site = "in_def" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/bare-outer-in_def"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "outer", ltl_site = "in_def" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-none-nested"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "none", ltl_site = "nested" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/bare-none-nested"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "none", ltl_site = "nested" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-outer-nested"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "outer", ltl_site = "nested" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/bare-outer-nested"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "outer", ltl_site = "nested" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-none-in_lambda"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "none", ltl_site = "in_lambda" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/bare-none-in_lambda"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "none", ltl_site = "in_lambda" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-outer-in_lambda"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "outer", ltl_site = "in_lambda" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/bare-outer-in_lambda"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "outer", ltl_site = "in_lambda" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-none-tail_loop"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "none", ltl_site = "tail_loop" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/bare-none-tail_loop"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "none", ltl_site = "tail_loop" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "10000042"
+
+[[case]]
+id         = "let_tail_loop/annotated-outer-tail_loop"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "annotated", ltl_capture = "outer", ltl_site = "tail_loop" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
+
+[[case]]
+id         = "let_tail_loop/bare-outer-tail_loop"
+family     = "L"
+stratum    = "let_tail_loop"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { ltl_annot = "bare", ltl_capture = "outer", ltl_site = "tail_loop" }
+coordinate = "v0.34.4: `let go i acc = … go (i - 1) (acc + 1)` of 10000000 steps ended in RecursionLimit"
+expect     = "accept"
+stdout     = "20000042"
 
 [[case]]
 id         = "generic_fn_record_slot/annotated-poly_def-just"

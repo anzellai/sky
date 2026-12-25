@@ -20,6 +20,23 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Fixed
 
+- **A tail-recursive function in a `let` is a loop (#466).** A function
+  defined in a `let` whose every self-call is a tail call was one Go call
+  (with `rt.RecGuard`) per step, so
+  `let go i acc = if i <= 0 then acc else go (i - 1) (acc + 1) in go n 0`
+  ended in `RecursionLimit` at about five million steps. The same function at
+  the top level was already a `for {}` loop. A `let`-bound one is now the same
+  loop: also nested in another local function or a lambda, reading variables
+  of the enclosing function, unannotated, or in the tail `else` of a
+  top-level loop. Closures made in the loop keep the values of their own
+  step. Two `let` functions that call each other are not a loop yet (#467).
+- **Two advisories in the Unsloth training lock do not reach Sky.**
+  transformers 5.17.0 (CVE-2026-145808, the `transformers serve` model pin)
+  and pillow 13.0.0 (CVE-2026-137940, an ImageMath divide trap). The Sky
+  driver runs no `transformers serve` and calls no ImageMath. The fixed
+  transformers 5.25.0 cannot be installed with any unsloth release
+  (`transformers <= 5.18.0`), and Pillow has no fix yet. Each has a dated,
+  reasoned exception in `osv-scanner.toml` until 2027-01-31.
 - **`sky check` and `sky build` refuse a String-view app off the terminal
   (#444).** An `App.tui` / `App.cli` app (a `String` view) built for `web`,
   `web:app`, `desktop`, `tablet` or `mobile` type-checked, built, and then
