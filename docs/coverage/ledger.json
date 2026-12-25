@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2423,
+      "expected_assertions": 2425,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3601,
+    "stdlib_entries": 3606,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -22830,8 +22830,9 @@
           ]
         },
         "Std.Sub": {
-          "count": 1,
+          "count": 2,
           "symbols": [
+            "onQuitSignal",
             "terminalSize"
           ]
         },
@@ -23121,7 +23122,7 @@
           ]
         }
       },
-      "count": 1018,
+      "count": 1019,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -24584,9 +24585,10 @@
           ]
         },
         "Std.Sub": {
-          "count": 2,
+          "count": 3,
           "symbols": [
             "ConnectionState",
+            "onQuitSignal",
             "terminalSize"
           ]
         },
@@ -24891,7 +24893,7 @@
           ]
         }
       },
-      "count": 1139,
+      "count": 1140,
       "pct_of_denominator": 31.6
     }
   },
@@ -27216,8 +27218,8 @@
       "id": "tests/conformance",
       "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1085,
-      "refs_qualified": 1058,
+      "refs_generous": 1089,
+      "refs_qualified": 1062,
       "role": "Conformance",
       "sky_files": 73,
       "sky_toml_sections": []
