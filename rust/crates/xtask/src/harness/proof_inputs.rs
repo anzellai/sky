@@ -733,7 +733,7 @@ fn blob_hashes(root: &Path, files: &BTreeSet<String>) -> Result<BTreeMap<String,
 }
 
 /// Hash arbitrary text with the same object hash git uses.
-fn hash_text(root: &Path, text: &str) -> Result<String, String> {
+pub(crate) fn hash_text(root: &Path, text: &str) -> Result<String, String> {
     let mut child = Command::new("git")
         .arg("-C")
         .arg(root)

@@ -66,6 +66,53 @@ pub struct FalsifyReport {
     /// is broken.
     pub as_declared: bool,
     pub detail: String,
+    /// What the runs measured: the time of each phase, and the evidence the
+    /// release's `suite-verdict` reads (the baseline's assertion count, and
+    /// how the mutated run went red).
+    pub measured: Measured,
+}
+
+/// The measured facts of one (gate, mutation) proof.
+///
+/// The phase times exist so CI can be packed by cost (`docs/perf/ci-gate-costs.json`,
+/// `scripts/ci/gate-costs-from-run.py`): a proof is a baseline, a rebuild of
+/// `xtask` for a Rust mutation, the mutated run, and a rebuild after the
+/// revert. Before they were printed, only the sum was visible, so the share of
+/// rebuilds in the proof work could not be measured.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Measured {
+    /// Seconds of the baseline run (shared by every mutation of the gate).
+    pub baseline_s: f64,
+    /// Seconds rebuilding `xtask` before the mutated run (Rust mutations).
+    pub rebuild_s: f64,
+    /// Seconds of the mutated run.
+    pub mutated_s: f64,
+    /// Seconds rebuilding after the revert.
+    pub revert_rebuild_s: f64,
+    /// The baseline's assertion count. A green baseline has exactly the
+    /// gate's expected count; `suite-verdict` checks it against the registry.
+    pub baseline_assertions: u64,
+    /// The mutated run's assertion count, when it produced a result.
+    pub mutated_assertions: Option<u64>,
+    /// The mutated run was killed at its budget.
+    pub mutated_timed_out: bool,
+    /// The environment fingerprint (`super::env_fingerprint`) taken just before
+    /// the baseline run, and just before the mutated run. A mutated run counts
+    /// as red only against the environment its green baseline proved complete:
+    /// `suite-verdict` refuses a proof whose two fingerprints differ, so a tool
+    /// that went missing between the runs cannot pass for a falsification.
+    pub baseline_env: String,
+    pub mutated_env: String,
+}
+
+/// The stderr line that reports a proof's phase times. One line per
+/// (gate, mutation), in a fixed shape `gate-costs-from-run.py` parses.
+pub fn phase_line(gate: &str, mutation: &str, m: &Measured) -> String {
+    format!(
+        "harness: phases {gate} / {mutation}: baseline {:.0}s, rebuild {:.0}s, mutated {:.0}s, \
+         revert-rebuild {:.0}s",
+        m.baseline_s, m.rebuild_s, m.mutated_s, m.revert_rebuild_s
+    )
 }
 
 /// The crash-recovery journal.
@@ -463,6 +510,7 @@ pub fn verify_gate(
     // wall of false PROVENs.
     *generation += 1;
     let base_gen = *generation;
+    let baseline_env = super::env_fingerprint(&opts.repo_root);
     let base = run_gate_in_child(
         &opts.exe,
         &opts.repo_root,
@@ -472,6 +520,12 @@ pub fn verify_gate(
         &result_path(&opts.scratch, gate.name, base_gen),
     );
     let base_green = baseline_green(gate, &base);
+    let base_measured = Measured {
+        baseline_s: base.elapsed.as_secs_f64(),
+        baseline_assertions: base.result.as_ref().map(|r| r.assertions).unwrap_or(0),
+        baseline_env,
+        ..Measured::default()
+    };
 
     if !base_green {
         let why = if base.timed_out {
@@ -489,6 +543,7 @@ pub fn verify_gate(
                 outcome: Falsified::Inconclusive(why.clone()),
                 as_declared: false,
                 detail: why.clone(),
+                measured: base_measured.clone(),
             });
         }
         return out;
@@ -497,7 +552,12 @@ pub fn verify_gate(
     // ---- steps 2-4: one mutation at a time --------------------------------
     for m in gate.mutations.as_slice() {
         *generation += 1;
-        out.push(verify_one(gate, m, opts, *generation, budget));
+        let mut r = verify_one(gate, m, opts, *generation, budget);
+        r.measured.baseline_s = base_measured.baseline_s;
+        r.measured.baseline_assertions = base_measured.baseline_assertions;
+        r.measured.baseline_env = base_measured.baseline_env.clone();
+        eprintln!("{}", phase_line(gate.name, m.id, &r.measured));
+        out.push(r);
     }
     out
 }
@@ -523,6 +583,7 @@ fn verify_one(
                         outcome: Falsified::Inconclusive(e.clone()),
                         as_declared: false,
                         detail: e,
+                        measured: Measured::default(),
                     };
                 }
             }
@@ -542,20 +603,26 @@ fn verify_one(
     // immediately. v2 §7.5 already costs falsification at "~13-24 s cold build
     // per mutation" — it assumed this rebuild; the harness had not implemented
     // it.
+    let mut measured = Measured::default();
     if let MutationKind::ReplaceOnce { path, .. } = m.kind {
         if path.ends_with(".rs") {
-            if let Err(e) = rebuild_xtask(&opts.repo_root, &opts.exe, budget) {
+            let t = std::time::Instant::now();
+            let built = rebuild_xtask(&opts.repo_root, &opts.exe, budget);
+            measured.rebuild_s = t.elapsed().as_secs_f64();
+            if let Err(e) = built {
                 return FalsifyReport {
                     gate: gate.name,
                     mutation: m.id,
                     outcome: Falsified::Inconclusive(e.clone()),
                     as_declared: false,
                     detail: e,
+                    measured,
                 };
             }
         }
     }
 
+    measured.mutated_env = super::env_fingerprint(&opts.repo_root);
     let run = run_gate_in_child(
         &opts.exe,
         &opts.repo_root,
@@ -573,6 +640,9 @@ fn verify_one(
     // PROVEN, and the canary is the ONLY gate that notices, failing the whole
     // falsifier run. Every other gate's PROVEN looks identical either way.
     let went_red = mutated_went_red(gate, &run);
+    measured.mutated_s = run.elapsed.as_secs_f64();
+    measured.mutated_assertions = run.result.as_ref().map(|r| r.assertions);
+    measured.mutated_timed_out = run.timed_out;
 
     let outcome = if went_red {
         Falsified::Proven
@@ -644,6 +714,7 @@ fn verify_one(
         if let Some((p, _)) = &restore_target {
             set_mtime(p, std::time::SystemTime::now());
         }
+        let t = std::time::Instant::now();
         let rebuilt = rebuild_after_revert(
             &opts.repo_root,
             &opts.exe,
@@ -651,6 +722,7 @@ fn verify_one(
             mutation_started,
             rebuild_budget(budget),
         );
+        measured.revert_rebuild_s = t.elapsed().as_secs_f64();
         if let Err(e) = &rebuilt {
             eprintln!(
                 "harness: WARNING — could not rebuild after reverting {}: {e}\n\
@@ -680,6 +752,7 @@ fn verify_one(
         outcome,
         as_declared,
         detail,
+        measured,
     }
 }
 
@@ -926,6 +999,25 @@ fn mutated_went_red(gate: &Gate, run: &super::child::ChildRun) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The phase line is a parse contract with `scripts/ci/gate-costs-from-run.py`
+    /// (and its offline test, `scripts/ci/test-gate-costs-from-run.py`, which
+    /// carries the same line). A change to its shape must change both.
+    #[test]
+    fn the_phase_line_has_the_shape_the_cost_script_parses() {
+        let m = Measured {
+            baseline_s: 12.4,
+            rebuild_s: 30.6,
+            mutated_s: 11.0,
+            revert_rebuild_s: 29.5,
+            ..Measured::default()
+        };
+        assert_eq!(
+            phase_line("reject", "reject.tuple-covers", &m),
+            "harness: phases reject / reject.tuple-covers: baseline 12s, rebuild 31s, \
+             mutated 11s, revert-rebuild 30s"
+        );
+    }
 
     fn run_with(passed: bool, assertions: u64) -> super::super::child::ChildRun {
         super::super::child::ChildRun {
