@@ -107,7 +107,7 @@ func TestTuiQuitSignalReachesUpdateThenTheGraceEnds(t *testing.T) {
 		sig  syscall.Signal
 		name string
 		code int
-	}{{syscall.SIGHUP, "hangup", 129}, {syscall.SIGTERM, "terminate", 143}} {
+	}{{syscall.SIGHUP, "hangup", 129}, {syscall.SIGTERM, "terminate", 143}, {syscall.SIGINT, "interrupt", 130}} {
 		code, got, elapsed := runTuiQuitHelper(t, "sub", c.sig)
 		if got != "quit:"+c.name {
 			t.Fatalf("%v: update got %q, want quit:%s", c.sig, got, c.name)
@@ -125,7 +125,7 @@ func TestTuiQuitSignalWithoutTheSubExitsAtOnce(t *testing.T) {
 	for _, c := range []struct {
 		sig  syscall.Signal
 		code int
-	}{{syscall.SIGHUP, 129}, {syscall.SIGTERM, 143}} {
+	}{{syscall.SIGHUP, 129}, {syscall.SIGTERM, 143}, {syscall.SIGINT, 130}} {
 		code, got, _ := runTuiQuitHelper(t, "nosub", c.sig)
 		if got != "" {
 			t.Fatalf("%v: update must not run without the Sub, got %q", c.sig, got)

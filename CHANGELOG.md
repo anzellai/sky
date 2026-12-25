@@ -72,8 +72,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   quits as before; with it and no key handler Ctrl-C still quits.
 - **`Sub.onQuitSignal` (#460).** A `terminal:tui` app can save unsaved work
   when its terminal closes or it is stopped: while subscribed, SIGHUP
-  (`"hangup"`) and SIGTERM (`"terminate"`) reach `update` as a Msg, and the
-  runtime waits 5 seconds before it restores the terminal and exits 129 / 143
+  (`"hangup"`), SIGTERM (`"terminate"`) and an outside SIGINT (`"interrupt"`)
+  reach `update` as a Msg, and the runtime waits 5 seconds before it restores
+  the terminal and exits 129 / 143 / 130
   (`System.exit 0` quits sooner; a second signal exits at once). Without the
   subscription these signals end the program at once, as before.
 - **A terminal app started without a terminal fails with an error it can
@@ -83,6 +84,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   prints its own message. `App.run app |> Task.onError …` can fall back to
   another mode. An app that does not handle it gets the message once (it was
   printed twice) and exit 1, as before.
+- **Durable and private file saves (#461, #462, #463).** `File.writeAtomic
+  path text` (temporary file in the same directory, the old mode kept,
+  fsync, rename, directory fsync: a reader or a crash sees the old text or
+  the new), `File.fsync path`, `File.writeFileWithMode mode path text` (the
+  file is created with `mode`, never readable at the default 0644 first) and
+  `File.linkCount path` (more than 1 for a hard-linked file; `Err
+  Unavailable` on Windows and in the browser). `FileInfo` does not change.
 - **`Dict.filter` (#454).** `Dict.filter : (k -> v -> Bool) -> Dict k v ->
   Dict k v`, as in Elm: keep the entries whose test is `True`. The test
   gets each key as its Sky type, also in a key-polymorphic helper.

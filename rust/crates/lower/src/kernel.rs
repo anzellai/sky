@@ -493,6 +493,11 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("File", "realPath", "rt.File_realPath"),
     ("File", "readLink", "rt.File_readLink"),
     ("File", "chmod", "rt.File_chmod"),
+    // v0.34.4 (#461, #462, #463).
+    ("File", "writeFileWithMode", "rt.File_writeFileWithMode"),
+    ("File", "writeAtomic", "rt.File_writeAtomic"),
+    ("File", "fsync", "rt.File_fsync"),
+    ("File", "linkCount", "rt.File_linkCount"),
     ("File", "resolveWithin", "rt.File_resolveWithin"),
     ("Io", "readLine", "rt.Io_readLine"),
     // v0.34.4 (#450): end of input as Nothing.

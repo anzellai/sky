@@ -296,9 +296,9 @@ func installCleanShutdown() chan struct{} {
 		}
 		select {
 		case sig := <-sigCh:
-			// Sub.onQuitSignal (#460): SIGHUP / SIGTERM go to the app's
-			// update first, and the exit waits tuiQuitGrace (a second
-			// signal, or SIGINT / SIGQUIT, ends it at once).
+			// Sub.onQuitSignal (#460): SIGHUP / SIGTERM / SIGINT go to the
+			// app's update first, and the exit waits tuiQuitGrace (a
+			// second signal, or SIGQUIT, ends it at once).
 			if name := tuiQuitSignalName(sig); name != "" && tuiDeliverQuitSignal(name) {
 				timer := time.NewTimer(tuiQuitGrace)
 				defer timer.Stop()
@@ -343,6 +343,7 @@ func tuiSetQuitHook(h func(name string) bool) {
 
 // tuiDeliverQuitSignal hands a quit signal to the app, if it subscribed.
 func tuiDeliverQuitSignal(name string) bool {
+	StackGuard()
 	h := tuiQuitHook.Load()
 	return h != nil && (*h)(name)
 }
@@ -355,6 +356,10 @@ func tuiQuitSignalName(sig os.Signal) string {
 		return "hangup"
 	case syscall.SIGTERM:
 		return "terminate"
+	case syscall.SIGINT:
+		// An interrupt from outside the terminal (kill -INT): in raw mode
+		// Ctrl-C is a key, not this signal.
+		return "interrupt"
 	}
 	return ""
 }

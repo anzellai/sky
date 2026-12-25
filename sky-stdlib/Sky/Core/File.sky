@@ -19,6 +19,10 @@ module Sky.Core.File exposing
     , readFileBytes
     , writeFile
     , writeBytes
+    , writeFileWithMode
+    , writeAtomic
+    , fsync
+    , linkCount
     , append
     , exists
     , remove
@@ -84,6 +88,45 @@ writeFile =
 writeBytes : String -> String -> Task Error ()
 writeBytes =
     Ffi.kernel "File_writeBytes"
+
+
+-- | `writeFileWithMode mode path content` — write the file as [`writeFile`]
+-- does, creating it with `mode` (the same modes as [`chmod`], 0 to 4095), so
+-- a private file is never readable by others, not even between a write and
+-- a later `chmod`. An existing file gets `mode` too. `Err InvalidInput` for a
+-- mode outside the range.
+--
+--     File.writeFileWithMode (File.permissions 6 0 0) "recovery.txt" unsaved
+writeFileWithMode : Int -> String -> String -> Task Error ()
+writeFileWithMode =
+    Ffi.kernel "File_writeFileWithMode"
+
+
+-- | `writeAtomic path content` — replace the file so that a reader, or a
+-- crash, sees the old content or the new, never a part of it: the text goes
+-- to a temporary file in the same directory, which gets the old file's mode
+-- (0644 for a new file), is flushed to disk ([`fsync`]) and renamed over
+-- `path`; then the directory is flushed so the rename is on disk too. A hard
+-- link to the old file keeps the old content ([`linkCount`] tells you).
+writeAtomic : String -> String -> Task Error ()
+writeAtomic =
+    Ffi.kernel "File_writeAtomic"
+
+
+-- | `fsync path` — flush the file's data to disk (`fsync(2)`), so a later
+-- rename or a power loss cannot leave it empty or partial.
+fsync : String -> Task Error ()
+fsync =
+    Ffi.kernel "File_fsync"
+
+
+-- | `linkCount path` — the number of hard links to the file (following a
+-- symlink). More than 1 means another name shares the file, so replacing it
+-- by a rename would leave the other name with the old content.
+-- `Err Unavailable` on a platform with no link count (Windows, the browser).
+linkCount : String -> Task Error Int
+linkCount =
+    Ffi.kernel "File_linkCount"
 
 
 -- | `append path content` — appends to the end of the file

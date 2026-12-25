@@ -138,21 +138,26 @@ func File_chmod(modeArg, pathArg any) any {
 			return Err[any, any](ErrInvalidInput(fmt.Sprintf(
 				"File.chmod: mode %#o is outside 0 .. 0o7777", mode)))
 		}
-		fm := fs.FileMode(mode & 0o777)
-		if mode&0o4000 != 0 {
-			fm |= fs.ModeSetuid
-		}
-		if mode&0o2000 != 0 {
-			fm |= fs.ModeSetgid
-		}
-		if mode&0o1000 != 0 {
-			fm |= fs.ModeSticky
-		}
-		if err := os.Chmod(AsString(pathArg), fm); err != nil {
+		if err := os.Chmod(AsString(pathArg), fileModeOf(mode)); err != nil {
 			return Err[any, any](fileError("File.chmod", err))
 		}
 		return Ok[any, any](struct{}{})
 	}
+}
+
+// fileModeOf turns a File.chmod mode (0 .. 0o7777) into an fs.FileMode.
+func fileModeOf(mode int) fs.FileMode {
+	fm := fs.FileMode(mode & 0o777)
+	if mode&0o4000 != 0 {
+		fm |= fs.ModeSetuid
+	}
+	if mode&0o2000 != 0 {
+		fm |= fs.ModeSetgid
+	}
+	if mode&0o1000 != 0 {
+		fm |= fs.ModeSticky
+	}
+	return fm
 }
 
 // File_realPath : String -> Task Error String

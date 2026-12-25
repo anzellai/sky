@@ -53,8 +53,9 @@ func (f *tuiSizeFeed) next(toMsg any, cols, rows int) any {
 //
 //	Std.Sub.onQuitSignal : (String -> msg) -> Sub msg
 //
-// On `terminal:tui`, while it is subscribed, SIGHUP and SIGTERM do not end
-// the program at once: the loop sends `toMsg "hangup"` / `toMsg "terminate"`
+// On `terminal:tui`, while it is subscribed, SIGHUP, SIGTERM and SIGINT do not
+// end the program at once: the loop sends `toMsg "hangup"` / `"terminate"` /
+// `"interrupt"`
 // to `update`, which can save its work with the model it has, and the
 // runtime then waits tuiQuitGrace before it restores the terminal and exits
 // 128 + signal as before (a second signal exits at once). A Sub, not an Err

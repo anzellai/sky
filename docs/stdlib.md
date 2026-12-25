@@ -1412,7 +1412,9 @@ readme =
         |> Task.andThen (\content -> println content)
 ```
 
-`readFile`, `readFileLimit`, `readFileBytes`, `writeFile`, `writeBytes`, `append`, `mkdirAll`, `readDir`, `exists`, `remove`, `isDir`, `tempFile`, `tempDir`, `copy`, `rename`, `stat`, `lstat`, `realPath`, `readLink`, `chmod`, `permissions`, `resolveWithin`.
+`readFile`, `readFileLimit`, `readFileBytes`, `writeFile`, `writeBytes`, `append`, `mkdirAll`, `readDir`, `exists`, `remove`, `isDir`, `tempFile`, `tempDir`, `copy`, `rename`, `stat`, `lstat`, `realPath`, `readLink`, `chmod`, `permissions`, `resolveWithin`, and (v0.34.4) `writeFileWithMode`, `writeAtomic`, `fsync`, `linkCount`.
+
+For a save that must survive a crash, `File.writeAtomic path text` writes a temporary file in the same directory, keeps the old mode, flushes it to disk, renames it over `path` and flushes the directory: a reader sees the old text or the new, never a part. `File.fsync path` flushes one file. `File.writeFileWithMode (File.permissions 6 0 0) path text` creates a private file with no moment at the default 0644. `File.linkCount path` (`Task Error Int`) is more than 1 for a hard-linked file, where replacing it by a rename leaves the other name with the old text (`Err Unavailable` on Windows and in the browser).
 
 `exists` / `isDir` return `Task Error Bool` (effects — the disk could be unmounted between successive calls).  `tempFile` / `tempDir` create uniquely-named entries in the system temp dir and return the absolute path; caller is responsible for `remove`-ing when done. Every function is a Task: nothing touches the disk until the Task runs. Every function maps a failure the same way: a missing path fails with `NotFound`, a refused one with `PermissionDenied`, a path that already exists with `Conflict`, anything else with `Io`.
 

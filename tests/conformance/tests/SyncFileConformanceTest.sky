@@ -305,6 +305,51 @@ tests =
                                      (\_ -> File.stat (dir ++ "/root/sub/f.txt"))
                               |> Task.map .mode)))
     , Test.test
+          "writeFileWithMode creates a private file (#463)"
+          (\_ ->
+              Test.equal
+                  (Ok ( 384, "unsaved" ))
+                  (fixture
+                      (\dir ->
+                          File.writeFileWithMode
+                              (File.permissions 6 0 0)
+                              (dir ++ "/recovery.txt")
+                              "unsaved"
+                              |> Task.andThen
+                                     (\_ -> File.stat (dir ++ "/recovery.txt"))
+                              |> Task.andThen
+                                     (\info ->
+                                         File.readFile (dir ++ "/recovery.txt")
+                                             |> Task.map
+                                                    (\text -> ( info.mode, text ))))))
+    , Test.test
+          "writeAtomic replaces the content, keeps the mode, fsync and linkCount (#461, #462)"
+          (\_ ->
+              Test.equal
+                  (Ok ( "new", 384, 1 ))
+                  (fixture
+                      (\dir ->
+                          let
+                              f = dir ++ "/root/sub/f.txt"
+                          in
+                              File.chmod (File.permissions 6 0 0) f
+                                  |> Task.andThen
+                                         (\_ -> File.writeAtomic f "new")
+                                  |> Task.andThen (\_ -> File.fsync f)
+                                  |> Task.andThen (\_ -> File.linkCount f)
+                                  |> Task.andThen
+                                         (\links ->
+                                             File.stat f
+                                                 |> Task.andThen
+                                                        (\info ->
+                                                            File.readFile f
+                                                                |> Task.map
+                                                                       (\text ->
+                                                                           ( text
+                                                                           , info.mode
+                                                                           , links
+                                                                           )))))))
+    , Test.test
           "permissions 6 4 4 is octal 644"
           (\_ -> Test.equal 420 (File.permissions 6 4 4))
     , Test.test
