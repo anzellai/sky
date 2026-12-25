@@ -16,7 +16,7 @@ func File_fsync(pathArg any) any {
 	return func() any {
 		StackGuard()
 		p := AsString(pathArg)
-		f, err := os.Open(p)
+		f, err := os.Open(p) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](fileError("File.fsync", err))
 		}
@@ -44,7 +44,7 @@ func File_writeFileWithMode(modeArg, pathArg, contentArg any) any {
 		}
 		p := AsString(pathArg)
 		fm := fileModeOf(mode)
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fm.Perm())
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fm.Perm()) // #nosec G304 -- a path the Sky program or the project named on purpose
 		if err != nil {
 			return Err[any, any](fileError("File.writeFileWithMode", err))
 		}
@@ -113,7 +113,7 @@ func File_writeAtomic(pathArg, contentArg any) any {
 		// A directory cannot be fsynced on Windows; its rename is durable
 		// through the file system's own journal there.
 		if runtime.GOOS != "windows" {
-			if d, err := os.Open(dir); err == nil {
+			if d, err := os.Open(dir); err == nil { // #nosec G304 -- the directory of a path the Sky program named on purpose
 				d.Sync()
 				d.Close()
 			}

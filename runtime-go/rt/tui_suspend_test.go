@@ -110,7 +110,11 @@ func startTuiJobHelper(t *testing.T, role string) *tuiJobHelper {
 	}
 	h := &tuiJobHelper{t: t, dir: t.TempDir(), master: master}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestTuiJobControlHelper$", "-test.timeout=60s")
-	cmd.Env = append(os.Environ(), tuiJobHelperEnv+"="+role, tuiJobHelperEnv+"_DIR="+h.dir)
+	// GOTRACEBACK=single: the cases assert Go's exit status 2 for a panic
+	// that ends the program. A CI job that runs the tests with
+	// GOTRACEBACK=crash (for crash evidence) would otherwise hand the
+	// helper SIGABRT (exit 134). The last value of a name in Env wins.
+	cmd.Env = append(os.Environ(), tuiJobHelperEnv+"="+role, tuiJobHelperEnv+"_DIR="+h.dir, "GOTRACEBACK=single")
 	cmd.Stdin, cmd.Stdout = slave, slave
 	cmd.Stderr, _ = os.Create(filepath.Join(h.dir, "stderr"))
 	// A group of its own in this session: not orphaned, so it can stop.
