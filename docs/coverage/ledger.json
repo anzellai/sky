@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2425,
+      "expected_assertions": 2431,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -437,7 +437,7 @@
       "tier": "T1"
     },
     "corpus-1": {
-      "expected_assertions": 211,
+      "expected_assertions": 215,
       "falsifier_mutation": "corpus-1.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 0 of 4: each case built + run; values compared against the generator's own",
@@ -475,7 +475,7 @@
       "tier": "T2"
     },
     "corpus-2": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-2.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 1 of 4: each case built + run; values compared against the generator's own",
@@ -513,7 +513,7 @@
       "tier": "T2"
     },
     "corpus-3": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-3.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 2 of 4: each case built + run; values compared against the generator's own",
@@ -551,7 +551,7 @@
       "tier": "T2"
     },
     "corpus-4": {
-      "expected_assertions": 210,
+      "expected_assertions": 214,
       "falsifier_mutation": "corpus-4.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 3 of 4: each case built + run; values compared against the generator's own",
@@ -611,7 +611,7 @@
       "tier": "T2"
     },
     "corpus-manifest": {
-      "expected_assertions": 1059,
+      "expected_assertions": 1075,
       "falsifier_mutation": "corpus-manifest.drift",
       "falsifier_proven": true,
       "summary": "the generator and corpus/manifest.toml declare the same membership",
@@ -27231,7 +27231,7 @@
       "refs_generous": 1089,
       "refs_qualified": 1062,
       "role": "Conformance",
-      "sky_files": 73,
+      "sky_files": 74,
       "sky_toml_sections": []
     }
   ]
