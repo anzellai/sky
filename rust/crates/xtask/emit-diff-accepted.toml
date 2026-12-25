@@ -15701,8 +15701,8 @@ reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (A
 base_tag = "v0.32.4"
 project = "examples/13-skyshop"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "7ce677661c8deee9951e2aa1622c4d7afa6ce1b5509a0659b9f8e3fce7bfd219"
-new_sha256 = "d99e4d1873d520e8ad4e7fc4c9fe198806a5cd41515df37b02af9ae83b347a78"
+old_sha256 = "eb24cd0f72b917f0df44a7528afc3d0b738ba7ab3619f70c1857e92a44fadbc0"
+new_sha256 = "cf6f03beeb2dd075c4972190d04e591acdf3591c3de071a729568827240c8f5c"
 reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App lines of every Std.App program change on both sides; the base and tree still differ on them only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
 # 16-skychess: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -16049,3 +16049,33 @@ file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
 new_sha256 = "39afc4a5c1d2f42b88d8591999db1e4732eb369080359b6d4ec08098aae3a95c"
 reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs v0.34.4 #464 #465: the terminal settings type gains onPaste and onMouse (App.withPaste, App.withMouse), so these lines change again on both sides. Tests: runtime-go/rt/tui_suspend_test.go, runtime-go/rt/tui_input_modes_test.go"
+
+# 68-ai-dataset: old try_1 = func(v_2 []string) rt.SkyMaybe[string] { { _subj := v_2; if (rt.SkyLenT(_subj) == 0) { retur...
+#     new try_1 = func(v_2 []string) rt.SkyMaybe[string] { for { _subj0 := v_2; if (rt.SkyLenT(_subj0) == 0) {...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/68-ai-dataset"
+file = "sky-out/main.go"
+old_sha256 = "edb94eb246139a6673ff242a5176bde318589f429fa4ec1ee940525cc77436cd"
+new_sha256 = "a86a941142a57692444ddf645e0eb896c9e7d0fe2d35fa41b2d1775e2879651c"
+reason = "v0.34.4 #466: a let-bound function whose every self-call is a tail call is a for {} loop, as a top-level one is (lower_local_fn, TcoTarget::Local). The Std.Ai.Dataset local helper try (a tail-recursive walk of a word list) is now a loop. Tests: rust/crates/lower/src/lower.rs tco_tests::let_bound_tail_recursion_emits_a_loop, corpus stratum let_tail_loop, tests/conformance/tests/LetTailLoopConformanceTest.sky"
+
+# 69-ai-scrub: old try_1 = func(v_2 []string) rt.SkyMaybe[string] { { _subj := v_2; if (rt.SkyLenT(_subj) == 0) { retur...
+#     new try_1 = func(v_2 []string) rt.SkyMaybe[string] { for { _subj0 := v_2; if (rt.SkyLenT(_subj0) == 0) {...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/69-ai-scrub"
+file = "sky-out/main.go"
+old_sha256 = "edb94eb246139a6673ff242a5176bde318589f429fa4ec1ee940525cc77436cd"
+new_sha256 = "a86a941142a57692444ddf645e0eb896c9e7d0fe2d35fa41b2d1775e2879651c"
+reason = "v0.34.4 #466: a let-bound function whose every self-call is a tail call is a for {} loop, as a top-level one is (lower_local_fn, TcoTarget::Local). The Std.Ai.Dataset local helper try (a tail-recursive walk of a word list) is now a loop. Tests: rust/crates/lower/src/lower.rs tco_tests::let_bound_tail_recursion_emits_a_loop, corpus stratum let_tail_loop, tests/conformance/tests/LetTailLoopConformanceTest.sky"
+
+# 70-ai-synthetic: old try_1 = func(v_2 []string) rt.SkyMaybe[string] { { _subj := v_2; if (rt.SkyLenT(_subj) == 0) { retur...
+#     new try_1 = func(v_2 []string) rt.SkyMaybe[string] { for { _subj0 := v_2; if (rt.SkyLenT(_subj0) == 0) {...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/70-ai-synthetic"
+file = "sky-out/main.go"
+old_sha256 = "edb94eb246139a6673ff242a5176bde318589f429fa4ec1ee940525cc77436cd"
+new_sha256 = "a86a941142a57692444ddf645e0eb896c9e7d0fe2d35fa41b2d1775e2879651c"
+reason = "v0.34.4 #466: a let-bound function whose every self-call is a tail call is a for {} loop, as a top-level one is (lower_local_fn, TcoTarget::Local). The Std.Ai.Dataset local helper try (a tail-recursive walk of a word list) is now a loop. Tests: rust/crates/lower/src/lower.rs tco_tests::let_bound_tail_recursion_emits_a_loop, corpus stratum let_tail_loop, tests/conformance/tests/LetTailLoopConformanceTest.sky"
