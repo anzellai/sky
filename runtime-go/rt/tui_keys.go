@@ -18,7 +18,12 @@
 //     Escape key, ESC+x is Alt+x);
 //   - in bracketed-paste mode the raw bytes are collected until the end
 //     marker, which is recognised even when split across reads. A paste
-//     that stalls for tuiPasteTimeout is flushed so the loop never hangs.
+//     of any size stays a paste until that marker: it is delivered as
+//     ordered "paste" events of at most tuiPasteMax bytes each (cut on a
+//     UTF-8 boundary, never between CR and LF), so memory stays bounded
+//     and no pasted byte becomes a key. A paste that stalls for
+//     tuiPasteTimeout (no byte for 1 s, a terminal that never sends the
+//     end marker) is ended with what came, so the loop never hangs.
 
 package rt
 
@@ -33,7 +38,7 @@ import (
 const (
 	tuiEscTimeout   = 50 * time.Millisecond
 	tuiPasteTimeout = 1 * time.Second
-	tuiPasteMax     = 1 << 20 // bytes
+	tuiPasteMax     = 1 << 20 // bytes in one paste event (a chunk)
 	tuiReadBufSize  = 4096
 )
 
@@ -43,6 +48,9 @@ type tuiKeyDecoder struct {
 	pend    []byte
 	pasting bool
 	paste   []byte
+	// chunked: this paste already sent at least one chunk, so an empty
+	// remainder at the end marker sends no empty paste event.
+	chunked bool
 	// escWait is how long a held ESC waits for the rest of a sequence
 	// (App.withEscapeTimeout; tuiEscTimeout by default).
 	escWait time.Duration
@@ -141,12 +149,40 @@ func (d *tuiKeyDecoder) flush() []keyEvent {
 	return d.drain(true)
 }
 
-func (d *tuiKeyDecoder) endPaste() keyEvent {
-	body := strings.ReplaceAll(string(d.paste), "\r\n", "\n")
-	body = strings.ReplaceAll(body, "\r", "\n")
+func tuiPasteBody(raw []byte) string {
+	body := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	return strings.ReplaceAll(body, "\r", "\n")
+}
+
+// endPaste ends the paste and appends its last event (if any) to out.
+func (d *tuiKeyDecoder) endPaste(out []keyEvent) []keyEvent {
+	if len(d.paste) > 0 || !d.chunked {
+		out = append(out, keyEvent{kind: "paste", value: tuiPasteBody(d.paste)})
+	}
 	d.paste = d.paste[:0]
 	d.pasting = false
-	return keyEvent{kind: "paste", value: body}
+	d.chunked = false
+	return out
+}
+
+// pasteChunks sends every full chunk of the paste collected so far, each
+// at most tuiPasteMax bytes. A cut never splits a UTF-8 character and
+// never falls after a CR (its LF may follow), so the chunks joined are the
+// paste a single event would carry.
+func (d *tuiKeyDecoder) pasteChunks(out []keyEvent) []keyEvent {
+	for len(d.paste) >= tuiPasteMax {
+		n := tuiPasteMax
+		for back := 0; back < utf8.UTFMax && n > 0 && n < len(d.paste) && !utf8.RuneStart(d.paste[n]); back++ {
+			n--
+		}
+		if n > 1 && d.paste[n-1] == '\r' {
+			n--
+		}
+		out = append(out, keyEvent{kind: "paste", value: tuiPasteBody(d.paste[:n])})
+		d.paste = append(d.paste[:0], d.paste[n:]...)
+		d.chunked = true
+	}
+	return out
 }
 
 func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
@@ -156,7 +192,8 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 			if idx := bytes.Index(d.pend, tuiPasteEnd); idx >= 0 {
 				d.paste = append(d.paste, d.pend[:idx]...)
 				d.pend = d.pend[idx+len(tuiPasteEnd):]
-				out = append(out, d.endPaste())
+				out = d.pasteChunks(out)
+				out = d.endPaste(out)
 				continue
 			}
 			// Keep the longest suffix that could still grow into the
@@ -170,13 +207,14 @@ func (d *tuiKeyDecoder) drain(final bool) []keyEvent {
 			}
 			d.paste = append(d.paste, d.pend[:len(d.pend)-keep]...)
 			d.pend = d.pend[len(d.pend)-keep:]
-			if final || len(d.paste) > tuiPasteMax {
+			if final {
 				d.paste = append(d.paste, d.pend...)
 				d.pend = d.pend[:0]
-				out = append(out, d.endPaste())
+				out = d.pasteChunks(out)
+				out = d.endPaste(out)
 				continue
 			}
-			return out
+			return d.pasteChunks(out)
 		}
 		if len(d.pend) == 0 {
 			return out

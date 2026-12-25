@@ -1049,6 +1049,12 @@ withCtrlCAsKey (App a) =
 -- reaches the key handler ([`withOnKey`]) as `{ kind = "paste", value = … }`
 -- only when the app turned bracketed paste on itself.
 --
+-- A paste larger than 1 MiB arrives as several Msgs in order, each with at
+-- most 1 MiB of the text (never a split character or line break), so the
+-- app joins them when it needs the whole text. No byte of a paste becomes a
+-- key. A paste whose end marker never arrives (a broken terminal) ends after
+-- 1 second with no input, with the text that came.
+--
 -- On an [`app`] (`Std.Ui`) view a paste goes to the focused text input; a
 -- paste with no text input focused goes to `onPaste`. The runtime turns
 -- bracketed paste off on every exit (quit, Ctrl-C, `System.exit`, a panic,

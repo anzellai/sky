@@ -68,6 +68,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   now formatted and the comment stays after its separator, with the element
   on the next line. Files with such a comment change the first time they are
   formatted.
+- **A bracketed paste over 1 MiB stays a paste (#471).** In a terminal app
+  a paste that grew past 1 MiB left paste mode, and every later byte, the
+  end marker too, was one key, one update and one repaint. A 2 MB paste took
+  about an hour, and Ctrl-C waited behind it. A paste now stays a paste
+  until its end marker, whatever its size, and comes as ordered paste
+  events of at most 1 MiB each (to `App.withPaste` and to the key path, on
+  String and `Std.Ui` views), cut on a character boundary and never between
+  CR and LF. A 5 MB paste takes about 12 ms. A paste with no end marker
+  still ends after 1 s with no input.
 - **A Msg payload record that has some of the Model's fields is its own type.**
   Found while testing `Sub.terminalSize`: `Resized { cols : Int, rows : Int }`
   beside a Model with `cols` and `rows` was typed as the Model in the
