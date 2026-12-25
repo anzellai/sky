@@ -64,6 +64,12 @@ type tuiAppState struct {
 	sizes      tuiSizeFeed
 	// ctrlCAsKey: App.withCtrlCAsKey, Ctrl-C goes to onKey (tuiCtrlCQuits).
 	ctrlCAsKey bool
+	// onPasteFn / onMouseFn: App.withPaste / App.withMouse. A paste the
+	// focused text input does not take, and every mouse event (after the
+	// loop's own focus, click and wheel handling), reach them.
+	onPasteFn any
+	onMouseFn any
+	jobs      tuiJobControl
 }
 
 type tuiKeyOutcome struct {
@@ -83,6 +89,7 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 	defer close(quitCh)
 
 	loop := newTeaLoop(msgCh, updateFn, guardFn, durableCtxOf(fieldOrNil(cfg, "Durable")))
+	loop.suspendable = tuiCanSuspend
 
 	initRes := SkyCall(initFn, struct{}{})
 	// Durable: restore the persisted model (if any) before the first render.
@@ -97,13 +104,15 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 	defer tuiSetQuitHook(nil)
 
 	s := &tuiAppState{
-		viewFn:   viewFn,
-		fd:       fd,
-		canvas:   canvas,
-		model:    model,
-		inputs:   newInputRegistry(),
-		onKeyFn:  onKeyFn,
-		onLineFn: onLineFn,
+		viewFn:    viewFn,
+		fd:        fd,
+		canvas:    canvas,
+		model:     model,
+		inputs:    newInputRegistry(),
+		onKeyFn:   onKeyFn,
+		onLineFn:  onLineFn,
+		onPasteFn: fieldOrNil(cfg, "OnPaste"),
+		onMouseFn: fieldOrNil(cfg, "OnMouse"),
 	}
 	s.ctrlCAsKey = !tuiCtrlCQuits(cfg, onKeyFn)
 	if onLineFn != nil {
@@ -128,6 +137,7 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 		})
 	})
 	tuiWatchResize(msgCh, quitCh)
+	tuiWatchJobControl(msgCh, quitCh)
 
 	s.run(loop, msgCh, eofCh, subsFn)
 	return Ok[any, any](struct{}{})
@@ -158,6 +168,24 @@ func (s *tuiAppState) run(loop *teaLoop, msgCh chan any, eofCh <-chan struct{}, 
 			s.prev = nil
 			s.feedSize(loop, subsFn)
 			s.render(true)
+			continue
+		case tuiSuspendMsg, tuiContMsg:
+			// App.suspend, SIGTSTP or SIGCONT: the whole frame is drawn
+			// again on the terminal taken back, then Sub.onResume.
+			var repaint, resumed bool
+			if _, ok := m.(tuiSuspendMsg); ok {
+				repaint, resumed = s.jobs.suspend()
+			} else {
+				repaint, resumed = s.jobs.cont()
+			}
+			if repaint {
+				s.prev = nil
+				s.feedSize(loop, subsFn)
+				s.render(true)
+			}
+			if msg := subMgr.onResumeMsg(); resumed && msg != nil {
+				pending = append([]any{msg}, pending...)
+			}
 			continue
 		case tuiKeyMsg:
 			out := s.handleKey(m.ev)
@@ -346,7 +374,17 @@ func (s *tuiAppState) handleKey(ev keyEvent) tuiKeyOutcome {
 	textual := cur != nil && tuiIsTextInput(*cur)
 
 	if ev.kind == "mouse" {
-		return s.handleMouse(ev)
+		out := s.handleMouse(ev)
+		if msg := tuiMouseMsg(s.onMouseFn, ev); msg != nil {
+			out.msgs = append(out.msgs, msg)
+		}
+		return out
+	}
+	if ev.kind == "paste" && !textual && s.onPasteFn != nil {
+		if msg := tuiPasteMsg(s.onPasteFn, ev); msg != nil {
+			return tuiKeyOutcome{msgs: []any{msg}}
+		}
+		return tuiKeyOutcome{}
 	}
 
 	// Focus navigation: Tab / Shift-Tab always; Down / Up when the focus

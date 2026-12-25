@@ -113,3 +113,12 @@ func tuiCtrlCQuits(cfg any, onKeyFn any) bool {
 func tuiNotATerminal(code, msg string) any {
 	return Err[any, any](ErrDomain(errKindIo, msg, DomainFailure{Domain: "tui", Code: code, RetryAfterMs: -1}))
 }
+
+// Tui_withOnPaste (App.withPaste): the loop turns bracketed paste on and a
+// paste reaches `onPaste` as one String, its line breaks as "\n".
+func Tui_withOnPaste(fn, cfg any) any { return tuiCfgSet(cfg, "OnPaste", fn) }
+
+// Tui_withOnMouse (App.withMouse): the loop turns SGR mouse tracking on
+// (press, release, wheel, drag with a button down) and each event reaches
+// `onMouse` as an App.MouseEvent record (tuiMouseRecord).
+func Tui_withOnMouse(fn, cfg any) any { return tuiCfgSet(cfg, "OnMouse", fn) }

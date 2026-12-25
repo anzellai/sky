@@ -94,6 +94,9 @@ import. The mapping (build with the matching `--target`):
 `App.cli` / `App.tui` take a `view : model -> String` (terminal-only — the web
 targets refuse it at boot). Pin the backend in `sky.toml` (`[app] target = …`)
 so a bare `sky build`/`run` picks it; an explicit `--target` still overrides.
+On `terminal:tui` Ctrl-Z is a key: return `App.suspend` from `update` to
+suspend to the shell (`Sub.onResume msg` when it runs again), and use
+`App.withPaste` / `App.withMouse` for typed paste and mouse Msgs.
 
 Cross-cutting config (log / database / telemetry) that was a top-level
 `Sky.Config` `config` binding becomes `\|> App.withBase { App.baseDefaults \|

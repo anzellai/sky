@@ -132,6 +132,8 @@ func tuiProgramRun(cfg any) any {
 	viewFn := fieldOrNil(cfg, "View")
 	onKeyFn := fieldOrNil(cfg, "OnKey")
 	onLineFn := fieldOrNil(cfg, "OnLine")
+	onPasteFn := fieldOrNil(cfg, "OnPaste")
+	onMouseFn := fieldOrNil(cfg, "OnMouse")
 	subsFn := fieldOrNil(cfg, "Subscriptions")
 	guardFn := fieldOrNil(cfg, "Guard")
 	dur := durableCtxOf(fieldOrNil(cfg, "Durable"))
@@ -179,12 +181,19 @@ func tuiProgramRun(cfg any) any {
 	state.cursorHidden = true
 	fmt.Print(tuiClearScreen)
 	fmt.Print(tuiCursorHome)
+	// App.withMouse / App.withPaste turn their modes on; every exit path
+	// (tuiTeardown) and a suspend turn every mode off again.
+	state.modes = tuiModeEscapes(onMouseFn != nil, true, onPasteFn != nil)
+	state.mouseEnabled, state.bracketedPaste = onMouseFn != nil, onPasteFn != nil
+	fmt.Print(state.modes)
 
 	// msgCh is the unified Msg pipe (keys, sub ticks, Cmd results,
 	// published payloads, resizes). eofCh signals stdin EOF / error.
 	msgCh := make(chan any, 64)
 	eofCh := make(chan struct{})
 	loop := newTeaLoop(msgCh, updateFn, guardFn, dur)
+	loop.suspendable = tuiCanSuspend
+	var jobs tuiJobControl
 
 	safeGo("Tui.program key reader", func() {
 		defer close(eofCh)
@@ -200,6 +209,7 @@ func tuiProgramRun(cfg any) any {
 		})
 	})
 	tuiWatchResize(msgCh, quitCh)
+	tuiWatchJobControl(msgCh, quitCh)
 
 	// Initial state.
 	initRes := SkyCall(initFn, struct{}{})
@@ -263,10 +273,41 @@ func tuiProgramRun(cfg any) any {
 			feedSize()
 			render()
 			continue
+		case tuiSuspendMsg, tuiContMsg:
+			// App.suspend, SIGTSTP or SIGCONT: the whole frame is drawn
+			// again on the terminal taken back, then Sub.onResume.
+			var repaint, resumed bool
+			if _, ok := m.(tuiSuspendMsg); ok {
+				repaint, resumed = jobs.suspend()
+			} else {
+				repaint, resumed = jobs.cont()
+			}
+			if repaint {
+				painter.reset()
+				feedSize()
+				render()
+			}
+			if appMsg = subMgr.onResumeMsg(); !resumed || appMsg == nil {
+				continue
+			}
 		case tuiKeyMsg:
 			ev := m.ev
 			if ev.kind == "ctrl" && ev.value == "c" && tuiCtrlCQuits(cfg, onKeyFn) {
 				return Ok[any, any](struct{}{})
+			}
+			// App.withPaste / App.withMouse: their events go to their own
+			// handler; without one they reach onKey as before.
+			if ev.kind == "paste" && onPasteFn != nil {
+				if appMsg = tuiPasteMsg(onPasteFn, ev); appMsg == nil {
+					continue
+				}
+				break
+			}
+			if ev.kind == "mouse" && onMouseFn != nil {
+				if appMsg = tuiMouseMsg(onMouseFn, ev); appMsg == nil {
+					continue
+				}
+				break
 			}
 			if onLineFn != nil {
 				handled, submitted, text := tuiLineEdit(&line, ev)

@@ -683,7 +683,11 @@ sets the lone-Esc wait with `App.withEscapeTimeout 10` (milliseconds, 0 to
 changed. `App.withCtrlCAsKey` hands Ctrl-C to the key handler instead of quitting,
 and when stdin is not a terminal `App.run` fails with the classified error
 `"tui"` / `"NotATerminal"`, which `Task.onError` can turn into a fallback. `Sub.onQuitSignal` lets
-`update` save unsaved work on SIGHUP or SIGTERM before the program ends. See `docs/skytui/overview.md`.
+`update` save unsaved work on SIGHUP or SIGTERM before the program ends. Return
+`App.suspend` from `update` (for example on Ctrl-Z) to suspend to the shell;
+`Sub.onResume` tells `update` the program runs again. `App.withPaste` and
+`App.withMouse` turn bracketed paste and mouse tracking on and deliver typed
+Msgs. See `docs/skytui/overview.md`.
 
 ## Client targets — same source, no `Std.Spa` entry
 

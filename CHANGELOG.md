@@ -77,6 +77,27 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   the terminal and exits 129 / 143 / 130
   (`System.exit 0` quits sooner; a second signal exits at once). Without the
   subscription these signals end the program at once, as before.
+- **`App.suspend` and `Sub.onResume` (#464).** A full-screen terminal app
+  reads Ctrl-Z as a key, so it had no way to suspend to the shell. Return
+  `App.suspend` from `update` and the runtime gives the terminal back
+  (cooked mode, the main screen, the cursor shown in its default shape, the
+  mouse and paste modes off), stops the process group, and on `fg` takes the
+  terminal again, repaints the whole frame and sends `Sub.onResume`'s Msg. A
+  SIGTSTP from outside (`kill -TSTP`) suspends the same way, and after a
+  SIGSTOP from outside the runtime repaints on SIGCONT. In a process group no
+  job control shell started, the program does not stop (nothing could resume
+  it). On Windows and off `terminal:tui` the command does nothing.
+- **`App.withPaste` and `App.withMouse` for a `String` view (#465).** Only
+  the `Std.Ui` terminal loop turned bracketed paste and mouse tracking on. An
+  `App.tui` app now opts in: `withPaste` hands each paste to its handler as
+  one `String` (line breaks as `"\n"`, other control characters as `·`), and
+  `withMouse` hands each press, release, drag and wheel event to its handler
+  as an `App.MouseEvent` (`action`, `button`, `col`, `row`, from 0, and the
+  modifiers). On an `App.app` view the handlers get the events the view does
+  not use (a paste with no text input focused) and every mouse event. The
+  runtime turns every mouse and paste mode off on every exit (quit, Ctrl-C,
+  `System.exit`, a panic, SIGTERM, SIGHUP, `Sub.onQuitSignal`) and while the
+  app is suspended, also when the app turned a mode on itself.
 - **A terminal app started without a terminal fails with an error it can
   handle (#458).** When stdin is not a terminal (or `TERM` cannot render
   ANSI), `App.run` fails with an `Io` error of domain `"tui"` and code

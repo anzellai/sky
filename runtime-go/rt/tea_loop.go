@@ -53,6 +53,9 @@ type teaLoop struct {
 	// wake is signalled (non-blocking) whenever an in-flight effect
 	// finishes, so a loop waiting to exit re-checks idleness.
 	wake chan struct{}
+	// suspendable: a full-screen terminal loop that runs App.suspend
+	// (tuiSuspendMsg). Other loops (Sky.Cli, Sky.Webview) ignore it.
+	suspendable bool
 }
 
 func newTeaLoop(msgCh chan any, updateFn, guardFn any, dur *durableCtx) *teaLoop {
@@ -122,6 +125,18 @@ func (l *teaLoop) runCmd(cmd any) {
 	case "island":
 		// Cmd.toIsland: a terminal target renders no widget islands, so a
 		// command for one has no receiver.
+	case "suspend":
+		// App.suspend: the full-screen terminal loop suspends on its own
+		// goroutine, after the update that asked, so no frame is drawn
+		// while the terminal is given back. Elsewhere it does nothing.
+		if !l.suspendable {
+			return
+		}
+		l.inflight.Add(1)
+		safeGo("App.suspend", func() {
+			defer l.effectDone()
+			l.send(tuiSuspendMsg{})
+		})
 	case "nav", "scroll":
 		// Std.Nav: a terminal (or a plain webview window) has no address
 		// bar or browser scrolling box, so these commands have no receiver.

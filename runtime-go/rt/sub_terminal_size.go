@@ -87,3 +87,49 @@ func quitSignalToMsg(sub any) any {
 	}
 	return nil
 }
+
+// Sub_onResume builds the "resume" Sub. Sky-side surface:
+//
+//	Std.Sub.onResume : msg -> Sub msg
+//
+// On `terminal:tui` the loop sends `msg` each time the program runs again
+// after a stop: an App.suspend, a SIGTSTP from outside, or a SIGSTOP from
+// outside, each followed by SIGCONT (`fg`). The runtime has already taken
+// the terminal again and repainted the frame; the Msg is for work such as
+// reading again a file another program changed meanwhile. Other targets, and
+// an OS with no job control (Windows), never send it.
+func Sub_onResume(msg any) SkySub {
+	return subT{kind: "resume", toMsg: msg}
+}
+
+// resumeMsgOf finds the "resume" leaf of a Sub tree; several leaves: the
+// last one wins.
+func resumeMsgOf(sub any) any {
+	StackGuard()
+	s, ok := sub.(subT)
+	if !ok {
+		return nil
+	}
+	switch s.kind {
+	case "resume":
+		return s.toMsg
+	case "batch":
+		var found any
+		for _, c := range s.batch {
+			if f := resumeMsgOf(c); f != nil {
+				found = f
+			}
+		}
+		return found
+	}
+	return nil
+}
+
+// Tui_suspend is App.suspend: a Cmd that suspends a terminal app to the
+// shell, as Ctrl-Z does in a cooked terminal (tuiSuspendProcess). On
+// `terminal:tui` on a Unix it gives the terminal back, stops the process
+// group, and on `fg` takes the terminal again and repaints. On every other
+// target, and on an OS with no job control (Windows), it does nothing.
+func Tui_suspend() SkyCmd {
+	return cmdT{kind: "suspend"}
+}

@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3606,
+    "stdlib_entries": 3611,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -22106,12 +22106,13 @@
           ]
         },
         "Std.App": {
-          "count": 45,
+          "count": 49,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
             "DurableWiring",
             "MobileOpts",
+            "MouseEvent",
             "TabletOpts",
             "TerminalOpts",
             "WebOpts",
@@ -22126,6 +22127,7 @@
             "mobileDefaults",
             "runLiveWindow",
             "spaRoute",
+            "suspend",
             "tabletDefaults",
             "terminalDefaults",
             "withAppUrl",
@@ -22144,6 +22146,8 @@
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
+            "withMouse",
+            "withPaste",
             "withPersistExclude",
             "withPublicEgress",
             "withPublicRpc",
@@ -22830,9 +22834,10 @@
           ]
         },
         "Std.Sub": {
-          "count": 2,
+          "count": 3,
           "symbols": [
             "onQuitSignal",
+            "onResume",
             "terminalSize"
           ]
         },
@@ -23122,8 +23127,8 @@
           ]
         }
       },
-      "count": 1019,
-      "pct_of_denominator": 28.3
+      "count": 1024,
+      "pct_of_denominator": 28.4
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23785,7 +23790,7 @@
           ]
         },
         "Std.App": {
-          "count": 48,
+          "count": 52,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23793,6 +23798,7 @@
             "DurableWiring",
             "HasFallback",
             "MobileOpts",
+            "MouseEvent",
             "SessionTransport",
             "TabletOpts",
             "TerminalOpts",
@@ -23808,6 +23814,7 @@
             "mobileDefaults",
             "runLiveWindow",
             "spaRoute",
+            "suspend",
             "tabletDefaults",
             "terminalDefaults",
             "withAppUrl",
@@ -23826,6 +23833,8 @@
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
+            "withMouse",
+            "withPaste",
             "withPersistExclude",
             "withPublicEgress",
             "withPublicRpc",
@@ -24585,10 +24594,11 @@
           ]
         },
         "Std.Sub": {
-          "count": 3,
+          "count": 4,
           "symbols": [
             "ConnectionState",
             "onQuitSignal",
+            "onResume",
             "terminalSize"
           ]
         },
@@ -24893,8 +24903,8 @@
           ]
         }
       },
-      "count": 1140,
-      "pct_of_denominator": 31.6
+      "count": 1145,
+      "pct_of_denominator": 31.7
     }
   },
   "units": [

@@ -58,6 +58,8 @@ pub fn is_nullary_kernel_value(module: &str, func: &str) -> bool {
             | ("Array", "empty")
             | ("Cmd", "none")
             | ("Nav", "scrollToTop")
+            // `App.suspend : Cmd msg` (v0.34.4), `func Tui_suspend() SkyCmd`.
+            | ("Tui", "suspend")
             | ("Sub", "none")
             | ("Uuid", "v4")
             | ("Uuid", "v7")
@@ -777,6 +779,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Sub", "viewport", "rt.Sub_viewport"),
     ("Sub", "terminalSize", "rt.Sub_terminalSize"),
     ("Sub", "onQuitSignal", "rt.Sub_onQuitSignal"),
+    ("Sub", "onResume", "rt.Sub_onResume"),
     ("Sub", "onQuery", "rt.Sub_onQuery"),
     ("Sub", "subscribeStream", "rt.Sub_subscribeStream"),
     ("HttpStream", "open", "rt.HttpStream_open"),

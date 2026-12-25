@@ -558,7 +558,12 @@ the same target a bare `sky build` builds (`--target`, else `[app] target`, else
 hand-authored terminal `view : model -> String` use **`App.cli`** (line-oriented)
 or **`App.tui`** (full-screen) — terminal-only, so pin the backend with `[app]
 target = "terminal:cli"` (or `"terminal:tui"`) in `sky.toml` and a bare `sky
-build`/`run` picks it. See `docs/skyapp/overview.md` + `sky doc Std.App`.
+build`/`run` picks it. A full-screen app gets Ctrl-Z as a key: return
+`App.suspend` from `update` to suspend to the shell (`Sub.onResume msg` when
+it runs again; a no-op on Windows), and opt in to typed paste and mouse Msgs
+with `App.withPaste` / `App.withMouse` (`App.MouseEvent`). The runtime turns
+every mouse and paste mode off on every exit and while suspended. See
+`docs/skyapp/overview.md` + `sky doc Std.App`.
 
 ### Pinned defaults — the preferred way to write Sky
 

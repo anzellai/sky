@@ -293,13 +293,13 @@ func tuiAppRun(cfg any) any {
 	state.altScreen = true
 	fmt.Print(tuiHideCursor)
 	state.cursorHidden = true
-	// Enable SGR mouse mode (button presses + releases, no drag for v1)
-	// + bracketed paste so multi-line paste arrives as a single event
-	// instead of N separate Enter keystrokes.
-	fmt.Print("\x1b[?1000h\x1b[?1006h")
-	state.mouseEnabled = true
-	fmt.Print("\x1b[?2004h")
-	state.bracketedPaste = true
+	// Enable SGR mouse mode (button presses + releases; button drag too
+	// when the app takes mouse events, App.withMouse) + bracketed paste so
+	// multi-line paste arrives as a single event instead of N separate
+	// Enter keystrokes.
+	state.modes = tuiModeEscapes(true, fieldOrNil(cfg, "OnMouse") != nil, true)
+	state.mouseEnabled, state.bracketedPaste = true, true
+	fmt.Print(state.modes)
 
 	return tuiAppLoop(cfg, fd, canvas, initFn, updateFn, viewFn, subsFn, onKeyFn, guardFn)
 }

@@ -2974,6 +2974,8 @@ const SPA_IGNORED_BUILDERS: &[&str] = &[
     "withOnKey",
     "withEscapeTimeout",
     "withCtrlCAsKey",
+    "withPaste",
+    "withMouse",
     "withDurable",
     "withDurableId",
     "withDirectSend",

@@ -901,6 +901,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "onQuery",
             "terminalSize",
             "onQuitSignal",
+            "onResume",
         ],
     ),
     (

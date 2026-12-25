@@ -81,6 +81,8 @@ type subManager struct {
 	sizeToMsg any
 	// quitToMsg is the toMsg of the Sub.onQuitSignal leaf, or nil.
 	quitToMsg any
+	// resumeMsg is the Msg of the Sub.onResume leaf, or nil.
+	resumeMsg any
 	// wake (may be nil) is signalled when a source runner ends on its own,
 	// so a Sky.Cli loop waiting to exit re-checks whether anything is left.
 	wake chan struct{}
@@ -97,12 +99,13 @@ func (m *subManager) update(subsFn, model any) {
 	desiredEvery := map[int][]any{}
 	desiredTopics := map[string]any{}
 	desiredSources := map[string]subT{}
-	var sizeToMsg, quitToMsg any
+	var sizeToMsg, quitToMsg, resumeMsg any
 	if subsFn != nil {
 		tree := SkyCall(subsFn, model)
 		collectTeaSubs(tree, desiredEvery, desiredTopics, desiredSources)
 		sizeToMsg = terminalSizeToMsg(tree)
 		quitToMsg = quitSignalToMsg(tree)
+		resumeMsg = resumeMsgOf(tree)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -125,6 +128,14 @@ func (m *subManager) update(subsFn, model any) {
 	m.topics = desiredTopics
 	m.sizeToMsg = sizeToMsg
 	m.quitToMsg = quitToMsg
+	m.resumeMsg = resumeMsg
+}
+
+// onResumeMsg is the Msg of the current Sub.onResume leaf, or nil.
+func (m *subManager) onResumeMsg() any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.resumeMsg
 }
 
 // quitSignalToMsg is the toMsg of the current Sub.onQuitSignal leaf, or nil.
