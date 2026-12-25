@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2404,
+      "expected_assertions": 2423,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -1052,12 +1052,6 @@
           "tests/conformance"
         ]
       },
-      "Std.Config": {
-        "path": "apps/relay",
-        "units": [
-          "apps:relay"
-        ]
-      },
       "Std.Crypto.Kx.Hybrid": {
         "path": "tests/Crypto",
         "units": [
@@ -1158,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3591,
+    "stdlib_entries": 3600,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -14638,14 +14632,25 @@
             "by": "apps:relay (gate `apps-relay`)",
             "class": "Falsified",
             "strength": 4
+          },
+          {
+            "by": "tests/conformance (gate `conformance`)",
+            "class": "Falsified",
+            "strength": 4
           }
         ],
         "strength": 4
       },
       "cover_today": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Asserted",
+        "evidence": [
+          {
+            "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
+            "class": "Asserted",
+            "strength": 3
+          }
+        ],
+        "strength": 3
       },
       "description": "the Std.Config public API",
       "id": "stdlib.Std.Config",
@@ -21582,9 +21587,10 @@
           ]
         },
         "Sky.Core.Io": {
-          "count": 3,
+          "count": 4,
           "symbols": [
             "readLine",
+            "readLineMaybe",
             "writeStderr",
             "writeStdout"
           ]
@@ -22100,7 +22106,7 @@
           ]
         },
         "Std.App": {
-          "count": 43,
+          "count": 44,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -22130,6 +22136,7 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
@@ -22821,6 +22828,12 @@
             "withRoutes"
           ]
         },
+        "Std.Sub": {
+          "count": 1,
+          "symbols": [
+            "terminalSize"
+          ]
+        },
         "Std.Sync": {
           "count": 2,
           "symbols": [
@@ -23107,8 +23120,8 @@
           ]
         }
       },
-      "count": 1014,
-      "pct_of_denominator": 28.2
+      "count": 1017,
+      "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23214,9 +23227,10 @@
           ]
         },
         "Sky.Core.Io": {
-          "count": 3,
+          "count": 4,
           "symbols": [
             "readLine",
+            "readLineMaybe",
             "writeStderr",
             "writeStdout"
           ]
@@ -23769,7 +23783,7 @@
           ]
         },
         "Std.App": {
-          "count": 46,
+          "count": 47,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23802,6 +23816,7 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
@@ -24567,9 +24582,10 @@
           ]
         },
         "Std.Sub": {
-          "count": 1,
+          "count": 2,
           "symbols": [
-            "ConnectionState"
+            "ConnectionState",
+            "terminalSize"
           ]
         },
         "Std.Sync": {
@@ -24873,7 +24889,7 @@
           ]
         }
       },
-      "count": 1135,
+      "count": 1138,
       "pct_of_denominator": 31.6
     }
   },
@@ -27196,12 +27212,12 @@
       "db_drivers": [],
       "gate": "conformance",
       "id": "tests/conformance",
-      "modules_imported": 67,
+      "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1073,
-      "refs_qualified": 1046,
+      "refs_generous": 1085,
+      "refs_qualified": 1058,
       "role": "Conformance",
-      "sky_files": 71,
+      "sky_files": 73,
       "sky_toml_sections": []
     }
   ]

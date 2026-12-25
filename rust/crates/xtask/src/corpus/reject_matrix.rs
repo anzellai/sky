@@ -235,7 +235,7 @@ fn defect(defect: &str, rimport: &str) -> (Side, Side, &'static str) {
         // precedence rule in `ty::reject_corpus` requires — a gate must not
         // punish a diagnostic improvement.
         "arity_over" => (
-            Side::new(ADD, "String.fromInt (add knownName 2)"),
+            Side::new(ADD, "String.fromInt (add knownName 2 3)"),
             Side::new(ADD, "String.fromInt (add knownName 2)"),
             "E2007",
         ),

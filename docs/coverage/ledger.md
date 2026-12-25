@@ -27,15 +27,15 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `weaker` | 0 |
 | corpus units | 177 |
 | stdlib modules (denominator) | 147 |
-| stdlib entries (denominator) | 3591 |
+| stdlib entries (denominator) | 3600 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 9 | 6.1% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1135 | 31.6% |
-| symbols unreferenced under the generous rule | 1014 | 28.2% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1138 | 31.6% |
+| symbols unreferenced under the generous rule | 1017 | 28.3% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover
@@ -58,7 +58,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 20 |
+| stdlib modules owned by exactly one unit of any role | 19 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **1** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -230,7 +230,7 @@ None.
 | `stdlib.Std.Cmd` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Codec` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Compression` | stdlib | Asserted | Falsified | stronger |
-| `stdlib.Std.Config` | stdlib | None | Falsified | stronger |
+| `stdlib.Std.Config` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Cpace` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Kdf` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Std.Crypto.Kx` | stdlib | Asserted | Falsified | stronger |

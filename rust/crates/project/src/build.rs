@@ -6222,7 +6222,7 @@ mod stdlib_parse_tests {
         std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
         std::fs::write(
             &lib,
-            "module Std.Broken exposing (total)\n\n\ntotal : List Int -> Int\ntotal xs =\n    List.foldl (+) 0 xs\n",
+            "module Std.Broken exposing (total)\n\n\ntotal : List Int -> Int\ntotal xs =\n    List.foldl (+ 1) 0 xs\n",
         )
         .unwrap();
         let app = root.join("app");
