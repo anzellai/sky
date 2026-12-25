@@ -51,3 +51,45 @@ slow-timeout = { period = "120s", terminate-after = 4 }
 [[profile.default.overrides]]
 filter = 'binary(spa_split_flow) + binary(spa_target_flow) + binary(std_app_flow) + binary(cross_replica_session_flow) + binary(auth_sliding_flow) + binary(auth_revocation_flow) + binary(db_cluster_flow) + binary(doc_flow) + binary(ai_serve_flow) + binary(ai_cloud_train_flow)'
 test-group = 'serial-servers'
+
+# The longest tests start FIRST in their shard (#472). nextest starts tests in
+# list order, so a 250-380 s test that `slice` placed two thirds into its shard
+# started after most of the shard had run and set the shard's tail (run
+# 51825248514: auto_codec_flow at 377 s started as test 89 of 99 and its shard
+# took 500 s of test time against 250-430 s for most others). Priority changes
+# only the ORDER inside a shard, never which shard a test is in or whether it
+# runs. The lists are the tests measured at 160 s or more (100) and 100-160 s
+# (50) on two rust-ci runs (51814917084, 51825248514); a test missing here
+# only starts in list order, as before.
+[[profile.default.overrides]]
+filter = '''
+    (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
+  | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
+  | (binary(spa_split_front_end_memory) & test(=large_spa_split_front_end_memory))
+  | (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
+  | (binary(recursion_depth_guard_flow) & test(=every_measured_recursion_frame_fits_the_limit))
+  | (binary(stdlib_type_name_capture_flow) & test(=a_project_type_named_like_any_stdlib_type_never_captures_a_stdlib_value))
+  | (binary(ai_device_flow) & test(=a_web_app_build_splits_the_device_kernels_and_serves_the_offer))
+  | (binary(build_stamp_flow) & test(=archive_build_with_ci_sha_then_plain_go_build_reports_the_commit))
+  | (binary(spa_lowering_error_flow) & test(=check_and_build_agree_wherever_the_lowering_error_sits))
+'''
+priority = 100
+
+[[profile.default.overrides]]
+filter = '''
+    (binary(hof_dispatch_shape) & test(=list_hof_over_a_known_element_type_does_not_allocate_per_element))
+  | (binary(hof_dispatch_shape) & test(=hof_callback_costs_no_reflect_allocation_per_element))
+  | (binary(recursion_depth_guard_flow) & test(=every_emitted_frame_is_at_most_64_kib))
+  | (binary(build_stamp_flow) & test(=overrides_and_user_ldflags_take_precedence))
+  | (binary(app_builders_reach_web_app) & test(=every_app_builder_reaches_the_web_app_backend))
+  | (binary(spa_lowering_error_flow) & test(=a_std_app_lowering_error_is_reported_at_the_users_line))
+  | (binary(spa_error_redaction_flow) & test(=the_first_paint_seed_and_a_record_answer_redact_an_error_in_production))
+  | (binary(spa_error_redaction_flow) & test(=production_redacts_internal_errors_and_dev_keeps_the_text))
+  | (binary(go_build_cache_flow) & test(=every_go_build_trims_paths))
+  | (binary(go_graph_offline_flow) & test(=a_build_after_install_needs_no_network_when_a_dependency_raises_a_runtime_module))
+  | (binary(ai_pipeline_flow) & test(=the_lifecycle_runs_through_the_cli_against_the_engine))
+  | (binary(pinned_repros_flow) & test(=every_pinned_repro_builds_and_prints_its_expected_stdout))
+  | (binary(db_check_flow) & test(=sqlite_ledger_states_and_write_matches_gen))
+  | (binary(json_format_flow) & test(=spa_build_json_reports_every_diagnostic))
+'''
+priority = 50

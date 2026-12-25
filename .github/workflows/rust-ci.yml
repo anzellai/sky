@@ -416,8 +416,8 @@ jobs:
   # NOT repeated (test-rest's `--all-targets` clippy and `--workspace --doc`
   # already cover sky). Setup-dependent (needs: setup) — NOT in
   # SETUP_INDEPENDENT_JOBS.
-  # test-sky is SHARDED across twelve sibling jobs (`test-sky`, `test-sky-2` ..
-  # `test-sky-12`), `cargo nextest --partition slice:1/12` .. `12/12`.
+  # test-sky is SHARDED across eighteen sibling jobs (`test-sky`, `test-sky-2` ..
+  # `test-sky-18`), `cargo nextest --partition slice:1/18` .. `18/18`.
   # nextest partitions at TEST granularity, so it is disjoint-and-total by
   # construction (every non-ignored test runs in exactly one shard, no manifest
   # to maintain). `count` (round-robin over the sorted test list) — not `hash`
@@ -438,7 +438,8 @@ jobs:
   # 3-shard split reached ~1006-1035s at v0.25.1; the 5th when v0.27.0's tests
   # took the slowest of four to 979s; seven since the serial-servers group
   # was measured as the per-shard pole (see `test-sky-5`); nine since seven
-  # reached 955-1003s on main (see `test-sky-8`).
+  # reached 955-1003s on main (see `test-sky-8`); twelve at v0.33.0 (see
+  # `test-sky-10`); eighteen at v0.34.4 (see `test-sky-13`).
   # Nine explicitly-named jobs, NOT a `matrix` (a matrix leg reports to the REST
   # API as `name (leg)`, and the budget assertion matches whole space-separated
   # job names — a name with a space could never match SETUP_INDEPENDENT_JOBS).
@@ -495,10 +496,10 @@ jobs:
       # test -p sky` never ran any, and nextest (unit + integration) covers
       # exactly what the old `cargo test -p sky` did. No `--doc` step (it would
       # error "no library targets found").
-      - name: Tests — sky crate shard 1/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 1/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:1/12
+        run: cargo nextest run -p sky --locked --partition slice:1/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -549,10 +550,10 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 2/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 2/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:2/12
+        run: cargo nextest run -p sky --locked --partition slice:2/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -603,10 +604,10 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 3/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 3/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:3/12
+        run: cargo nextest run -p sky --locked --partition slice:3/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -662,10 +663,10 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 4/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 4/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:4/12
+        run: cargo nextest run -p sky --locked --partition slice:4/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -726,16 +727,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 5/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 5/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:5/12
+        run: cargo nextest run -p sky --locked --partition slice:5/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 6/12 (see test-sky-5 for why the shard count grew).
+  # test-sky shard 6/18 (see test-sky-5 for why the shard count grew).
   test-sky-6:
     runs-on: ubuntu-latest
     outputs:
@@ -781,16 +782,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 6/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 6/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:6/12
+        run: cargo nextest run -p sky --locked --partition slice:6/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 7/12 (see test-sky-5 for why the shard count grew).
+  # test-sky shard 7/18 (see test-sky-5 for why the shard count grew).
   test-sky-7:
     runs-on: ubuntu-latest
     outputs:
@@ -836,10 +837,10 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 7/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 7/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:7/12
+        run: cargo nextest run -p sky --locked --partition slice:7/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -898,16 +899,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 8/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 8/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:8/12
+        run: cargo nextest run -p sky --locked --partition slice:8/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 9/12 (see test-sky-10 for why the shard count grew to twelve).
+  # test-sky shard 9/18 (see test-sky-10 for why the shard count grew to twelve).
   test-sky-9:
     runs-on: ubuntu-latest
     outputs:
@@ -953,16 +954,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 9/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 9/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:9/12
+        run: cargo nextest run -p sky --locked --partition slice:9/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 10/12. Twelve since v0.33.0: with nine, shards took 945s to
+  # test-sky shard 10/18. Twelve since v0.33.0: with nine, shards took 945s to
   # 996s against the T1 ceiling of 990s.
   test-sky-10:
     runs-on: ubuntu-latest
@@ -1009,16 +1010,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 10/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 10/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:10/12
+        run: cargo nextest run -p sky --locked --partition slice:10/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 11/12. Twelve since v0.33.0: with nine, shards took 945s to
+  # test-sky shard 11/18. Twelve since v0.33.0: with nine, shards took 945s to
   # 996s against the T1 ceiling of 990s.
   test-sky-11:
     runs-on: ubuntu-latest
@@ -1065,16 +1066,16 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 11/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 11/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:11/12
+        run: cargo nextest run -p sky --locked --partition slice:11/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # test-sky shard 12/12. Twelve since v0.33.0: with nine, shards took 945s to
+  # test-sky shard 12/18. Twelve since v0.33.0: with nine, shards took 945s to
   # 996s against the T1 ceiling of 990s.
   test-sky-12:
     runs-on: ubuntu-latest
@@ -1121,10 +1122,349 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - name: Tests — sky crate shard 12/12 (nextest partition; postgres-live + integration)
+      - name: Tests — sky crate shard 12/18 (nextest partition; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:12/12
+        run: cargo nextest run -p sky --locked --partition slice:12/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shards 13/18 to 18/18. Eighteen since v0.34.4 (#472): with twelve,
+  # the slowest shard took 900-1070 s against the 990 s ceiling on runner
+  # variance alone (run 51825248514: test-sky 1006 s, test-sky-11 1068 s). The
+  # time of a shard is a FIXED ~270-370 s `cargo nextest` compile of all 143
+  # test binaries (it does not shard) plus the test wall, which was 250-530 s
+  # and is set by the larger of the shard's serial-servers chain (170-530 s)
+  # and its CPU sum over the runner's cores (620-1550 s of test time). Eighteen
+  # slices cut both to ~2/3; the heaviest tests also start first now
+  # (`priority` in rust/.config/nextest.toml), so a 250-380 s test no longer
+  # starts two thirds into a shard and sets its tail. The ceiling is NOT raised.
+  test-sky-13:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 13/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:13/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shard 14/18 (see test-sky-13 for why the shard count grew).
+  test-sky-14:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 14/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:14/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shard 15/18 (see test-sky-13 for why the shard count grew).
+  test-sky-15:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 15/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:15/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shard 16/18 (see test-sky-13 for why the shard count grew).
+  test-sky-16:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 16/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:16/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shard 17/18 (see test-sky-13 for why the shard count grew).
+  test-sky-17:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 17/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:17/18
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # test-sky shard 18/18 (see test-sky-13 for why the shard count grew).
+  test-sky-18:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Tests — sky crate shard 18/18 (nextest partition; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run -p sky --locked --partition slice:18/18
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -1429,7 +1769,7 @@ jobs:
       # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
       # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
       go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
-    # SHARD 0 of 3. The whole corpus was ~76s workspace build + ~59s cache restore
+    # SHARD 0 of 4. The whole corpus was ~76s workspace build + ~59s cache restore
     # + ~544s build-run + the four runtime gates (~90s WARM) ≈ 13 min — the slowest
     # setup-independent job, and the one whose per-example `go build` variance kept
     # tripping the T1 tier ceiling. At 2 shards this job + `build-corpus-2` still
@@ -1440,6 +1780,14 @@ jobs:
     # build + the runtime gates over ITS third (warm cache), and `build_run_gate`'s
     # `shards_are_disjoint_and_total` (tested for n in 1..=4) proves the thirds
     # union to the whole corpus with no example gated twice or dropped.
+    #
+    # FOUR shards since v0.34.4 (#472): with three, `build-corpus-2` took
+    # 580-1009 s, its build-run step 328 s and 663 s in two runs with the same
+    # Go cache key, because the index interleave put 13-skyshop, 16-skychess,
+    # 19-skyforum, 25-sky-console, 34-multi-tier-console and
+    # 37-composite-live-shop all in shard 1/3 (shard 0/3 measured 205-242 s,
+    # 2/3 301-304 s). A quarter of the corpus per shard spreads them and cuts
+    # the build-run step to ~1/4 of ~950 s.
     #
     # 18-min timeout stays: the fixed per-job costs (workspace build + cache
     # restore + the four runtime gates) do NOT shard, so a shard is ~600s, not the
@@ -1478,22 +1826,22 @@ jobs:
       - name: Reclaim runner disk before corpus build
         working-directory: .
         run: bash scripts/ci/reclaim-runner-disk.sh
-      - name: Gate — build-run shard 0/3 (emit + go build; FFI skipped)
-        run: cargo run -q -p xtask -- build-run --all --shard=0/3
+      - name: Gate — build-run shard 0/4 (emit + go build; FFI skipped)
+        run: cargo run -q -p xtask -- build-run --all --shard=0/4
       # The runtime gates live HERE, with `build-run --all`, and that placement
       # is load-bearing rather than tidy. They re-run the SAME examples, so the
       # `go build` cache the step above just filled is what makes them cheap
       # (splitting them off measured +613s of cold rebuilds to save 544s). They
       # take the SAME `--shard` so each gate covers this shard's half; the union
       # across both jobs is every example.
-      - name: Gate — golden (runtime-correctness, CLI subset), shard 0/3
-        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=0/3
-      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 0/3
-        run: cargo run -q -p xtask -- build-run --shape live --run --shard=0/3
-      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 0/3
-        run: cargo run -q -p xtask -- build-run --shape http --run --shard=0/3
-      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 0/3
-        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=0/3
+      - name: Gate — golden (runtime-correctness, CLI subset), shard 0/4
+        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=0/4
+      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 0/4
+        run: cargo run -q -p xtask -- build-run --shape live --run --shard=0/4
+      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 0/4
+        run: cargo run -q -p xtask -- build-run --shape http --run --shard=0/4
+      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 0/4
+        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=0/4
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -1510,8 +1858,8 @@ jobs:
             ${{ github.workspace }}/.gomodcache
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-  # ── build-corpus SHARD 1 of 3 (fan-out sibling of build-corpus) ─────────────
-  # Byte-identical to build-corpus but `--shard=1/3`. Kept a separate job (not a
+  # ── build-corpus SHARD 1 of 4 (fan-out sibling of build-corpus) ─────────────
+  # Byte-identical to build-corpus but `--shard=1/4`. Kept a separate job (not a
   # `matrix`) because `assert-tier-budget.sh` exact-matches job names in
   # SETUP_INDEPENDENT_JOBS, and a matrix leg reports as "build-corpus (1)" (with a
   # space) — the same reason repro/repro-2 + macos-determinism/-2 are separate.
@@ -1558,23 +1906,23 @@ jobs:
       - name: Reclaim runner disk before corpus build
         working-directory: .
         run: bash scripts/ci/reclaim-runner-disk.sh
-      - name: Gate — build-run shard 1/3 (emit + go build; FFI skipped)
-        run: cargo run -q -p xtask -- build-run --all --shard=1/3
-      - name: Gate — golden (runtime-correctness, CLI subset), shard 1/3
-        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=1/3
-      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 1/3
-        run: cargo run -q -p xtask -- build-run --shape live --run --shard=1/3
-      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 1/3
-        run: cargo run -q -p xtask -- build-run --shape http --run --shard=1/3
-      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 1/3
-        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=1/3
+      - name: Gate — build-run shard 1/4 (emit + go build; FFI skipped)
+        run: cargo run -q -p xtask -- build-run --all --shard=1/4
+      - name: Gate — golden (runtime-correctness, CLI subset), shard 1/4
+        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=1/4
+      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 1/4
+        run: cargo run -q -p xtask -- build-run --shape live --run --shard=1/4
+      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 1/4
+        run: cargo run -q -p xtask -- build-run --shape http --run --shard=1/4
+      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 1/4
+        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=1/4
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # ── build-corpus SHARD 2 of 3 (fan-out sibling of build-corpus) ─────────────
-  # Byte-identical to build-corpus but `--shard=2/3`. Separate named job, not a
+  # ── build-corpus SHARD 2 of 4 (fan-out sibling of build-corpus) ─────────────
+  # Byte-identical to build-corpus but `--shard=2/4`. Separate named job, not a
   # `matrix` leg, for the SETUP_INDEPENDENT_JOBS exact-match reason above.
   build-corpus-3:
     runs-on: ubuntu-latest
@@ -1616,16 +1964,74 @@ jobs:
       - name: Reclaim runner disk before corpus build
         working-directory: .
         run: bash scripts/ci/reclaim-runner-disk.sh
-      - name: Gate — build-run shard 2/3 (emit + go build; FFI skipped)
-        run: cargo run -q -p xtask -- build-run --all --shard=2/3
-      - name: Gate — golden (runtime-correctness, CLI subset), shard 2/3
-        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=2/3
-      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 2/3
-        run: cargo run -q -p xtask -- build-run --shape live --run --shard=2/3
-      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 2/3
-        run: cargo run -q -p xtask -- build-run --shape http --run --shard=2/3
-      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 2/3
-        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=2/3
+      - name: Gate — build-run shard 2/4 (emit + go build; FFI skipped)
+        run: cargo run -q -p xtask -- build-run --all --shard=2/4
+      - name: Gate — golden (runtime-correctness, CLI subset), shard 2/4
+        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=2/4
+      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 2/4
+        run: cargo run -q -p xtask -- build-run --shape live --run --shard=2/4
+      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 2/4
+        run: cargo run -q -p xtask -- build-run --shape http --run --shard=2/4
+      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 2/4
+        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=2/4
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # ── build-corpus SHARD 3 of 4 (fan-out sibling of build-corpus) ─────────────
+  # Byte-identical to build-corpus but `--shard=3/4`. Separate named job, not a
+  # `matrix` leg, for the SETUP_INDEPENDENT_JOBS exact-match reason above.
+  build-corpus-4:
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 18
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - run: cargo build --workspace --locked
+      - name: Reclaim runner disk before corpus build
+        working-directory: .
+        run: bash scripts/ci/reclaim-runner-disk.sh
+      - name: Gate — build-run shard 3/4 (emit + go build; FFI skipped)
+        run: cargo run -q -p xtask -- build-run --all --shard=3/4
+      - name: Gate — golden (runtime-correctness, CLI subset), shard 3/4
+        run: cargo run -q -p xtask -- build-run --shape cli --run --golden --shard=3/4
+      - name: Gate — live runtime (Sky.Live start + serve, no panic), shard 3/4
+        run: cargo run -q -p xtask -- build-run --shape live --run --shard=3/4
+      - name: Gate — http runtime (Sky.Http.Server start + serve), shard 3/4
+        run: cargo run -q -p xtask -- build-run --shape http --run --shard=3/4
+      - name: Gate — tui runtime (Sky.Tui start + run, no panic), shard 3/4
+        run: cargo run -q -p xtask -- build-run --shape tui --run --shard=3/4
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -3519,6 +3925,12 @@ jobs:
       - test-sky-10
       - test-sky-11
       - test-sky-12
+      - test-sky-13
+      - test-sky-14
+      - test-sky-15
+      - test-sky-16
+      - test-sky-17
+      - test-sky-18
       - runtime-rt
       - parity-accept
       - parity-reject
@@ -3528,6 +3940,7 @@ jobs:
       - build-corpus
       - build-corpus-2
       - build-corpus-3
+      - build-corpus-4
       - erasure-fuzz
       - erasure-fuzz-2
       - behaviour-docs
@@ -3612,7 +4025,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 test-sky-10 test-sky-11 test-sky-12 runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 test-sky-10 test-sky-11 test-sky-12 test-sky-13 test-sky-14 test-sky-15 test-sky-16 test-sky-17 test-sky-18 runtime-rt licence-gate-linux'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
