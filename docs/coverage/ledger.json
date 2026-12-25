@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3600,
+    "stdlib_entries": 3601,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -22106,7 +22106,7 @@
           ]
         },
         "Std.App": {
-          "count": 44,
+          "count": 45,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -22136,6 +22136,7 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withCtrlCAsKey",
             "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
@@ -23120,7 +23121,7 @@
           ]
         }
       },
-      "count": 1017,
+      "count": 1018,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -23783,7 +23784,7 @@
           ]
         },
         "Std.App": {
-          "count": 47,
+          "count": 48,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23816,6 +23817,7 @@
             "withConsoleOidc",
             "withConsoleOperators",
             "withCsp",
+            "withCtrlCAsKey",
             "withEscapeTimeout",
             "withEventRate",
             "withFrameAncestors",
@@ -24889,7 +24891,7 @@
           ]
         }
       },
-      "count": 1138,
+      "count": 1139,
       "pct_of_denominator": 31.6
     }
   },

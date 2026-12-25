@@ -482,7 +482,7 @@ type App fallback seed page model msg key
 , document : Maybe (model -> List Document.Attribute)
 , guard : Maybe (msg -> model -> Result Error ())
 , onKey : Maybe (key -> msg)
-, terminalInput : TerminalInput_
+, terminalInput : Maybe TerminalInput_
 , onNavigate : Maybe (page -> msg)
 , onRequest : Maybe (Request -> model -> ( model, Cmd msg ))
 , consoleAuth : Maybe (Request -> model -> Task Error (Maybe Console.Identity))
@@ -568,7 +568,7 @@ app cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , terminalInput = noTerminalInput_
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -607,7 +607,7 @@ web cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , terminalInput = noTerminalInput_
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -645,7 +645,7 @@ cli cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , terminalInput = noTerminalInput_
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -686,7 +686,7 @@ tui cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , terminalInput = noTerminalInput_
+        , terminalInput = Nothing
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -1009,9 +1009,9 @@ withOnKey onKey (App a) =
 withEscapeTimeout : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withEscapeTimeout ms (App a) =
     let
-        t = a.terminalInput
+        t = currentTerminalInput_ a.terminalInput
     in
-        App { a | terminalInput = { t | escapeTimeout = Just ms } }
+        App { a | terminalInput = Just { t | escapeTimeout = Just ms } }
 
 
 -- | Hand Ctrl-C to the key handler ([`withOnKey`]) as
@@ -1030,9 +1030,9 @@ withEscapeTimeout ms (App a) =
 withCtrlCAsKey : App fallback seed page model msg key -> App fallback seed page model msg key
 withCtrlCAsKey (App a) =
     let
-        t = a.terminalInput
+        t = currentTerminalInput_ a.terminalInput
     in
-        App { a | terminalInput = { t | ctrlCAsKey = True } }
+        App { a | terminalInput = Just { t | ctrlCAsKey = True } }
 
 -- The terminal key settings of an App: [`withEscapeTimeout`] and
 -- [`withCtrlCAsKey`]. Not exposed.
@@ -1047,6 +1047,19 @@ noTerminalInput_ =
     { escapeTimeout = Nothing, ctrlCAsKey = False }
 
 
+-- The settings so far. The App holds them in a `Maybe` (Nothing until a
+-- terminal builder runs) so that reading the App record narrows no record.
+currentTerminalInput_ : Maybe TerminalInput_ -> TerminalInput_
+currentTerminalInput_ m =
+    case m of
+
+        Just t ->
+            t
+
+        Nothing ->
+            noTerminalInput_
+
+
 -- The Std.Tui config setter behind `withEscapeTimeout`. Not exposed: Std.Tui
 -- is reached only through Std.App.
 tuiWithEscapeTimeout_ : Int -> Tui.AppConfig model msg -> Tui.AppConfig model msg
@@ -1059,9 +1072,10 @@ tuiWithCtrlCAsKey_ =
     Ffi.kernel "Tui_withCtrlCAsKey"
 
 
-applyTerminalInput_ : TerminalInput_ -> Tui.AppConfig model msg -> Tui.AppConfig model msg
-applyTerminalInput_ t cfg =
+applyTerminalInput_ : Maybe TerminalInput_ -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+applyTerminalInput_ m cfg =
     let
+        t = currentTerminalInput_ m
         withEsc =
             case t.escapeTimeout of
 

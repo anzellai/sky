@@ -429,6 +429,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "uncons",
             "foldl",
             "foldr",
+            "map",
             "isEmpty",
             "toBytes",
             "fromBytes",
@@ -500,7 +501,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
         "Dict",
         &[
             "empty", "insert", "get", "remove", "member", "keys", "values", "toList", "fromList",
-            "map", "foldl", "union", "isEmpty", "size",
+            "map", "foldl", "filter", "union", "isEmpty", "size",
         ],
     ),
     (

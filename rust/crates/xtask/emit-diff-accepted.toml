@@ -15663,7 +15663,7 @@ new_sha256 = "9eba1d83edf4886fb1aea3369090c92bbfacaabe4bdca7137597908be91359b7"
 reason = "#229 fix (v0.34.2): a generic def that passes a record field to an erased callee is typed at the argument's instantiation (doc 14 R12, lever 5.5); with the v0.34.2 stack guards and kernel-return reason this line changes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 72-ai-support-desk 510 -> 508"
 
 
-# ---- v0.34.4 (#447): the Std.App record gains escapeTimeout ----
+# ---- v0.34.4 (#447, #457): the Std.App record gains terminalInput ----
 
 # 09-live-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -15671,9 +15671,9 @@ reason = "#229 fix (v0.34.2): a generic def that passes a record field to an era
 base_tag = "v0.32.4"
 project = "examples/09-live-counter"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
 # 10-live-component: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -15681,9 +15681,9 @@ reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.wi
 base_tag = "v0.32.4"
 project = "examples/10-live-component"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
 # 12-skyvote: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -15691,343 +15691,19 @@ reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.wi
 base_tag = "v0.32.4"
 project = "examples/12-skyvote"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
-# 18-job-queue: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/18-job-queue"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 19-skyforum: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/19-skyforum"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 20-cli-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/20-cli-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
-new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 21-tui-stopwatch: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/21-tui-stopwatch"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
-new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 22-tui-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/22-tui-stopwatch-ui"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 23-tui-todo: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/23-tui-todo"
-file = ".skyapp/terminal-tui/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 24-tui-kitchen-sink: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/24-tui-kitchen-sink"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 25-sky-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/25-sky-console"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 26-ui-showcase: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/26-ui-showcase"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 27-multi-session-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/27-multi-session-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 28-streaming-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/28-streaming-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 29-webview-threejs-spike: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/29-webview-threejs-spike"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 31-webview-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/31-webview-stopwatch-ui"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 34-multi-tier-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/34-multi-tier-console"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 37-composite-live-shop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/37-composite-live-shop"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 38-composite-ui-multibackend: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/38-composite-ui-multibackend"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 52-blog-analytics: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/52-blog-analytics"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 61-app-kanban: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/61-app-kanban"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 62-app-notes: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/62-app-notes"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 63-app-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/63-app-chat"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 64-app-native: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/64-app-native"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 67-durable-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/67-durable-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "efe19c46ab16ab566f6e4de96be7452a4b69d7cb917f3ee738ea1aed73d924fd"
-new_sha256 = "9a56e7521d4b5d5e860b54a26b2b7afdd7a325293bf80a32dae14b1fa9f0fe23"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 67-durable-counter: old return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
-#     new return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/67-durable-counter"
-file = ".skyapp/terminal-cli/sky-out/main.go"
-old_sha256 = "0a051973dc03f5189df0313deb4b0449ebfa5c0b4699caf277b60576f96a060c"
-new_sha256 = "cf047153ac9cdac99d9e5baf2da388095b74a716f4280e93196200e82e6934d8"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 72-ai-support-desk: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/72-ai-support-desk"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 73-ai-train: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/73-ai-train"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 74-ai-cloud: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/74-ai-cloud"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 75-ai-everywhere: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/75-ai-everywhere"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 77-demo-expenses: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/77-demo-expenses"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# 78-i18n-booking: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/78-i18n-booking"
-file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "1a352007edefbd71df6bd4723b9dada3de62ee3055e4ccf5f81f00cd368c22e1"
-new_sha256 = "8f6420fb1288fcc5dacf31542a4a56a3b60436ee2a62bbc4d77bb403fe84f4bd"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# billing-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/39-hub-demo/billing-app"
-file = "billing-app/.skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-# frontend-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/39-hub-demo/frontend-app"
-file = "frontend-app/.skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
-
-[[accept_file]]
-base_tag = "v0.32.4"
-project = "bench-spa-24"
-file = ".skyapp/web-app/.split/backend/sky-out/main.go"
-old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
-new_sha256 = "0f6c7aa479ab6f4c9d39d8b3b80d5353a5901fd3b0f95315adbbd064469dd436"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
-[[accept_file]]
-base_tag = "v0.32.4"
-project = "bench-spa-160"
-file = ".skyapp/web-app/.split/backend/sky-out/main.go"
-old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
-new_sha256 = "522f71406eb763984f1ab4445a9f34e318158527cefa37379a34e2bd54b43ca6"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
 # 13-skyshop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 [[accept]]
 base_tag = "v0.32.4"
 project = "examples/13-skyshop"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
 # 16-skychess: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -16035,9 +15711,9 @@ reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.wi
 base_tag = "v0.32.4"
 project = "examples/16-skychess"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
 # 17-skymon: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
 #     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
@@ -16045,7 +15721,331 @@ reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.wi
 base_tag = "v0.32.4"
 project = "examples/17-skymon"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "a069974d26881417b1fd5ce1cc0e00649d7cfa71a17920ada460598a54ef43d9"
-new_sha256 = "b6226619ecc5e7d8525a2d3c9e89a2fd19cedc19573c9d0def65b20179615035"
-reason = "v0.34.4 #447: the Std.App record gains the field escapeTimeout (App.withEscapeTimeout), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go (TestTuiEscapeTimeoutFromConfig)"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
 
+# 18-job-queue: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/18-job-queue"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 19-skyforum: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/19-skyforum"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 20-cli-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/20-cli-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "a7ad8901ed3575c97fcd681c8850a60ebd92f7c60cb6f95b83088242b2bc41ec"
+new_sha256 = "bd090d3dd4f862c58caa4171ee7dbbb0807e6f5a6cb38b6595b12e16cd3e2f6c"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 21-tui-stopwatch: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/21-tui-stopwatch"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "a7ad8901ed3575c97fcd681c8850a60ebd92f7c60cb6f95b83088242b2bc41ec"
+new_sha256 = "bd090d3dd4f862c58caa4171ee7dbbb0807e6f5a6cb38b6595b12e16cd3e2f6c"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 22-tui-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/22-tui-stopwatch-ui"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 23-tui-todo: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/23-tui-todo"
+file = ".skyapp/terminal-tui/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 24-tui-kitchen-sink: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/24-tui-kitchen-sink"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 25-sky-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/25-sky-console"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 26-ui-showcase: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/26-ui-showcase"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 27-multi-session-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/27-multi-session-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 28-streaming-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/28-streaming-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 29-webview-threejs-spike: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/29-webview-threejs-spike"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 31-webview-stopwatch-ui: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/31-webview-stopwatch-ui"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 34-multi-tier-console: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/34-multi-tier-console"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 37-composite-live-shop: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/37-composite-live-shop"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 38-composite-ui-multibackend: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/38-composite-ui-multibackend"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 52-blog-analytics: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/52-blog-analytics"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 61-app-kanban: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/61-app-kanban"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 62-app-notes: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/62-app-notes"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 63-app-chat: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/63-app-chat"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 64-app-native: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/64-app-native"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 67-durable-counter: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/67-durable-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "a7ad8901ed3575c97fcd681c8850a60ebd92f7c60cb6f95b83088242b2bc41ec"
+new_sha256 = "bd090d3dd4f862c58caa4171ee7dbbb0807e6f5a6cb38b6595b12e16cd3e2f6c"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 67-durable-counter: old return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
+#     new return Std_App_App_App(func() struct{ Admission rt.SkyMaybe[Std_Admission_Policy]; Base Std_App_Base...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/67-durable-counter"
+file = ".skyapp/terminal-cli/sky-out/main.go"
+old_sha256 = "bf07e5425f628ab927d079a5252c0bcd2f22365df83e89b5c4da0ad78ad57892"
+new_sha256 = "6fb19688c8adc2eea9aaa625284c5198fd4bbab13fa083a271f1dc005f4b57c8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 72-ai-support-desk: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/72-ai-support-desk"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 73-ai-train: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/73-ai-train"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 74-ai-cloud: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/74-ai-cloud"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 75-ai-everywhere: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/75-ai-everywhere"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 77-demo-expenses: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/77-demo-expenses"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# 78-i18n-booking: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/78-i18n-booking"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "55a786d294987ce95966ea8a608c305c920b0f5887e14a442264f5d2f144d5de"
+new_sha256 = "e0832ba30da48cbcd4b995e544e73c0093e55fc73a56ccae50e723c5a9c1a0c1"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# billing-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/39-hub-demo/billing-app"
+file = "billing-app/.skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+# frontend-app: old return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+#     new return Std_App_App_App(struct{ Admission any; Base any; Configs any; ConsoleAuth any; Document any; ...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/39-hub-demo/frontend-app"
+file = "frontend-app/.skyapp/web/sky-out/main.go"
+old_sha256 = "24a033cc90a276694507c4d78b8d3c3bbb29a4ec5e7035d144b7411628402ae8"
+new_sha256 = "e1ea75850912493321123fe8d3cddccbd94d42f7ff6ead7c4479195d68e43ff8"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so the App struct line of every Std.App program changes on both sides; the base and tree still differ on it only by the earlier accepted change. Tests: runtime-go/rt/tui_string_view_test.go, runtime-go/rt/tui_ctrlc_tty_test.go"
+
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-24"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "4bedab5ba5c4c9224838afac34480f5eb0d81980cb3a09301c43995e5f27a3c9"
+new_sha256 = "80cf8e0c71b842391950b09a3e7006ab2282995fb2d40e298d8d2ad4c88c7319"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
+[[accept_file]]
+base_tag = "v0.32.4"
+project = "bench-spa-160"
+file = ".skyapp/web-app/.split/backend/sky-out/main.go"
+old_sha256 = "404386197d3d2b9a8cff66a288f286e429671c72bd93f2689dc3ba9dc249d276"
+new_sha256 = "3ba312d8b7708d5804e343801d745a47d2e796432b378fb501eb3c69862bdc4c"
+reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs"
