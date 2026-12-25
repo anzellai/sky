@@ -680,7 +680,9 @@ A full-screen `App.tui` view learns the terminal size from `Sub.terminalSize
 Resized` (`{ cols, rows }`, at start and after each resize), and a modal app
 sets the lone-Esc wait with `App.withEscapeTimeout 10` (milliseconds, 0 to
 1000, default 50). After the first frame the runtime writes only the rows that
-changed. See `docs/skytui/overview.md`.
+changed. `App.withCtrlCAsKey` hands Ctrl-C to the key handler instead of quitting,
+and when stdin is not a terminal `App.run` fails with the classified error
+`"tui"` / `"NotATerminal"`, which `Task.onError` can turn into a fallback. See `docs/skytui/overview.md`.
 
 ## Client targets — same source, no `Std.Spa` entry
 

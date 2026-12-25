@@ -1072,6 +1072,7 @@ fn e1012_points_a_v0_34_4_name_at_the_v0_34_guide() {
         ("Sky.Core.Array", "insertAt"),
         ("Std.Sub", "terminalSize"),
         ("Std.App", "withEscapeTimeout"),
+        ("Std.App", "withCtrlCAsKey"),
         ("Sky.Core.String", "map"),
         ("Sky.Core.Io", "readLineMaybe"),
         ("Sky.Core.Dict", "filter"),

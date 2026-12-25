@@ -110,13 +110,15 @@ type keyEvent struct {
 // Tui_program is the Task-shaped entry point. Calling it returns a
 // thunk; Task.run forces it and the program runs until it quits.
 //
-// Quitting (the documented rule, shared with Tui.app): Ctrl-C ALWAYS
-// exits a terminal program and restores the terminal. It is never
-// delivered to onKey — raw mode turns the terminal's SIGINT into a
-// 0x03 byte, so the runtime is the only thing that can honour it, and
-// an app that forwards every key to onKey (a total `\key -> ...`)
-// could otherwise never be interrupted. A program with NO onKey handler
-// and no line input also quits on `q`. Stdin EOF exits too.
+// Quitting (the documented rule, shared with Tui.app): Ctrl-C exits a
+// terminal program and restores the terminal, and is not delivered to
+// onKey — raw mode turns the terminal's SIGINT into a 0x03 byte, so the
+// runtime is the only thing that can honour it, and an app that forwards
+// every key to onKey (a total `\key -> ...`) could otherwise never be
+// interrupted. The one exception is App.withCtrlCAsKey (#457): an app that
+// asks for Ctrl-C AND has an onKey handler gets it as a key
+// (tuiCtrlCQuits). A program with NO onKey handler and no line input also
+// quits on `q`. Stdin EOF exits too.
 func Tui_program(cfg any) any {
 	return func() any {
 		return tuiProgramRun(cfg)
@@ -147,9 +149,8 @@ func tuiProgramRun(cfg any) any {
 	stdin := os.Stdin
 	fd := int(stdin.Fd())
 	if !term.IsTerminal(fd) {
-		msg := "Tui.program: stdin is not a terminal — use a real TTY (or test the program shape via Sky.Cli)"
-		fmt.Fprintln(os.Stderr, msg)
-		return Err[any, any](ErrIo(msg))
+		return tuiNotATerminal("NotATerminal",
+			"Tui.program: stdin is not a terminal — use a real TTY (or test the program shape via Sky.Cli)")
 	}
 
 	oldState, err := term.MakeRaw(fd)
@@ -254,7 +255,7 @@ func tuiProgramRun(cfg any) any {
 			continue
 		case tuiKeyMsg:
 			ev := m.ev
-			if ev.kind == "ctrl" && ev.value == "c" {
+			if ev.kind == "ctrl" && ev.value == "c" && tuiCtrlCQuits(cfg, onKeyFn) {
 				return Ok[any, any](struct{}{})
 			}
 			if onLineFn != nil {

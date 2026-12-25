@@ -91,3 +91,25 @@ func tuiEscapeWait(cfg any) (time.Duration, error) {
 	}
 	return time.Duration(ms) * time.Millisecond, nil
 }
+
+// Tui_withCtrlCAsKey (App.withCtrlCAsKey, #457): Ctrl-C goes to the app's key
+// handler as { kind = "ctrl", value = "c" } instead of ending the program.
+func Tui_withCtrlCAsKey(cfg any) any { return tuiCfgSet(cfg, "CtrlCAsKey", true) }
+
+// tuiCtrlCQuits says whether Ctrl-C ends the program: always, unless the app
+// asked for it as a key (App.withCtrlCAsKey) AND has a key handler to receive
+// it, so an app can never be left with no way out.
+func tuiCtrlCQuits(cfg any, onKeyFn any) bool {
+	takes, _ := fieldOrNil(cfg, "CtrlCAsKey").(bool)
+	return !takes || onKeyFn == nil
+}
+
+// tuiNotATerminal is the error of a terminal app started where it cannot
+// run: stdin is not a terminal, or TERM cannot render ANSI (#458). It is a
+// classified failure (domain "tui", code "NotATerminal" / "UnsupportedTerminal")
+// so the app can handle it (`App.run app |> Task.onError …`, `Error.domain`);
+// the runtime prints nothing itself, and an app that does not handle it gets
+// the message once from the default `main`, exit 1.
+func tuiNotATerminal(code, msg string) any {
+	return Err[any, any](ErrDomain(errKindIo, msg, DomainFailure{Domain: "tui", Code: code, RetryAfterMs: -1}))
+}

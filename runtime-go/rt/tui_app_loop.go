@@ -62,6 +62,8 @@ type tuiAppState struct {
 	onKeyFn    any
 	onLineFn   any
 	sizes      tuiSizeFeed
+	// ctrlCAsKey: App.withCtrlCAsKey, Ctrl-C goes to onKey (tuiCtrlCQuits).
+	ctrlCAsKey bool
 }
 
 type tuiKeyOutcome struct {
@@ -101,6 +103,7 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 		onKeyFn:  onKeyFn,
 		onLineFn: onLineFn,
 	}
+	s.ctrlCAsKey = !tuiCtrlCQuits(cfg, onKeyFn)
 	if onLineFn != nil {
 		s.viewFn = func(m any) any { return tuiWithLinePrompt(SkyCall(viewFn, m)) }
 		s.focusKey = tuiLinePromptKey
@@ -316,9 +319,16 @@ func tuiIsTextInput(f focusable) bool {
 }
 
 func (s *tuiAppState) handleKey(ev keyEvent) tuiKeyOutcome {
-	// Ctrl-C always quits (see Tui_program for the rule).
+	// Ctrl-C quits (see Tui_program for the rule), unless the app takes it
+	// as a key (App.withCtrlCAsKey, with an onKey handler).
 	if ev.kind == "ctrl" && ev.value == "c" {
-		return tuiKeyOutcome{quit: true}
+		if !s.ctrlCAsKey || s.onKeyFn == nil {
+			return tuiKeyOutcome{quit: true}
+		}
+		if msg := SkyCall(s.onKeyFn, tuiKeyToSky(s.onKeyFn, ev)); msg != nil {
+			return tuiKeyOutcome{msgs: []any{msg}}
+		}
+		return tuiKeyOutcome{}
 	}
 	n := len(s.focusables)
 	var cur *focusable

@@ -246,18 +246,14 @@ func tuiAppRun(cfg any) any {
 	stdin := os.Stdin
 	fd := int(stdin.Fd())
 	if !term.IsTerminal(fd) {
-		msg := "Tui.app: stdin is not a terminal — use a real TTY"
-		fmt.Fprintln(os.Stderr, msg)
-		return Err[any, any](ErrIo(msg))
+		return tuiNotATerminal("NotATerminal", "Tui.app: stdin is not a terminal — use a real TTY")
 	}
 	// Refuse to enter raw mode on TERM=dumb — we'd just emit ANSI
 	// codes the terminal can't interpret, leaving garbage on screen.
 	// Same goes for empty TERM (some CI environments). Better to
 	// fail loudly with a useful message than render incoherent output.
 	if termEnv := os.Getenv("TERM"); termEnv == "dumb" || termEnv == "" {
-		msg := "Tui.app: terminal does not support ANSI rendering (TERM=" + termEnv + ") — use a modern terminal emulator (TERM=xterm-256color or similar)"
-		fmt.Fprintln(os.Stderr, msg)
-		return Err[any, any](ErrIo(msg))
+		return tuiNotATerminal("UnsupportedTerminal", "Tui.app: terminal does not support ANSI rendering (TERM="+termEnv+") — use a modern terminal emulator (TERM=xterm-256color or similar)")
 	}
 	// NO_COLOR (https://no-color.org) — honour by suppressing fg/bg
 	// SGR colour codes during emission. We still apply bold /

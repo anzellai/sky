@@ -70,6 +70,7 @@ module Std.App exposing
     , withGuard
     , withOnKey
     , withEscapeTimeout
+    , withCtrlCAsKey
     , withOnNavigate
     , withRequest
     , withConsoleAuth
@@ -481,7 +482,7 @@ type App fallback seed page model msg key
 , document : Maybe (model -> List Document.Attribute)
 , guard : Maybe (msg -> model -> Result Error ())
 , onKey : Maybe (key -> msg)
-, escapeTimeout : Maybe Int
+, terminalInput : TerminalInput_
 , onNavigate : Maybe (page -> msg)
 , onRequest : Maybe (Request -> model -> ( model, Cmd msg ))
 , consoleAuth : Maybe (Request -> model -> Task Error (Maybe Console.Identity))
@@ -567,7 +568,7 @@ app cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , escapeTimeout = Nothing
+        , terminalInput = noTerminalInput_
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -606,7 +607,7 @@ web cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , escapeTimeout = Nothing
+        , terminalInput = noTerminalInput_
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -644,7 +645,7 @@ cli cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , escapeTimeout = Nothing
+        , terminalInput = noTerminalInput_
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -685,7 +686,7 @@ tui cfg =
         , document = Nothing
         , guard = Nothing
         , onKey = Nothing
-        , escapeTimeout = Nothing
+        , terminalInput = noTerminalInput_
         , onNavigate = Nothing
         , onRequest = Nothing
         , consoleAuth = Nothing
@@ -1007,7 +1008,43 @@ withOnKey onKey (App a) =
 --         |> App.withEscapeTimeout 10
 withEscapeTimeout : Int -> App fallback seed page model msg key -> App fallback seed page model msg key
 withEscapeTimeout ms (App a) =
-    App { a | escapeTimeout = Just ms }
+    let
+        t = a.terminalInput
+    in
+        App { a | terminalInput = { t | escapeTimeout = Just ms } }
+
+
+-- | Hand Ctrl-C to the key handler ([`withOnKey`]) as
+-- `{ kind = "ctrl", value = "c" }` instead of ending the program
+-- (`terminal:tui`; the other targets ignore it). A modal editor uses Ctrl-C as
+-- a key, or saves unsaved work before it quits; the app then decides when to
+-- quit (for example `System.exit 0` from `update`, which restores the terminal
+-- too). Without this builder
+-- Ctrl-C always quits. An app with this builder and no key handler still quits
+-- on Ctrl-C, so it is never left with no way out, and a SIGINT or SIGTERM from
+-- outside the terminal still ends it.
+--
+--     app
+--         |> App.withOnKey KeyPressed
+--         |> App.withCtrlCAsKey
+withCtrlCAsKey : App fallback seed page model msg key -> App fallback seed page model msg key
+withCtrlCAsKey (App a) =
+    let
+        t = a.terminalInput
+    in
+        App { a | terminalInput = { t | ctrlCAsKey = True } }
+
+-- The terminal key settings of an App: [`withEscapeTimeout`] and
+-- [`withCtrlCAsKey`]. Not exposed.
+type alias TerminalInput_ =
+    { escapeTimeout : Maybe Int
+    , ctrlCAsKey : Bool
+    }
+
+
+noTerminalInput_ : TerminalInput_
+noTerminalInput_ =
+    { escapeTimeout = Nothing, ctrlCAsKey = False }
 
 
 -- The Std.Tui config setter behind `withEscapeTimeout`. Not exposed: Std.Tui
@@ -1017,15 +1054,28 @@ tuiWithEscapeTimeout_ =
     Ffi.kernel "Tui_withEscapeTimeout"
 
 
-applyEscapeTimeout_ : Maybe Int -> Tui.AppConfig model msg -> Tui.AppConfig model msg
-applyEscapeTimeout_ ms cfg =
-    case ms of
+tuiWithCtrlCAsKey_ : Tui.AppConfig model msg -> Tui.AppConfig model msg
+tuiWithCtrlCAsKey_ =
+    Ffi.kernel "Tui_withCtrlCAsKey"
 
-        Just m ->
-            tuiWithEscapeTimeout_ m cfg
 
-        Nothing ->
-            cfg
+applyTerminalInput_ : TerminalInput_ -> Tui.AppConfig model msg -> Tui.AppConfig model msg
+applyTerminalInput_ t cfg =
+    let
+        withEsc =
+            case t.escapeTimeout of
+
+                Just m ->
+                    tuiWithEscapeTimeout_ m cfg
+
+                Nothing ->
+                    cfg
+    in
+        if t.ctrlCAsKey then
+            tuiWithCtrlCAsKey_ withEsc
+
+        else
+            withEsc
 
 
 -- | Wire a navigation handler — `onNavigate page` yields a `msg` when the app
@@ -2570,7 +2620,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.app (applyEscapeTimeout_ a.escapeTimeout withDur_)
+                Tui.app (applyTerminalInput_ a.terminalInput withDur_)
 
         ViewString v ->
             -- App.tui: a hand-authored String view, drawn full-screen by
@@ -2617,7 +2667,7 @@ runTuiBoot_ (App a) =
                     else
                         withGuard_
             in
-                Tui.program (applyEscapeTimeout_ a.escapeTimeout withDur_)
+                Tui.program (applyTerminalInput_ a.terminalInput withDur_)
 
         ViewHtml _ ->
             Task.fail

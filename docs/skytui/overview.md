@@ -172,7 +172,7 @@ these rules hold on all of them:
 
 | Concern | Rule |
 |---|---|
-| Quitting | **Ctrl-C always quits** and is never delivered to `onKey` (raw mode turns SIGINT into a byte only the runtime can act on). Without an `onKey` handler, `q` also quits, unless it is typed into an input. Stdin EOF quits. |
+| Quitting | **Ctrl-C quits** and is not delivered to `onKey` (raw mode turns SIGINT into a byte only the runtime can act on), unless the app adds `App.withCtrlCAsKey` (v0.34.4): then Ctrl-C reaches `withOnKey` as `{ kind = "ctrl", value = "c" }` and the app quits when it decides (`System.exit 0`). With that builder and no key handler, Ctrl-C still quits. Without an `onKey` handler, `q` also quits, unless it is typed into an input. Stdin EOF quits. |
 | No handlers | `App.tui` without `withOnKey` runs (quit with `q` / Ctrl-C). `terminal:cli` without `withInput` reads no input: it runs `init`, its Cmds and its `Sub.every` timers, and exits 0 when nothing is left to happen. |
 | `App.withInput` | `terminal:cli` reads stdin lines. `terminal:tui` shows a one-line prompt under the view (Element and String views); Enter sends the line and clears the prompt. The same source takes the same lines on both targets. |
 | Stdin EOF (cli) | The program exits only after every in-flight `Cmd.perform` has landed and rendered. |
@@ -188,6 +188,7 @@ these rules hold on all of them:
 | String views | Line breaks are written as CR LF, so each line starts at column 0 in raw mode. After the first frame only the rows that changed are written (each from the colour it starts in, its tail erased), inside synchronized output (`ESC[?2026h` / `l`; a terminal without it ignores the mode); an unchanged frame writes nothing. The first frame after a resize, and a frame with a line wider than the terminal or more lines than it has rows, is a full repaint (v0.34.4). |
 | `Sub.terminalSize` | `Sub.terminalSize Resized` sends `{ cols, rows }` (character cells) when the subscription starts and after each resize that changes the size, coalesced; the same size never arrives twice. `terminal:tui` only (String and Element views); it never fires on `terminal:cli` or on a web, desktop or mobile target (v0.34.4). |
 | `App.withEscapeTimeout ms` | The lone-Esc wait (default 50 ms), 0 to 1000; another value stops the app at start with an `InvalidInput` error naming the builder. Only a held Esc waits this long: half of a UTF-8 character keeps the 50 ms wait, so `withEscapeTimeout 0` never splits a character. Code only, no environment variable (v0.34.4). |
+| Not a terminal | When stdin is not a terminal (piped input, a CI job) the app does not start: `App.run` fails with an `Io` error of domain `"tui"`, code `"NotATerminal"` (`"UnsupportedTerminal"` for `TERM=dumb`), and the runtime prints nothing itself (v0.34.4). Unhandled, the default `main` prints the message once and exits 1, as before. To fall back, handle it: `main = App.run app \|> Task.onError (\\e -> if Error.domain e == Just "tui" then runPlain () else Task.fail e)`. |
 | Target | An `App.tui` / `App.cli` (String view) app builds only for `terminal:tui` / `terminal:cli`: `sky check` and `sky build` refuse it on every other target, naming the fix (v0.34.4). |
 
 ## Logical-pixel canvas
@@ -266,7 +267,7 @@ gracefully on non-TTY stdin.
 | Var | Purpose |
 |---|---|
 | `NO_COLOR` | Suppress colour SGR (bold / underline / reverse retained) |
-| `TERM=dumb` | Refused with friendly error before raw mode (avoids corrupting non-TTY output) |
+| `TERM=dumb` | Refused before raw mode with the classified error `UnsupportedTerminal` (domain `"tui"`) |
 | `SKY_TUI_QUIET=1` | Suppress unsupported-attribute warnings on exit |
 | `SKY_TUI_LOG=1` | Write a ledger of warnings to a log file |
 

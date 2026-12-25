@@ -66,6 +66,17 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   last line with no newline too) and `Ok Nothing` at the end of input.
   `readLine` is unchanged, and its doc comment now says what it gives at the
   end of input.
+- **`App.withCtrlCAsKey` (#457).** A `terminal:tui` app with `withOnKey` can
+  take Ctrl-C as a key (`{ kind = "ctrl", value = "c" }`) and quit when it
+  decides, for example after saving its work. Without the builder Ctrl-C
+  quits as before; with it and no key handler Ctrl-C still quits.
+- **A terminal app started without a terminal fails with an error it can
+  handle (#458).** When stdin is not a terminal (or `TERM` cannot render
+  ANSI), `App.run` fails with an `Io` error of domain `"tui"` and code
+  `"NotATerminal"` (`"UnsupportedTerminal"`), and the runtime no longer
+  prints its own message. `App.run app |> Task.onError …` can fall back to
+  another mode. An app that does not handle it gets the message once (it was
+  printed twice) and exit 1, as before.
 - **`Dict.filter` (#454).** `Dict.filter : (k -> v -> Bool) -> Dict k v ->
   Dict k v`, as in Elm: keep the entries whose test is `True`. The test
   gets each key as its Sky type, also in a key-polymorphic helper.

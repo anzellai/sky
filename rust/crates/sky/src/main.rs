@@ -2973,6 +2973,7 @@ const SPA_IGNORED_BUILDERS: &[&str] = &[
     "withWindow",
     "withOnKey",
     "withEscapeTimeout",
+    "withCtrlCAsKey",
     "withDurable",
     "withDurableId",
     "withDirectSend",
