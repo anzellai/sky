@@ -3514,7 +3514,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// `String.any` / `String.all`).
 /// 1540 + 12 = 1552: v0.34.5 `tests/Jwt/JwtEs256Test` (#376, ES256: the
 /// RFC 7515 A.3 vector, a round trip, alg confusion, wrong shapes).
-pub const SKY_SUITES_EXPECTED: u64 = 1552;
+/// 1552 + 4 = 1556: v0.34.5 `tests/Sky/Core/SystemExecutableTest`
+/// (`System.executable`: a path, absolute, an existing file, stable).
+pub const SKY_SUITES_EXPECTED: u64 = 1556;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

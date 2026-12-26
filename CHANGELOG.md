@@ -77,6 +77,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `InvalidInput`.
 - **`String.any` and `String.all`, as in Elm (#470).** O(n), and they stop at
   the first character that decides the answer.
+- **`System.executable : () -> Task Error String`.** The absolute path of the
+  running program, with symlinks resolved. A self-updating CLI (an upgrade
+  command) must replace the binary that is running, and Sky had no way to
+  find it: `System.args` holds the name the program was started by, which can
+  be relative, found on `PATH`, or a symlink. In a browser (a Sky.Spa client)
+  it is `Err Unavailable`.
 - **The warning `[W1019]` (found during #240).** A type variable applied to
   type arguments (`f : m Int -> m String`) warns. Sky has no higher-kinded
   types, and the checker ignores the arguments, so `m Int -> m String` means
@@ -122,8 +128,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 `Store.all`, `Table.all` and `Server.any`. A module that imports
 `Sky.Core.String` and one of those with `exposing (..)` and writes the bare
 name gets `[E1012]`, which names both modules: write `String.any` /
-`List.any`. `Jwt.es256`, `Jwt.es256Verify`, `Crypto.ecdsaP256Sign` and
-`Crypto.ecdsaP256Verify` collide with no stdlib name. See
+`List.any`. `Jwt.es256`, `Jwt.es256Verify`, `Crypto.ecdsaP256Sign`,
+`Crypto.ecdsaP256Verify` and `System.executable` collide with no stdlib name. See
 `docs/migration/v0.34.md`, "New stdlib names".
 
 ## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting, operator sections (2026-12-24)

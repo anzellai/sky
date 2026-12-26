@@ -1,0 +1,45 @@
+module Sky.Core.SystemExecutableTest exposing (tests)
+
+-- System.executable (v0.34.5): the absolute path of the running program, with
+-- symlinks resolved, so a self-updating CLI can find the binary it replaces.
+-- The js/wasm refusal and the symlink resolution are covered by
+-- runtime-go/rt/system_executable_test.go.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.File as File
+import Sky.Core.String as String
+import Sky.Core.System as System
+import Sky.Core.Task as Task
+import Sky.Test as Test exposing (Test)
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "System.executable"
+          [ Test.test
+                "gives a path"
+                (\_ -> Test.ok (Task.run (System.executable ())))
+          , Test.test
+                "the path is absolute"
+                (\_ ->
+                    Test.equal
+                        (Ok True)
+                        (Task.run
+                            (System.executable ()
+                                |> Task.map (String.startsWith "/"))))
+          , Test.test
+                "the path names a file that exists"
+                (\_ ->
+                    Test.equal
+                        (Ok True)
+                        (Task.run
+                            (System.executable () |> Task.andThen File.exists)))
+          , Test.test
+                "two calls give the same path"
+                (\_ ->
+                    Test.equal
+                        (Task.run (System.executable ()))
+                        (Task.run (System.executable ())))
+          ]
+    ]

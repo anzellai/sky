@@ -858,7 +858,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1552,
+      "expected_assertions": 1556,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3617,
+    "stdlib_entries": 3618,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -21686,9 +21686,10 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 7,
+          "count": 8,
           "symbols": [
             "cwd",
+            "executable",
             "getArg",
             "getcwd",
             "getenvBool",
@@ -23136,7 +23137,7 @@
           ]
         }
       },
-      "count": 1023,
+      "count": 1024,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -23343,9 +23344,10 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 7,
+          "count": 8,
           "symbols": [
             "cwd",
+            "executable",
             "getArg",
             "getcwd",
             "getenvBool",
@@ -24911,7 +24913,7 @@
           ]
         }
       },
-      "count": 1144,
+      "count": 1145,
       "pct_of_denominator": 31.6
     }
   },

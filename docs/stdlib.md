@@ -1492,6 +1492,7 @@ main =
 | `System.getenvInt` | `String -> Task Error Int` | Parsed int env var |
 | `System.getenvBool` | `String -> Task Error Bool` | Parsed bool env var (`true`/`false`/`1`/`0`) |
 | `System.cwd` | `Task Error String` | Current working directory |
+| `System.executable` | `() -> Task Error String` | Absolute path of the running program, symlinks resolved (v0.34.5; `Err Unavailable` in a browser). A self-updating CLI uses it to find the binary to replace |
 | `System.exit` | `Int -> a` | **Diverging** — process termination |
 | `System.loadEnv` | `Task Error ()` | Load `.env` file (loads nothing in a `sky test` / `sky fuzz` run) |
 | `System.setenv` | `String -> String -> Task Error ()` | Set a process env var (v0.11.5+) |

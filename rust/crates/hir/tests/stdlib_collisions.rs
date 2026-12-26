@@ -1110,6 +1110,7 @@ fn e1012_points_a_v0_34_5_name_at_the_v0_34_guide() {
         ("Sky.Core.Jwt", "es256Verify"),
         ("Sky.Core.Crypto", "ecdsaP256Sign"),
         ("Sky.Core.Crypto", "ecdsaP256Verify"),
+        ("Sky.Core.System", "executable"),
     ] {
         let snap = hir::stdlib_history::new_since(module, name).expect("a v0.34.5 name");
         assert_eq!(snap.release, "v0.34.4", "{module}.{name}");

@@ -954,6 +954,7 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "getenvBool",
             "cwd",
             "getcwd",
+            "executable",
             "exit",
             "loadEnv",
             "setenv",

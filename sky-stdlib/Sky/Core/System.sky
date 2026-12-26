@@ -18,6 +18,7 @@ module Sky.Core.System exposing
     , unsetenv
     , cwd
     , getcwd
+    , executable
     , loadEnv
     , exit
     , isProduction
@@ -93,6 +94,20 @@ cwd =
 getcwd : () -> Task Error String
 getcwd =
     Ffi.kernel "System_getcwd"
+
+
+-- ─── The running program ───────────────────────────────────────────
+-- | The absolute path of the running program, with symlinks resolved
+-- (v0.34.5). A self-updating CLI uses it to find the binary it must
+-- replace: `System.args` holds the name the program was started by,
+-- which can be relative, found on `PATH`, or a symlink. In a browser
+-- (a Sky.Spa client) there is no program file: `Err Unavailable`.
+--
+--     System.executable ()
+--         |> Task.map (\path -> println ("running " ++ path))
+executable : () -> Task Error String
+executable =
+    Ffi.kernel "System_executable"
 
 
 -- ─── .env loading ──────────────────────────────────────────────────

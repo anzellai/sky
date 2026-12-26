@@ -759,6 +759,7 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("System", "getenvBool", "rt.System_getenvBool"),
     ("System", "cwd", "rt.System_cwd"),
     ("System", "getcwd", "rt.System_getcwd"),
+    ("System", "executable", "rt.System_executable"),
     ("System", "exit", "rt.System_exit"),
     ("System", "loadEnv", "rt.System_loadEnv"),
     ("System", "setenv", "rt.System_setenv"),
