@@ -504,6 +504,22 @@ func tuiVisibleWidth(s string) int {
 	return displayWidth(plain.String())
 }
 
+// tuiClampCursor keeps a 1-based cursor on the screen: rows 1..rows,
+// columns 1..cols+1 (one past the last column, where a full row leaves it).
+// A named function, not a closure, so the stack-guard lint sees no call
+// through a function value.
+func tuiClampCursor(r, c, cols, rows int) (int, int) {
+	return max(1, min(r, rows)), max(1, min(c, cols+1))
+}
+
+// tuiCsiArg is CSI parameter k, with a missing or zero parameter read as 1.
+func tuiCsiArg(ns []int, k int) int {
+	if k < len(ns) && ns[k] > 0 {
+		return ns[k]
+	}
+	return 1
+}
+
 // tuiFinalCursor is the 1-based cursor position a full repaint of rows
 // leaves (the rows fit the screen, so none wraps): each row's text moves
 // the cursor right by its width, each line break to column 1 of the next
@@ -511,14 +527,10 @@ func tuiVisibleWidth(s string) int {
 // CNL, CPL, CHA, VPA, CR) move it as a terminal does.
 func tuiFinalCursor(lines []string, cols, rows int) (int, int) {
 	r, c := 1, 1
-	clamp := func() {
-		r = max(1, min(r, rows))
-		c = max(1, min(c, cols+1))
-	}
 	for k, ln := range lines {
 		if k > 0 {
 			r, c = r+1, 1
-			clamp()
+			r, c = tuiClampCursor(r, c, cols, rows)
 		}
 		for i := 0; i < len(ln); {
 			ch := ln[i]
@@ -538,33 +550,27 @@ func tuiFinalCursor(lines []string, cols, rows int) (int, int) {
 						n, _ := strconv.Atoi(f)
 						ns = append(ns, n)
 					}
-					arg := func(k int) int {
-						if k < len(ns) && ns[k] > 0 {
-							return ns[k]
-						}
-						return 1
-					}
 					switch ln[j] {
 					case 'H', 'f':
-						r, c = arg(0), arg(1)
+						r, c = tuiCsiArg(ns, 0), tuiCsiArg(ns, 1)
 					case 'A':
-						r -= arg(0)
+						r -= tuiCsiArg(ns, 0)
 					case 'B':
-						r += arg(0)
+						r += tuiCsiArg(ns, 0)
 					case 'C':
-						c += arg(0)
+						c += tuiCsiArg(ns, 0)
 					case 'D':
-						c -= arg(0)
+						c -= tuiCsiArg(ns, 0)
 					case 'E':
-						r, c = r+arg(0), 1
+						r, c = r+tuiCsiArg(ns, 0), 1
 					case 'F':
-						r, c = r-arg(0), 1
+						r, c = r-tuiCsiArg(ns, 0), 1
 					case 'G', '`':
-						c = arg(0)
+						c = tuiCsiArg(ns, 0)
 					case 'd':
-						r = arg(0)
+						r = tuiCsiArg(ns, 0)
 					}
-					clamp()
+					r, c = tuiClampCursor(r, c, cols, rows)
 				}
 				i = j + 1
 				continue
@@ -591,7 +597,7 @@ func tuiFinalCursor(lines []string, cols, rows int) (int, int) {
 			} else if ch >= 0x20 && ch != 0x7f {
 				c += displayWidthRune(ru)
 			}
-			clamp()
+			r, c = tuiClampCursor(r, c, cols, rows)
 			i += size
 		}
 	}

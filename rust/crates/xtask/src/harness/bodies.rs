@@ -4189,8 +4189,11 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// 415 since 2026-12-11, measured by the gate (169 kernels, 338 cases, 77
 /// twins): `Std.Auth.Totp.codeRaw` (#411) is a pure kernel the gate calls (+2
 /// cases), and the typed runtime entry points of #230 (d55a1a367) add 13
-/// typed twins.
-pub const KERNEL_SHAPE_EXPECTED: u64 = 415;
+/// typed twins. 419 since 2026-12-26 (v0.34.5, measured by the gate: 171
+/// kernels, 342 cases, 77 twins): `Crypto.ecdsaP256Sign` and
+/// `Crypto.ecdsaP256Verify` (#376) are pure first-order kernels the gate
+/// calls (+2 cases each).
+pub const KERNEL_SHAPE_EXPECTED: u64 = 419;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
