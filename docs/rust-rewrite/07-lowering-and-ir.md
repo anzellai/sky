@@ -479,8 +479,24 @@ enclosing def's `TcoCtx` is saved and restored around it: the enclosing loop's
 params are frozen copies inside the closure (`freeze_closure_context` runs on
 it), and closures made inside the local loop freeze the local loop's params
 (`freeze_closure_scope`). With no self-call left in the body, the recursion
-depth pass (`rec_depth.rs`) gives the closure no depth twin. Mutual recursion
-between `let` functions is not a loop (each member keeps its depth twin).
+depth pass (`rec_depth.rs`) gives the closure no depth twin.
+
+**Mutual tail calls between `let` functions (v0.34.5, #467).** A `let` group
+of two or more functions whose every reference to a member is a saturated tail
+call (simple params, one Go result type) is lowered by `lower_tail_group`
+(`lower/tail_group.rs`) to ONE dispatch closure, `func(tag int, <every
+member's evidence and params>) R { for { if tag == 0 { … } else … } }`, and
+each member to a closure that calls it with its own tag and zero values for
+the other members' slots. `try_tail_jump` matches the callee against the
+`TcoCtx::group` members: it reassigns that member's evidence and params from
+temporaries, sets the tag and continues. No member calls a member closure, so
+`rec_depth.rs` finds no cycle and adds no depth twin. A group that fails the
+gate keeps the old lowering (each member a closure with its depth twin).
+Top-level mutual recursion is not a loop: its members are separate Go
+functions with separate HIR bodies. Gates:
+`tco_tests::let_bound_mutual_tail_recursion_emits_one_loop`, its negative twin
+and `tests/conformance/tests/LetTailLoopConformanceTest.sky` (10,000,000
+steps).
 Gates: `tco_tests::let_bound_tail_recursion_emits_a_loop`, the corpus stratum
 `let_tail_loop` (4 sites x 2 captures x 2 annotations, 10,000,000 steps each)
 and `tests/conformance/tests/LetTailLoopConformanceTest.sky`.
