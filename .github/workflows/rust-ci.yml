@@ -1339,16 +1339,23 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
+      - name: Build the release compiler the gates below drive
+        working-directory: rust
+        run: cargo build --release -p sky --locked
+      # A documentation-only pull request (the plan's `linux` group is off)
+      # runs only the docs checks of this job: the live doc examples and the
+      # docs tests. Every other run, main included, runs all of it.
       - name: Gate — stdlib behavioral conformance (sky test suites)
         # The behavioral layer the corpus gates + oracle DON'T cover: asserts
         # documented stdlib semantics with adversarial inputs (Store multi-col
         # order, memoised-CAF stale reads, Log attrs, fromJson-ADT, stack safety).
+        if: needs.plan.outputs.linux == 'true'
         working-directory: rust
         run: |
-          cargo build --release -p sky --locked
           source ../scripts/lib/cargo-target.sh
           SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh
       - name: Gate — deep expressions at the release optimisation level
+        if: needs.plan.outputs.linux == 'true'
         # The deep-expression tests check the compiler's stack use. The other
         # jobs run them under `[profile.dev]` (opt-level 2), where frames are
         # smaller than in the binary users run. `ty::exhaustive::walk` had no

@@ -6179,6 +6179,25 @@ fn every_rust_ci_job_runs_under_its_planned_group() {
             ));
         }
     }
+    // A docs-group job may skip its NON-docs steps on a documentation-only
+    // pull request (`if: needs.plan.outputs.linux == 'true'`), and nothing
+    // else may: a step-level plan condition anywhere else would skip a check
+    // on a run whose job reports green.
+    for (name, job) in jobs {
+        for step in job["steps"].as_array().into_iter().flatten() {
+            let Some(c) = step["if"].as_str() else {
+                continue;
+            };
+            if !c.contains("needs.plan") {
+                continue;
+            }
+            let ok = groups.get(name.as_str()).map(String::as_str) == Some("docs")
+                && c == "needs.plan.outputs.linux == 'true'";
+            if !ok {
+                problems.push(format!("{name}: step-level plan condition `{c}`"));
+            }
+        }
+    }
     // ci-green waits on the plan, and takes the skips it accepts from it.
     let cg = &doc["jobs"]["ci-green"];
     if !cg["needs"]
