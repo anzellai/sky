@@ -4075,12 +4075,32 @@ impl<'a> Resolver<'a> {
                         id
                     }
                     ast::Type::Var(v) => {
+                        // `m a`: a type variable applied to arguments is a
+                        // higher-kinded type, which Sky does not have. It
+                        // used to resolve to a nameless constructor whose
+                        // arguments the checker ignored, so `f : m Int -> m
+                        // String` with `f x = x` type-checked.
                         let n = cst::first_lower(v.syntax()).unwrap_or_default();
-                        self.body.ty(Type::Con {
-                            con: None,
-                            name: Name::new(&n),
-                            args,
-                        })
+                        if self.quiet == 0 {
+                            let range = cst::trimmed_range(app.syntax());
+                            let shown = app.syntax().text().to_string();
+                            let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+                            self.result.diagnostics.push(
+                                Diagnostic::error(
+                                    "E1019",
+                                    format!(
+                                        "`{shown}` applies the type variable `{n}` to type \
+                                         arguments. Sky has no higher-kinded types: a type \
+                                         variable stands for a whole type and takes no \
+                                         arguments. Write the concrete type (`List a`, `Maybe \
+                                         a`), or one function per type. See \
+                                         docs/errors/E1019-higher-kinded-type.md"
+                                    ),
+                                )
+                                .with_label(self.span_of(range), "a type variable with arguments"),
+                            );
+                        }
+                        self.body.ty(Type::Error)
                     }
                     other => self.resolve_type(other),
                 }
