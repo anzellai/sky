@@ -32,6 +32,18 @@ runs, which this table says each time.
 | [51947393413](https://github.com/anzellai/sky/actions/runs/51947393413) | rust-ci, compiler-only PR (probe #490, a `ty` change) | 21.7 min | 19.9 min | 321 (46 jobs, macOS skipped) | build-tests 5.6 min, then the 12 sky slices; they waited for runners (a full rust-ci run of #484 ran at the same time) until minute 12.8; slowest job lsp-fuzz 12.1 min |
 | [51937605338](https://github.com/anzellai/sky/actions/runs/51937605338) | release check, dispatched, cold (no proof reused) | 77.9 min (contended) | | 1032 (90 jobs; 985 without verify-ci-green's 46.5 min wait) | illtyped-deep's job 14.6 min (was 51.2); proof work 15,175 s (was 21,607 s); every gate PROVEN in-run (`suite-verdict` PASS) |
 
+## Free runners (no other run on anzellai/sky)
+
+Taken after the second round of changes (16 sky slices, test-rest-3, five
+macOS jobs, verify-ci-green at the end), with no other run of this
+repository in flight.
+
+| Run | What | Wall | Job-minutes | Notes |
+|---|---|---|---|---|
+| [52003501439](https://github.com/anzellai/sky/actions/runs/52003501439) | rust-ci, PR #484 (every job, macOS included) | 18.0 min | | the five macOS jobs ran at once; ai-train-mlx-live ~15 min |
+| [52005899093](https://github.com/anzellai/sky/actions/runs/52005899093) | rust-ci, stdlib-only PR (probe #496) | 14.2 min | 351 (52 jobs, macOS skipped) | slowest jobs behaviour-docs 12.1 min, test-ty 12.0 min |
+| [52007688907](https://github.com/anzellai/sky/actions/runs/52007688907) | rust-ci, compiler-only PR (probe #499) | 15.8 min | 357 (52 jobs) | sky slice 11 drew two 4-5 min tests and ran 8.6 min; those tests now run in a `heavy` leg |
+
 ## The floor on free runners
 
 A run cannot be shorter than its job-minutes over the runners it gets at
