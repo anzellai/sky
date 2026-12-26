@@ -315,10 +315,10 @@ fn source_comments(parsed: &Parse) -> Vec<SourceComment> {
     let mut before: Option<TokenId> = None;
     let mut pending: Vec<(String, bool)> = Vec::new();
     let mut out = Vec::new();
-    let mut flush = |pending: &mut Vec<(String, bool)>,
-                     before: &Option<TokenId>,
-                     after: Option<TokenId>,
-                     out: &mut Vec<SourceComment>| {
+    let flush = |pending: &mut Vec<(String, bool)>,
+                 before: &Option<TokenId>,
+                 after: Option<TokenId>,
+                 out: &mut Vec<SourceComment>| {
         for (in_gap, (t, trailing)) in pending.drain(..).enumerate() {
             out.push(SourceComment {
                 anchor: Anchor {
