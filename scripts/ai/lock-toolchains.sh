@@ -29,7 +29,7 @@ require_tool uv "install uv (https://docs.astral.sh/uv/) to regenerate the locks
 
 # The cut-off: a package published after it is not considered. Move it on
 # purpose, in its own commit, with the lock diff.
-CUTOFF="2026-12-01T00:00:00Z"
+CUTOFF="2026-12-26T00:00:00Z"
 PYTHON="3.12"
 
 lock() {
