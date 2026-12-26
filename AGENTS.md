@@ -140,7 +140,8 @@ Core syntax you must get right:
   object, byte for byte what `Codec.auto` writes, and still reads the older
   `[key, value]` pairs array.
 - No custom operators, no `where` clauses (use `let`), no higher-kinded types (HM only):
-  a type variable with arguments (`f : m Int -> m String`) is `[E1019]`.
+  a type variable with arguments (`f : m Int -> m String`) warns `[W1019]` (its
+  arguments are ignored) and is the error `[E1019]` from v0.35.0.
 
 **Collection costs (v0.29.0) — every `List` / `Dict` / `Set` / `Array` /
 `String` function states its cost in a `-- Cost:` line (`sky doc`).** `x :: xs`
