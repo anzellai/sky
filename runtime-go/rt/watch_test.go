@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -362,6 +363,74 @@ func TestPendingSetMergeRules(t *testing.T) {
 	}
 }
 
+// A late Modified for a path the app never heard of must not reach a batch
+// (issue #493: macOS reported `Modified again.txt` for a file created and
+// removed inside one window). The backend can deliver a write event after the
+// file is gone, in any order relative to its Created and Removed. The window
+// is closed with closeBatch, the same step the coalescer's flush runs, and the
+// disk is a fixed set, so no timing is involved.
+func TestWatchLateModifiedOfVanishedPathIsNotReported(t *testing.T) {
+	onDisk := map[string]bool{"/still": true}
+	exists := func(p string) bool { return onDisk[p] }
+	type step struct {
+		events []rawEvent
+		want   string
+	}
+	run := func(name string, steps []step) {
+		t.Helper()
+		p, v := newPendingSet(), vanishedSet{}
+		for i, s := range steps {
+			for _, ev := range s.events {
+				if ev, ok := v.admit(ev); ok {
+					p.add(ev)
+				}
+			}
+			var got []string
+			for _, c := range p.closeBatch(v, exists) {
+				got = append(got, changeString(changeValue(c)))
+			}
+			p = newPendingSet()
+			if g := strings.Join(got, ","); g != s.want {
+				t.Errorf("%s: batch %d = [%s], want [%s]", name, i, g, s.want)
+			}
+		}
+	}
+	cr := func(p string) rawEvent { return rawEvent{kind: watchCreated, path: p} }
+	md := func(p string) rawEvent { return rawEvent{kind: watchModified, path: p} }
+	rm := func(p string) rawEvent { return rawEvent{kind: watchRemoved, path: p} }
+
+	// All in one window: created, removed, then the late write.
+	run("one window", []step{{[]rawEvent{cr("/gone"), rm("/gone"), md("/gone"), cr("/still")}, "Created still"}})
+	// The write arrives between the Created and the Removed.
+	run("write between", []step{{[]rawEvent{cr("/gone"), md("/gone"), rm("/gone"), cr("/still")}, "Created still"}})
+	// The window closes on the Created; the Removed, then the write, arrive later.
+	run("removed then write later", []step{
+		{[]rawEvent{cr("/gone")}, ""},
+		{[]rawEvent{rm("/gone"), md("/gone"), cr("/still")}, "Created still"},
+	})
+	// The window closes on the Created; the write, then the Removed, arrive later.
+	run("write then removed later", []step{
+		{[]rawEvent{cr("/gone")}, ""},
+		{[]rawEvent{md("/gone"), rm("/gone"), cr("/still")}, "Created still"},
+	})
+	// Each late event in a window of its own.
+	run("each alone", []step{
+		{[]rawEvent{cr("/gone")}, ""},
+		{[]rawEvent{rm("/gone")}, ""},
+		{[]rawEvent{md("/gone")}, ""},
+		{[]rawEvent{cr("/still")}, "Created still"},
+	})
+	// A known file written and then removed: the write is stale, the Removed
+	// (in this window or a later one) is the one change reported.
+	run("known file removed", []step{
+		{[]rawEvent{md("/known")}, ""},
+		{[]rawEvent{rm("/known")}, "Removed known"},
+	})
+	run("known file removed same window", []step{{[]rawEvent{md("/known"), rm("/known")}, "Removed known"}})
+	// A write to a file that still exists is reported as before.
+	run("existing file", []step{{[]rawEvent{md("/still")}, "Modified still"}})
+}
+
 // coalescerOnly starts a watcher's coalescer without an OS backend, so a
 // test decides exactly when each raw event arrives.
 func coalescerOnly(t *testing.T, dir string, debounce time.Duration) *watcher {
@@ -375,9 +444,29 @@ func coalescerOnly(t *testing.T, dir string, debounce time.Duration) *watcher {
 		changed:  make(chan struct{}),
 		batchCap: 16,
 	}
+	flushes := new(atomic.Int64)
+	w.afterFlush = func() { flushes.Add(1) }
+	coalescerFlushes[w] = flushes
 	go w.coalesce()
-	t.Cleanup(func() { close(w.stop); <-w.stopped })
+	t.Cleanup(func() { close(w.stop); <-w.stopped; delete(coalescerFlushes, w) })
 	return w
+}
+
+// coalescerFlushes counts, per coalescerOnly watcher, the windows that have
+// closed. Tests that use it are not parallel.
+var coalescerFlushes = map[*watcher]*atomic.Int64{}
+
+// waitFlushes waits until a coalescerOnly watcher has closed n windows in
+// all, so a test changes the disk only after that window's disk check.
+func waitFlushes(t *testing.T, w *watcher, n int64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for coalescerFlushes[w].Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("window %d did not close", n)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // takeWithin waits for the next batch from a coalescerOnly watcher.
@@ -415,7 +504,7 @@ func TestWatchCreatedThenRemovedAcrossTheWindowIsNotReported(t *testing.T) {
 	// The file was created and is already removed on disk; the backend has
 	// so far delivered only the Created.
 	w.send(rawEvent{kind: watchCreated, path: gone})
-	time.Sleep(200 * time.Millisecond) // the window closes on the Created alone
+	waitFlushes(t, w, 1) // the window closes on the Created alone
 	writeFile(t, keep, "1")
 	w.send(rawEvent{kind: watchRemoved, path: gone})
 	w.send(rawEvent{kind: watchCreated, path: keep})
@@ -433,8 +522,11 @@ func TestWatchCreatedThenRemovedAcrossTheWindowIsNotReported(t *testing.T) {
 	// The name comes back (a new inode, which kqueue reports as Modified):
 	// the app never heard of the old file, so the new one is Created.
 	again := filepath.Join(dir, "again.txt")
+	// Wait for the window to close on the Created alone before the file is
+	// written. A sleep here let a late flush see the re-created file and
+	// report it Created, then the write as Modified in the next batch (#493).
 	w.send(rawEvent{kind: watchCreated, path: again})
-	time.Sleep(200 * time.Millisecond)
+	waitFlushes(t, w, 3)
 	writeFile(t, again, "2")
 	w.send(rawEvent{kind: watchModified, path: again})
 	b, ok = takeWithin(t, w, 5*time.Second)
