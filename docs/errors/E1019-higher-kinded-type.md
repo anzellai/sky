@@ -4,7 +4,7 @@ An error since v0.35.0 (the warning `[W1019]` in v0.34.5). A type variable
 is applied to type arguments, as in `m a`.
 
 ```text
--- ERROR -------------------------------------------- src/Main.sky:4:5 [E1019]
+-- HIGHER-KINDED TYPE ------------------------------ src/Main.sky:4:5 [E1019]
 
 4 | f : m Int -> m String
   |     ^^^^^ a type variable with arguments
