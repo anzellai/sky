@@ -17,15 +17,23 @@ import (
 // answer is Err Unavailable, never an empty string.
 func System_executable(_ any) any {
 	return func() any {
-		return systemExecutable(runtime.GOOS, os.Executable)
+		if systemHasNoExecutable(runtime.GOOS) {
+			return systemExecutableFrom(runtime.GOOS, "", nil)
+		}
+		p, err := os.Executable()
+		return systemExecutableFrom(runtime.GOOS, p, err)
 	}
 }
 
-func systemExecutable(goos string, executable func() (string, error)) any {
-	if goos == "js" || goos == "wasip1" {
+func systemHasNoExecutable(goos string) bool { return goos == "js" || goos == "wasip1" }
+
+// systemExecutableFrom turns what os.Executable gave (p, err) into the Sky
+// result. It takes the values, not the function, so the tests can feed it
+// and the stack-guard lint sees no call through a function value.
+func systemExecutableFrom(goos, p string, err error) any {
+	if systemHasNoExecutable(goos) {
 		return Err[any, any](ErrUnavailable("System.executable: a " + goos + " program has no executable file"))
 	}
-	p, err := executable()
 	if err != nil {
 		return Err[any, any](ErrFfi("System.executable: " + err.Error()))
 	}

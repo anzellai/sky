@@ -319,7 +319,7 @@
       "outcome": "as-declared",
       "platform": "macos",
       "proven_at_unix": 1798256406,
-      "reuse_key": "e662a8afe6a6670aabdbc0f16682e070d250a9ff",
+      "reuse_digest": "e662a8afe6a6670aabdbc0f16682e070d250a9ff",
       "toolchain": "rustc=rustc 1.95.0 (59807616e 2026-04-14) (built from a source tarball); go=go1.27.5"
     },
     "cli-verbs": {
@@ -626,7 +626,7 @@
       "outcome": "as-declared",
       "platform": "macos",
       "proven_at_unix": 1798256406,
-      "reuse_key": "0f60b4874af6c69c0502bae13aac0e0f981eacee",
+      "reuse_digest": "0f60b4874af6c69c0502bae13aac0e0f981eacee",
       "toolchain": "rustc=rustc 1.95.0 (59807616e 2026-04-14) (built from a source tarball); go=go1.27.5"
     },
     "kernel-shape": {

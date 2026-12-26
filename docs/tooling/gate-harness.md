@@ -169,7 +169,7 @@ Each record also carries what the release's verdict and the CI cost plan read:
   `ImageVersion`, `RUNNER_OS`, `RUNNER_ARCH`), the Rust and Go toolchains, which
   tools are on `PATH` and which service variables are set (presence only, never
   a value). It leaves out the run and the job, so two jobs on one image agree.
-- `cold` — the proof carried nothing (`--all`). `toolchain`, and `reuse_key`:
+- `cold` — the proof carried nothing (`--all`). `toolchain`, and `reuse_digest`:
   a hash of the inputs digest, the baseline's environment fingerprint and the
   toolchain. A later digest-reuse path may carry a result only when this full
   key matches exactly; a tag run and the nightly never carry

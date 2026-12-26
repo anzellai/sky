@@ -44,7 +44,7 @@ func TestSystemExecutableResolvesASymlink(t *testing.T) {
 	}
 	link := filepath.Join(dir, "app-link")
 	symlinkOrSkip(t, target, link)
-	r := systemExecutable("linux", func() (string, error) { return link, nil })
+	r := systemExecutableFrom("linux", link, nil)
 	got, ok := execResult(r)
 	want, _ := filepath.EvalSymlinks(target)
 	if !ok || got != want {
@@ -54,7 +54,7 @@ func TestSystemExecutableResolvesASymlink(t *testing.T) {
 
 func TestSystemExecutableIsUnavailableInTheBrowser(t *testing.T) {
 	for _, goos := range []string{"js", "wasip1"} {
-		r := systemExecutable(goos, func() (string, error) { return "/never", nil })
+		r := systemExecutableFrom(goos, "/never", nil)
 		if _, ok := execResult(r); ok {
 			t.Fatalf("%s: want Err Unavailable, got %#v", goos, r)
 		}
@@ -62,7 +62,7 @@ func TestSystemExecutableIsUnavailableInTheBrowser(t *testing.T) {
 			t.Fatalf("%s: want Unavailable, got %q (%#v)", goos, kind, r)
 		}
 	}
-	r := systemExecutable("linux", func() (string, error) { return "", errors.New("no proc") })
+	r := systemExecutableFrom("linux", "", errors.New("no proc"))
 	if _, ok := execResult(r); ok {
 		t.Fatalf("an os.Executable error must be Err, got %#v", r)
 	}

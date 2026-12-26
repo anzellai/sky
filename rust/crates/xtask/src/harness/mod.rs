@@ -1292,8 +1292,11 @@ impl Proofs {
                 digests.get(gate),
                 entry["baseline"]["env"].as_str().map(str::to_string),
             ) {
-                let key = reuse_key_text(&d.hash, &env, &toolchain());
-                entry["reuse_key"] =
+                let key = reuse_digest_text(&d.hash, &env, &toolchain());
+                // Named `reuse_digest`, not `reuse_key`: gitleaks' generic-api-key
+                // rule reads `"reuse_key": "<hex>"` in the committed ledger as
+                // a secret (release run 51901667285).
+                entry["reuse_digest"] =
                     serde_json::json!(proof_inputs::hash_text(root, &key).unwrap_or(key));
             }
             map.insert(gate.to_string(), entry);
@@ -1450,8 +1453,8 @@ fn env_fingerprint_text(
     t
 }
 
-/// The text the reuse key hashes: sources digest, environment, toolchain.
-fn reuse_key_text(inputs_hash: &str, env: &str, toolchain: &str) -> String {
+/// The text the reuse digest hashes: sources digest, environment, toolchain.
+fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str) -> String {
     format!("sky-gate-reuse-v1\ninputs={inputs_hash}\nenv={env}\ntoolchain={toolchain}\n")
 }
 
@@ -1508,11 +1511,11 @@ mod provenance_tests {
 
     /// The reuse key changes with each of its three parts.
     #[test]
-    fn the_reuse_key_joins_sources_environment_and_toolchain() {
-        let k = reuse_key_text("src", "env", "tc");
-        assert_ne!(k, reuse_key_text("src2", "env", "tc"));
-        assert_ne!(k, reuse_key_text("src", "env2", "tc"));
-        assert_ne!(k, reuse_key_text("src", "env", "tc2"));
+    fn the_reuse_digest_joins_sources_environment_and_toolchain() {
+        let k = reuse_digest_text("src", "env", "tc");
+        assert_ne!(k, reuse_digest_text("src2", "env", "tc"));
+        assert_ne!(k, reuse_digest_text("src", "env2", "tc"));
+        assert_ne!(k, reuse_digest_text("src", "env", "tc2"));
     }
 
     /// A run with a run id stamps it; a cold (`--all`) run says so.
