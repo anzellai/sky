@@ -1,4 +1,4 @@
--- | Sky.Core.List — list combinators.
+-- | Sky.Core.List — list combinators (functions over lists).
 --
 -- Sky lists are Go slices (`[]T` typed, `[]any` erased; see
 -- `runtime-go/rt`). Since v0.29.0 `x :: xs` is AMORTISED O(1): a typed
