@@ -1117,3 +1117,20 @@ fn e1012_points_a_v0_34_5_name_at_the_v0_34_guide() {
         assert_eq!(snap.migration, "docs/migration/v0.34.md#new-stdlib-names");
     }
 }
+
+#[test]
+fn e1012_points_a_v0_35_0_name_at_the_v0_35_guide() {
+    // v0.35.0 adds Elm's Order to Sky.Core.Basics (#456): each name is new
+    // since v0.34.5.
+    for (module, name) in [
+        ("Sky.Core.Basics", "Order"),
+        ("Sky.Core.Basics", "LT"),
+        ("Sky.Core.Basics", "EQ"),
+        ("Sky.Core.Basics", "GT"),
+        ("Sky.Core.Basics", "compare"),
+    ] {
+        let snap = hir::stdlib_history::new_since(module, name).expect("a v0.35.0 name");
+        assert_eq!(snap.release, "v0.34.5", "{module}.{name}");
+        assert_eq!(snap.migration, "docs/migration/v0.35.md#new-stdlib-names");
+    }
+}

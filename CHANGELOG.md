@@ -16,6 +16,60 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.0 — Elm's Order for compare and List.sortWith, a higher-kinded annotation is an error (2026-12-26)
+
+### ⚠ Breaking changes
+
+Every change below stops the build, and the error names the fix.
+`docs/migration/v0.35.md` lists each one with the old code and the new code.
+
+- **`compare` returns Elm's `Order` (#456).** `type Order = LT | EQ | GT` and
+  `compare : comparable -> comparable -> Order` are in `Sky.Core.Basics`, in
+  scope in every module with no import. `compare` returned `-1`, `0` or `1`.
+  Code that reads the result as an `Int` (`compare a b < 0`) is `[E2001]`:
+  write `compare a b == LT`, or `a < b`.
+- **`List.sortWith` takes an `Order` comparator (#456).** `List.sortWith :
+  (a -> a -> Order) -> List a -> List a`, as in Elm. An `Int` comparator is
+  `[E2001]`, and the hint shows `List.sortWith (\a b -> compare a.age b.age)
+  people` (swap `a` and `b` to sort in descending order). The sort stays
+  stable: two elements whose comparator gives `EQ` keep their order.
+- **`Decimal.compare` returns an `Order`, `Money.compare` a `Result Error
+  Order` (#456).** `Money.compare` of two currencies is still an `Err`.
+- **Your own `LT`, `EQ`, `GT` or `Order` (#456).** A module that declares its
+  own constructors (or a type or value named `Order` or `compare`) uses its
+  own in that module, with no error. An imported different `LT` written bare
+  is `[E1017]`, which lists both and the qualified forms. Two `exposing (..)`
+  imports that both expose an `LT` make a bare `LT` `[E1012]`.
+- **A type variable with type arguments is the error `[E1019]`.** v0.34.5
+  warned `[W1019]` on `f : m Int -> m String`: Sky has no higher-kinded types,
+  and the checker ignored the arguments, so the annotation meant `m -> m`. The
+  resolver now refuses it, in an annotation, a type alias or a constructor
+  payload, in the project's modules and in its dependencies. Write the
+  concrete type (`List Int`, `Maybe a`) or one function per type
+  (`docs/errors/E1019-higher-kinded-type.md`).
+
+### Migration
+
+- A comparator that computes an `Int` `d` maps it once:
+  `if d < 0 then LT else if d > 0 then GT else EQ`.
+- A tie broken by a second key matches on the first result:
+  `case compare a.name b.name of EQ -> compare a.age b.age` and `other -> other`.
+- A test that expected `-1` / `0` / `1` from `compare`, `Decimal.compare` or
+  `Money.compare` expects `LT` / `EQ` / `GT` (`Ok LT` for `Money`).
+- A printed `compare` result is the constructor name: `toString (compare 1 2)`
+  is `LT`, not `-1`.
+
+### Internal
+
+- The conformance suite has `OrderingConformanceTest` (+4 cases: `sortWith`
+  with `compare`, descending, a tie broken by a second key, the order of
+  `Order`). `HigherKindedAnnotationTest` is removed: the code it ran is now a
+  compile error, covered by `rust/crates/hir/tests/order_prelude.rs`.
+- The weekly `nix-flake-update` workflow pushes the branch
+  `chore/nix-flake-update`, dispatches rust-ci on it and prints the compare
+  link. The repository does not let Actions open a pull request, so a
+  maintainer opens it.
+
 ## v0.34.5 — sky fmt keeps the source, ES256 tokens, String.any / all, mutual let loops, dependency batch (2026-12-26)
 
 ### Fixed

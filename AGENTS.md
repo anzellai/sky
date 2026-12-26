@@ -55,7 +55,7 @@ silent corruption* — the property a service actually needs.
 The compiler is the **Rust rewrite** (cargo workspace at `rust/`). The retired
 Haskell compiler, once its byte-for-byte differential oracle, was removed from
 the tree in v0.29.0 (`docs/history/legacy-compilers.md`; tag `v0.28.1` is the
-last that has it). Current line: **v0.34.x**.
+last that has it). Current line: **v0.35.x**.
 
 Decimal places and computed exponents are bounded to -100000 through 100000.
 Outside this range they fail as `NumericOverflow`. `Money.allocate` requires
@@ -217,6 +217,16 @@ fails.
 `compare` returns an `Order` (`LT | EQ | GT`) and `List.sortWith` takes an
 `Order` comparator (`[E2001]` with the fix), `Decimal.compare` / `Money.compare`
 follow, and a type variable with arguments is `[E1019]`.
+
+**Upgrading a v0.34 project?** `docs/migration/v0.35.md` lists every change.
+`compare` returns Elm's `Order` (`LT | EQ | GT`, in scope with no import), and
+`List.sortWith` takes a comparator that returns one: an `Int` comparator or a
+`compare a b < 0` is `[E2001]`, and the error shows
+`List.sortWith (\a b -> compare a.age b.age) people`. `Decimal.compare` gives
+an `Order` and `Money.compare` a `Result Error Order`. A module's own `LT` /
+`EQ` / `GT` win in that module; an imported one used bare is `[E1017]` (qualify
+it). A type variable with arguments (`m Int`) is the error `[E1019]` (the
+warning `[W1019]` in v0.34.5).
 
 **Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
 The connection URL decides TLS to PostgreSQL and Redis, and nothing is
