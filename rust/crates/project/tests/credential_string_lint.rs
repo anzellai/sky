@@ -29,6 +29,7 @@ fn credential_warnings(tag: &str, body: &str) -> Vec<String> {
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Secret as Secret exposing (Secret)
+import Std.Codec as Codec exposing (Codec)
 import Std.Log exposing (println)
 
 
@@ -75,7 +76,7 @@ fn record_fields_and_a_parameter_holding_a_credential_warn() {
     }
 
 
-type Msg
+type Event
     = GotToken { refresh_token : String }
 
 
@@ -226,5 +227,154 @@ bearerOf token =
     assert!(
         w.iter().any(|m| m.contains("`accessToken : String`")),
         "{w:#?}"
+    );
+}
+
+/// #495: the submit constructor reaches `Ui.onSubmit` through a helper's
+/// parameter (also through a second helper). The record is still a form
+/// record, whether named by the constructor at the call site or by the
+/// helper's annotation, so its `String` fields do not warn.
+#[test]
+fn a_form_record_reached_through_a_helper_parameter_is_exempt() {
+    let w = credential_warnings(
+        "form-helper",
+        r#"type alias Creds =
+    { email : String
+    , password : String
+    }
+
+
+type Action
+    = SubmitSignIn Creds
+
+
+onSubmit : a -> Int
+onSubmit _ =
+    0
+
+
+form : (Creds -> Action) -> Int
+form f =
+    onSubmit f
+
+
+outer : (Creds -> Action) -> Int
+outer g =
+    form g + 1
+
+
+resetForm : ({ newPassword : String } -> Action) -> Int
+resetForm f =
+    onSubmit f
+
+
+view : Int
+view =
+    outer SubmitSignIn"#,
+    );
+    assert!(w.is_empty(), "{w:#?}");
+}
+
+/// #495, the other direction: a helper whose parameter never reaches
+/// `onSubmit` makes no form record.
+#[test]
+fn a_helper_that_does_not_reach_on_submit_makes_no_form_record() {
+    let w = credential_warnings(
+        "form-helper-neg",
+        r#"type alias Creds =
+    { email : String
+    , password : String
+    }
+
+
+type Action
+    = SubmitSignIn Creds
+
+
+apply : (Creds -> Action) -> Int
+apply f =
+    0
+
+
+view : Int
+view =
+    apply SubmitSignIn"#,
+    );
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`password : String`"), "{w:#?}");
+}
+
+/// #497: the build refuses a `Secret` in a Msg, in a client app's model and
+/// in a type a `Codec` describes. A Msg payload (and a type it holds) does
+/// not warn: the server arm wraps it. A model field and a codec row warn
+/// with the pattern that works there, never with "Make it a `Secret`" alone.
+#[test]
+fn a_credential_where_a_secret_is_refused_gets_the_pattern_that_works() {
+    let w = credential_warnings(
+        "wire",
+        r#"type alias Link =
+    { linkToken : String }
+
+
+type Msg
+    = GotLink Link
+    | Confirm { token : String }
+
+
+type Page
+    = Checkout { checkoutToken : String }
+    | Home
+
+
+type alias Model =
+    { page : Page
+    , sessionToken : String
+    }
+
+
+type alias Row =
+    { id : String
+    , token : String
+    }
+
+
+rowCodec : Codec Row
+rowCodec =
+    Codec.auto { id = "", token = "" }
+
+
+update : Msg -> Model -> Model
+update msg model =
+    model"#,
+    );
+    assert_eq!(w.len(), 3, "{w:#?}");
+    let model: Vec<&String> = w
+        .iter()
+        .filter(|m| m.contains("in the app's model"))
+        .collect();
+    assert_eq!(model.len(), 2, "{w:#?}");
+    for m in &model {
+        assert!(m.contains("Std.Session state"), "{m}");
+        assert!(m.contains("App.withSessionState"), "{m}");
+    }
+    assert!(
+        model.iter().any(|m| m.contains("`checkoutToken : String`")),
+        "{w:#?}"
+    );
+    assert!(
+        model.iter().any(|m| m.contains("`sessionToken : String`")),
+        "{w:#?}"
+    );
+    let row = w
+        .iter()
+        .find(|m| m.contains("`token : String`"))
+        .expect("the codec row warns");
+    assert!(row.contains("a type a Codec describes"), "{row}");
+    assert!(row.contains("tokenDigest"), "{row}");
+    assert!(row.contains("Crypto.xchachaSeal"), "{row}");
+    assert!(!row.contains("Make it a `Secret`"), "{row}");
+    assert!(
+        !w.iter().any(|m| m.contains("linkToken")),
+        "a Msg payload is exempt: {w:#?}"
     );
 }

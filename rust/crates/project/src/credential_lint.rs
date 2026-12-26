@@ -35,7 +35,19 @@
 //!   record when it is the payload of a constructor some module passes to
 //!   `onSubmit` (`Ui.onSubmit SignIn` with `SignIn Credentials` or
 //!   `SignIn { password : String }`). The handler wraps the field with
-//!   `Secret.fromString` (docs/errors/E2021-credential-as-string.md).
+//!   `Secret.fromString` (docs/errors/E2021-credential-as-string.md). The
+//!   constructor may reach `onSubmit` through a top-level helper's parameter
+//!   (`form SignIn` with `form f = Ui.form [ Ui.onSubmit f ] …`), and the
+//!   helper's annotation (`form : (Credentials -> Msg) -> …`) names the
+//!   record too (#495).
+//! * The build refuses a `Secret` in a Msg, in the model and in a type a
+//!   `Codec` describes, so the warning never asks for one there (#497). A
+//!   field of the `Msg` type (or of a type it holds) is what the page sends,
+//!   like a form record, and is exempt: the server arm wraps it. A field of
+//!   the model, or of a type a `Codec` / `Store` / `Table` / `Codec.object`
+//!   describes (or a type either holds), warns with the pattern that works
+//!   there: a codec row stores the digest or a sealed value, and a client
+//!   app keeps the credential out of the model, in `Std.Session` state.
 //!
 //! Each field or parameter warns once, at its own line.
 
@@ -316,53 +328,415 @@ fn last_upper(text: &str) -> Option<String> {
         .then(|| last.to_string())
 }
 
-/// The constructors passed to `onSubmit` in `roots` (`Ui.onSubmit SignIn`,
-/// `onSubmit SignIn`, `Html.onSubmit SignIn`).
-fn submit_ctors(roots: &[SyntaxNode]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+/// The expression without its parentheses.
+fn unparen(node: &SyntaxNode) -> SyntaxNode {
+    let mut n = node.clone();
+    while n.kind() == SyntaxKind::ParenExpr {
+        match n.children().next() {
+            Some(c) => n = c,
+            None => break,
+        }
+    }
+    n
+}
+
+/// The last segment of a call head (`Ui.onSubmit` → `onSubmit`).
+fn head_name(node: &SyntaxNode) -> String {
+    let t = unparen(node).text().to_string();
+    t.trim().rsplit('.').next().unwrap_or("").to_string()
+}
+
+/// A top-level function: its name, parameter names (by position) and body.
+struct TopFn {
+    name: String,
+    params: Vec<Option<String>>,
+    body: Option<SyntaxNode>,
+    /// The annotation's argument types, by position.
+    arg_types: Vec<SyntaxNode>,
+}
+
+/// The argument types of a function type (`a -> b -> c` → `[a, b]`).
+fn fun_args(ty: &SyntaxNode) -> Vec<SyntaxNode> {
+    let mut args: Vec<SyntaxNode> = Vec::new();
+    let mut cur = ty.clone();
+    while cur.kind() == SyntaxKind::TypeParen {
+        match first_type(&cur) {
+            Some(c) => cur = c,
+            None => break,
+        }
+    }
+    while cur.kind() == SyntaxKind::TypeFun {
+        let kids: Vec<SyntaxNode> = cur
+            .children()
+            .filter(|c| ast::Type::can_cast(c.kind()))
+            .collect();
+        let [lhs, rhs] = kids.as_slice() else { break };
+        args.push(lhs.clone());
+        cur = rhs.clone();
+    }
+    args
+}
+
+fn top_fns(root: &SyntaxNode) -> Vec<TopFn> {
+    let Some(sf) = ast::SourceFile::cast(root.clone()) else {
+        return Vec::new();
+    };
+    let decls: Vec<ast::Decl> = sf.decls().collect();
+    let mut out = Vec::new();
+    for d in &decls {
+        let ast::Decl::Value(v) = d else { continue };
+        let Some(name) = v.name() else { continue };
+        let params = v
+            .params()
+            .map(|ps| {
+                ps.params()
+                    .map(|p| match p {
+                        ast::Pattern::Var(pv) => first_lower(pv.syntax()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let arg_types = decls
+            .iter()
+            .find_map(|d| match d {
+                ast::Decl::TypeAnno(a) if a.name().is_some_and(|n| n.text() == name.text()) => {
+                    a.ty().map(|t| fun_args(t.syntax()))
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        out.push(TopFn {
+            name: name.text().to_string(),
+            params,
+            body: v.body().map(|b| b.syntax().clone()),
+            arg_types,
+        });
+    }
+    out
+}
+
+/// What reaches `onSubmit` in `roots`.
+#[derive(Default)]
+struct SubmitFlow {
+    /// The constructors passed to `onSubmit` (`Ui.onSubmit SignIn`), also
+    /// through a helper's parameter (`form SignIn` with `form f = … Ui.onSubmit
+    /// f …`, #495).
+    ctors: BTreeSet<String>,
+    /// The record types a helper's annotation gives the constructor it passes
+    /// to `onSubmit` (`form : (Creds -> Msg) -> …` → `Creds`), as the type
+    /// node of each.
+    arg_records: Vec<(usize, SyntaxNode)>,
+}
+
+/// The constructors (and record types) that reach `onSubmit` in `roots`,
+/// directly or through a top-level helper's parameter, to a fixed point (a
+/// helper may pass its parameter on to another helper).
+fn submit_flow(roots: &[SyntaxNode]) -> SubmitFlow {
+    let fns: Vec<Vec<TopFn>> = roots.iter().map(top_fns).collect();
+    // (helper name, parameter index): the parameter reaches `onSubmit`.
+    let mut sinks: BTreeSet<(String, usize)> = BTreeSet::new();
+    let mut flow = SubmitFlow::default();
+    loop {
+        let mut changed = false;
+        for f in fns.iter().flatten() {
+            let Some(body) = &f.body else { continue };
+            for call in body.descendants().filter_map(ast::CallExpr::cast) {
+                let parts = call.parts();
+                let Some((head, args)) = parts.split_first() else {
+                    continue;
+                };
+                let head = head_name(head.syntax());
+                let positions: Vec<usize> = if head == "onSubmit" {
+                    vec![0]
+                } else {
+                    sinks
+                        .iter()
+                        .filter(|(n, _)| *n == head)
+                        .map(|(_, i)| *i)
+                        .collect()
+                };
+                for i in positions {
+                    let Some(arg) = args.get(i) else { continue };
+                    let arg = unparen(arg.syntax());
+                    if let Some(c) = last_upper(&arg.text().to_string()) {
+                        flow.ctors.insert(c);
+                    } else if arg.kind() == SyntaxKind::RefExpr {
+                        let r = arg.text().to_string();
+                        let r = r.trim();
+                        if let Some(j) = f.params.iter().position(|p| p.as_deref() == Some(r)) {
+                            changed |= sinks.insert((f.name.clone(), j));
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // A sink parameter's annotated type `A -> Msg` names the form record `A`.
+    for (mi, module) in fns.iter().enumerate() {
+        for f in module {
+            for (n, j) in &sinks {
+                if *n != f.name {
+                    continue;
+                }
+                let Some(t) = f.arg_types.get(*j) else {
+                    continue;
+                };
+                if let Some(a) = fun_args(t).into_iter().next() {
+                    flow.arg_records.push((mi, a));
+                }
+            }
+        }
+    }
+    flow
+}
+
+/// Where a record field sits when a `Secret` cannot sit there (#497).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Position {
+    /// A type a `Codec`, a `Store` or a `Table` describes (a row, a session
+    /// state record): a `Codec` refuses a `Secret`.
+    CodecRow,
+    /// The app's model, or a type it holds: a client app (`web:app`, the
+    /// native targets) refuses a `Secret` there, since every field reaches
+    /// the browser.
+    Model,
+    /// A Msg payload, or a type it holds: a `web:app` Msg crosses the wire.
+    Msg,
+}
+
+/// The type heads whose argument is a type a codec describes.
+const CODEC_HEADS: &[&str] = &["Codec", "ObjectCodec", "Store", "Table"];
+
+/// The head name and the argument types of a type application.
+fn type_app_parts(app: &SyntaxNode) -> Option<(String, Vec<SyntaxNode>)> {
+    let kids: Vec<SyntaxNode> = app
+        .children()
+        .filter(|c| ast::Type::can_cast(c.kind()))
+        .collect();
+    let (head, args) = kids.split_first()?;
+    let name = head.text().to_string();
+    let name = name.trim().rsplit('.').next()?.to_string();
+    Some((name, args.to_vec()))
+}
+
+/// Every capitalised name in a type (`List (Maybe Row)` → List, Maybe, Row).
+fn upper_names(ty: &SyntaxNode) -> Vec<String> {
+    ty.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::UpperIdent)
+        .map(|t| t.text().to_string())
+        .collect()
+}
+
+/// The type declarations of `roots` whose values cannot hold a `Secret`, by
+/// name, with the position each is in. Seeds: the `Msg` union and the
+/// `Model` alias (also as named by `update`'s annotation), the argument of a
+/// `Codec` / `Store` / `Table` type and of `Codec.object`. Each seed's
+/// declaration passes its position on to the types it names.
+fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Position> {
+    use std::collections::BTreeMap;
+    // name → the type nodes its declarations hold.
+    let mut decls: BTreeMap<String, Vec<SyntaxNode>> = BTreeMap::new();
+    let mut seeds: Vec<(String, Position)> = Vec::new();
     for root in roots {
+        let Some(sf) = ast::SourceFile::cast(root.clone()) else {
+            continue;
+        };
+        for d in sf.decls() {
+            match d {
+                ast::Decl::Alias(a) => {
+                    let (Some(n), Some(t)) = (a.name(), a.ty()) else {
+                        continue;
+                    };
+                    if n.text() == "Model" {
+                        seeds.push((n.text().to_string(), Position::Model));
+                    }
+                    decls
+                        .entry(n.text().to_string())
+                        .or_default()
+                        .push(t.syntax().clone());
+                }
+                ast::Decl::Union(u) => {
+                    let Some(n) = u.name() else { continue };
+                    if n.text() == "Msg" {
+                        seeds.push((n.text().to_string(), Position::Msg));
+                    }
+                    let e = decls.entry(n.text().to_string()).or_default();
+                    for v in u.variants() {
+                        e.extend(
+                            v.syntax()
+                                .children()
+                                .filter(|c| ast::Type::can_cast(c.kind())),
+                        );
+                    }
+                }
+                ast::Decl::TypeAnno(a) => {
+                    let (Some(n), Some(t)) = (a.name(), a.ty()) else {
+                        continue;
+                    };
+                    if n.text() == "update" {
+                        let args = fun_args(t.syntax());
+                        for (i, pos) in [(0, Position::Msg), (1, Position::Model)] {
+                            if let Some(c) =
+                                args.get(i).and_then(|a| last_upper(&a.text().to_string()))
+                            {
+                                seeds.push((c, pos));
+                            }
+                        }
+                    }
+                }
+                ast::Decl::Value(_) => {}
+            }
+        }
+        for app in root
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::TypeApp)
+        {
+            if let Some((head, args)) = type_app_parts(&app) {
+                if CODEC_HEADS.contains(&head.as_str()) {
+                    for a in &args {
+                        for n in upper_names(a) {
+                            seeds.push((n, Position::CodecRow));
+                        }
+                    }
+                }
+            }
+        }
         for call in root.descendants().filter_map(ast::CallExpr::cast) {
             let parts = call.parts();
             let [f, arg, ..] = parts.as_slice() else {
                 continue;
             };
-            let head = f.syntax().text().to_string();
-            if head.trim() == "onSubmit" || head.trim().ends_with(".onSubmit") {
+            if unparen(f.syntax()).text().to_string().trim() == "Codec.object" {
                 if let Some(c) = last_upper(&arg.syntax().text().to_string()) {
-                    out.insert(c);
+                    seeds.push((c, Position::CodecRow));
                 }
+            }
+        }
+    }
+    // A codec row first: its advice (store a digest) is the most specific.
+    seeds.sort_by_key(|(_, p)| match p {
+        Position::CodecRow => 0,
+        Position::Model => 1,
+        Position::Msg => 2,
+    });
+    let mut out: BTreeMap<String, Position> = BTreeMap::new();
+    for (seed, pos) in seeds {
+        let mut stack = vec![seed];
+        while let Some(n) = stack.pop() {
+            if out.contains_key(&n) || !decls.contains_key(&n) {
+                continue;
+            }
+            out.insert(n.clone(), pos);
+            for t in &decls[&n] {
+                stack.extend(upper_names(t));
             }
         }
     }
     out
 }
 
-/// One finding: the declaration as written (`apiKey : String`) and where.
+/// The position of a record field, when a `Secret` cannot sit there: an
+/// enclosing `Codec` / `Store` / `Table` type, else the top-level type
+/// declaration it is written in.
+fn field_position(
+    field: &SyntaxNode,
+    wire: &std::collections::BTreeMap<String, Position>,
+) -> Option<Position> {
+    for a in field.ancestors() {
+        match a.kind() {
+            SyntaxKind::TypeApp
+                if type_app_parts(&a).is_some_and(|(h, _)| CODEC_HEADS.contains(&h.as_str())) =>
+            {
+                return Some(Position::CodecRow);
+            }
+            SyntaxKind::AliasDecl => {
+                let n = ast::AliasDecl::cast(a)?.name()?;
+                return wire.get(n.text()).copied();
+            }
+            SyntaxKind::UnionDecl => {
+                let n = ast::UnionDecl::cast(a)?.name()?;
+                return wire.get(n.text()).copied();
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// One finding: the declaration as written (`apiKey : String`), where, and
+/// the position it sits in when a `Secret` cannot sit there.
 pub(crate) struct Finding {
     pub decl: String,
     pub range: (u32, u32),
+    position: Option<Position>,
 }
 
 impl Finding {
     pub(crate) fn message(&self) -> String {
-        format!(
-            "[E2021] `{}` holds a credential as a String. Make it a `Secret` (import \
-             Sky.Core.Secret as Secret exposing (Secret)): it redacts itself in logs and JSON, \
-             and the build keeps it out of the browser. Wrap it where it enters with \
-             Secret.fromEnv / Secret.fromString, and call Secret.reveal only where a call needs \
-             the text. {DOC}",
-            self.decl
-        )
+        let decl = &self.decl;
+        match self.position {
+            None | Some(Position::Msg) => format!(
+                "[E2021] `{decl}` holds a credential as a String. Make it a `Secret` (import \
+                 Sky.Core.Secret as Secret exposing (Secret)): it redacts itself in logs and JSON, \
+                 and the build keeps it out of the browser. Wrap it where it enters with \
+                 Secret.fromEnv / Secret.fromString, and call Secret.reveal only where a call needs \
+                 the text. {DOC}"
+            ),
+            Some(Position::CodecRow) => format!(
+                "[E2021] `{decl}` holds a credential as a String in a type a Codec describes (a \
+                 stored row or session state). A Codec refuses a `Secret`, so do not store the \
+                 credential itself: store its digest (a field such as `tokenDigest`, from \
+                 Crypto.sha256 (Secret.reveal token), and look the row up by the digest), or seal it \
+                 with Crypto.xchachaSeal (a field such as `tokenSealed`) when the program must read \
+                 it back. {DOC}"
+            ),
+            Some(Position::Model) => format!(
+                "[E2021] `{decl}` holds a credential as a String in the app's model. On a \
+                 server-rendered target (Sky.Live) make it a `Secret`. A client app (web:app and the \
+                 native targets) refuses a `Secret` in the model, because every model field reaches \
+                 the browser, so there keep the credential out of the model: send it to a server arm \
+                 in a Msg, wrap it there with Secret.fromString, and keep what later requests need in \
+                 Std.Session state (App.withSessionState) as its digest or sealed with \
+                 Crypto.xchachaSeal. {DOC}"
+            ),
+        }
     }
 }
 
 /// The findings for each of `modules` (index-aligned with the input).
 pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
-    let ctors = submit_ctors(modules);
+    let flow = submit_flow(modules);
+    let ctors = &flow.ctors;
+    let wire = wire_types(modules);
     // The form records: the record payload of a submit constructor, or the
-    // alias it names.
+    // alias it names, or the record a helper's annotation gives the
+    // constructor it passes to `onSubmit`.
     let mut exempt_fields: BTreeSet<(usize, u32)> = BTreeSet::new();
     let mut form_aliases: BTreeSet<String> = BTreeSet::new();
+    for (mi, t) in &flow.arg_records {
+        let mut t = t.clone();
+        while t.kind() == SyntaxKind::TypeParen {
+            match first_type(&t) {
+                Some(c) => t = c,
+                None => break,
+            }
+        }
+        if t.kind() == SyntaxKind::TypeRecord {
+            for f in t
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::TypeRecordField)
+            {
+                exempt_fields.insert((*mi, f.text_range().start().into()));
+            }
+        } else if let Some(a) = last_upper(&t.text().to_string()) {
+            form_aliases.insert(a);
+        }
+    }
     for (mi, root) in modules.iter().enumerate() {
         for v in root.descendants().filter_map(ast::UnionVariant::cast) {
             let Some(name) = v.name() else { continue };
@@ -421,9 +795,17 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             };
             if let Some(shown) = stringish(&ty) {
                 if is_credential_name(&name) {
+                    let position = field_position(&f, &wire);
+                    // A Msg payload is what the page sends, like a form
+                    // record: the build refuses a `Secret` there, so the
+                    // server arm that receives it wraps it (#497).
+                    if position == Some(Position::Msg) {
+                        continue;
+                    }
                     found.push(Finding {
                         decl: format!("{name} : {shown}"),
                         range: (f.text_range().start().into(), f.text_range().end().into()),
+                        position,
                     });
                 }
             }
@@ -451,17 +833,7 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             }) else {
                 continue;
             };
-            let mut args: Vec<SyntaxNode> = Vec::new();
-            let mut cur = ty.syntax().clone();
-            while cur.kind() == SyntaxKind::TypeFun {
-                let kids: Vec<SyntaxNode> = cur
-                    .children()
-                    .filter(|c| ast::Type::can_cast(c.kind()))
-                    .collect();
-                let [lhs, rhs] = kids.as_slice() else { break };
-                args.push(lhs.clone());
-                cur = rhs.clone();
-            }
+            let args = fun_args(ty.syntax());
             let Some(params) = def.params() else { continue };
             for (p, a) in params.params().zip(args.iter()) {
                 let ast::Pattern::Var(v) = p else { continue };
@@ -478,6 +850,7 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
                         found.push(Finding {
                             decl: format!("{pname} : {shown}"),
                             range: (r.start().into(), r.end().into()),
+                            position: None,
                         });
                     }
                 }
