@@ -65,9 +65,31 @@ struct Out {
     stderr: String,
 }
 
+/// A cache home whose `sky/last-version` already names this binary, so the
+/// one-time upgrade notice (`version_notice.rs`) never joins the NDJSON
+/// stream these tests count. Without it the FIRST `sky` run of a new version
+/// on a machine (whichever test that is, in any order) printed a `notice`
+/// record, and `clean_project_is_one_ok_summary` saw two lines (rust-ci run
+/// 51881914515, the first run of v0.34.5 on that runner's cache).
+fn quiet_cache_home() -> &'static Path {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home =
+            std::env::temp_dir().join(format!("sky-json-format-cache-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("sky")).expect("cache home");
+        std::fs::write(
+            home.join("sky").join("last-version"),
+            format!("sky v{}\n", env!("CARGO_PKG_VERSION")),
+        )
+        .expect("last-version");
+        home
+    })
+}
+
 fn sky(dir: &Path, args: &[&str]) -> Out {
     let out = Command::new(SKY)
         .args(args)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .output()
