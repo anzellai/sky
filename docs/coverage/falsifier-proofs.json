@@ -288,15 +288,39 @@
       "proven_at_unix": 1798219303
     },
     "canary": {
+      "baseline": {
+        "assertions": 1,
+        "elapsed_s": 0.031638167,
+        "env": "b72c8f6b628cce7aee4e4402c50a5909ef3b90b4"
+      },
+      "cold": false,
+      "evidence": [
+        {
+          "env": "b72c8f6b628cce7aee4e4402c50a5909ef3b90b4",
+          "mutated_assertions": 1,
+          "mutated_timed_out": false,
+          "mutation": "canary.noop",
+          "observed": "VACUOUS",
+          "phases_s": {
+            "baseline": 0.031638167,
+            "mutated": 0.035371166,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 2,
-      "inputs_hash": "e64310bca10c1aa851ac411b1dc7c81a90ad0a4e",
+      "inputs_hash": "ece4deeed43efb87efbec0fb10c51c1a517c600d",
       "mutation": "canary.noop",
       "mutations": [
         "canary.noop"
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "macos",
+      "proven_at_unix": 1798256406,
+      "reuse_key": "e662a8afe6a6670aabdbc0f16682e070d250a9ff",
+      "toolchain": "rustc=rustc 1.95.0 (59807616e 2026-04-14) (built from a source tarball); go=go1.27.5"
     },
     "cli-verbs": {
       "inputs_files": 3,
@@ -571,15 +595,39 @@
       "proven_at_unix": 1798220954
     },
     "kernel-members": {
+      "baseline": {
+        "assertions": 116,
+        "elapsed_s": 0.139511167,
+        "env": "b72c8f6b628cce7aee4e4402c50a5909ef3b90b4"
+      },
+      "cold": false,
+      "evidence": [
+        {
+          "env": "b72c8f6b628cce7aee4e4402c50a5909ef3b90b4",
+          "mutated_assertions": 116,
+          "mutated_timed_out": false,
+          "mutation": "kernel-members.drop-a-real-member",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.139511167,
+            "mutated": 0.088054541,
+            "rebuild": 72.712969666,
+            "revert_rebuild": 72.6887145
+          }
+        }
+      ],
       "inputs_files": 151,
-      "inputs_hash": "f2c1c93f740697328d21d849f86bf11a9e4b75c9",
+      "inputs_hash": "d2c61f587f27bc471136a3bd80de4dd00cd914cd",
       "mutation": "kernel-members.drop-a-real-member",
       "mutations": [
         "kernel-members.drop-a-real-member"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "macos",
+      "proven_at_unix": 1798256406,
+      "reuse_key": "0f60b4874af6c69c0502bae13aac0e0f981eacee",
+      "toolchain": "rustc=rustc 1.95.0 (59807616e 2026-04-14) (built from a source tarball); go=go1.27.5"
     },
     "kernel-shape": {
       "inputs_files": 2048,
@@ -835,6 +883,6 @@
       "proven_at_unix": 1798221288
     }
   },
-  "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, older than the declared window, or whose `inputs_hash` no longer matches its proof inputs (`harness --explain-inputs <gate>`), renders UNPROVEN under `--require-proofs` and is re-proven by the next incremental run.",
+  "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, older than the declared window, or whose `inputs_hash` no longer matches its proof inputs (`harness --explain-inputs <gate>`), renders UNPROVEN under `--require-proofs` and is re-proven by the next incremental run. The release does not read this file: its `suite-verdict` job (`harness --assemble`) checks the proofs the release's own falsifier jobs took, and offers the merged result as a pull request.",
   "window_days": 30
 }

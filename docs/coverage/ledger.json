@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2438,
+      "expected_assertions": 2439,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -804,7 +804,7 @@
       "tier": "T1"
     },
     "reject": {
-      "expected_assertions": 142,
+      "expected_assertions": 144,
       "falsifier_mutation": "reject.neutralise-axis",
       "falsifier_proven": true,
       "summary": "every file in the reject corpus is rejected by the type checker",
@@ -837,7 +837,7 @@
       "tier": "T1"
     },
     "shared-world": {
-      "expected_assertions": 216,
+      "expected_assertions": 218,
       "falsifier_mutation": "shared-world.inject-divergence",
       "falsifier_proven": true,
       "summary": "whole-program vs shared-world: identical verdicts, per item",
@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3618,
+    "stdlib_entries": 3620,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -21553,10 +21553,12 @@
           ]
         },
         "Sky.Core.Basics": {
-          "count": 7,
+          "count": 9,
           "symbols": [
+            "Order",
             "always",
             "clamp",
+            "compare",
             "fst",
             "identity",
             "not",
@@ -21628,12 +21630,6 @@
           "count": 1,
           "symbols": [
             "requiredAt"
-          ]
-        },
-        "Sky.Core.List": {
-          "count": 1,
-          "symbols": [
-            "sortWith"
           ]
         },
         "Sky.Core.Maybe": {
@@ -23156,7 +23152,7 @@
           ]
         }
       },
-      "count": 1023,
+      "count": 1024,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -23189,10 +23185,12 @@
           ]
         },
         "Sky.Core.Basics": {
-          "count": 7,
+          "count": 9,
           "symbols": [
+            "Order",
             "always",
             "clamp",
+            "compare",
             "fst",
             "identity",
             "not",
@@ -23274,12 +23272,6 @@
           "count": 1,
           "symbols": [
             "requiredAt"
-          ]
-        },
-        "Sky.Core.List": {
-          "count": 1,
-          "symbols": [
-            "sortWith"
           ]
         },
         "Sky.Core.Maybe": {
@@ -24931,7 +24923,7 @@
           ]
         }
       },
-      "count": 1144,
+      "count": 1145,
       "pct_of_denominator": 31.6
     }
   },
@@ -27256,10 +27248,10 @@
       "id": "tests/conformance",
       "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1089,
-      "refs_qualified": 1062,
+      "refs_generous": 1090,
+      "refs_qualified": 1063,
       "role": "Conformance",
-      "sky_files": 75,
+      "sky_files": 74,
       "sky_toml_sections": []
     }
   ]
