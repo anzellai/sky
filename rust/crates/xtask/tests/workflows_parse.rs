@@ -2130,6 +2130,8 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             })
             .unwrap_or_default();
         let mut slices: Vec<(u32, u32, String)> = Vec::new();
+        let mut heavy_legs: std::collections::BTreeSet<String> = Default::default();
+        let mut sliced_without_heavy: std::collections::BTreeSet<String> = Default::default();
         for (name, job) in jobs {
             let name = name.as_str();
             if job_is_disabled(job) {
@@ -2146,11 +2148,25 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
                     {
                         continue;
                     }
+                    // The heavy leg: exactly the tests the slices leave out
+                    // (`-E "$SKY_HEAVY_TESTS"` beside `-E "not ($SKY_HEAVY_TESTS)"`).
+                    if line.contains(r#"-E "$SKY_HEAVY_TESTS""#) && !line.contains("--partition") {
+                        heavy_legs.insert(name.to_string());
+                        continue;
+                    }
+                    if line.contains(r#"not ($SKY_HEAVY_TESTS)"#) {
+                        sliced_without_heavy.insert(name.to_string());
+                    }
                     let toks: Vec<&str> = line.split_whitespace().collect();
                     let Some(i) = toks.iter().position(|t| *t == "--partition") else {
                         panic!("{file}: job `{name}` runs the sky crate under nextest without a partition, alongside sliced jobs? `{line}`");
                     };
                     let spec = toks[i + 1];
+                    // A matrix expansion of the heavy leg's value into the
+                    // other branch of its `if` names no slice.
+                    if spec == "slice:heavy/16" || spec.starts_with("slice:heavy/") {
+                        continue;
+                    }
                     let rest = spec
                         .strip_prefix("slice:")
                         .unwrap_or_else(|| panic!("{file}: `{name}` uses `{spec}`; the sky crate is split with `slice:k/N`"));
@@ -2167,6 +2183,14 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             !slices.is_empty(),
             "{file}: no sliced sky nextest run found — the parse is wrong"
         );
+        // Slices that leave the heavy tests out need the heavy leg in the same
+        // job, so together they run every test once.
+        for j in &sliced_without_heavy {
+            assert!(
+                heavy_legs.contains(j),
+                "{file}: `{j}`'s slices leave out $SKY_HEAVY_TESTS but no leg runs them"
+            );
+        }
         let n = slices[0].1;
         assert!(
             slices.iter().all(|(_, m, _)| *m == n),
