@@ -86,6 +86,18 @@ impl Ctx<'_> {
         scope: &[NumericBinder],
         source: ExprId,
     ) -> GoExpr {
+        self.freeze_closure_sources(value, scope, &[source])
+    }
+
+    /// [`Self::freeze_closure_scope`] for a closure built from several
+    /// bodies (a group loop, `tail_group.rs`): a loop variable any of them
+    /// reads is frozen.
+    pub(super) fn freeze_closure_sources(
+        &mut self,
+        value: GoExpr,
+        scope: &[NumericBinder],
+        sources: &[ExprId],
+    ) -> GoExpr {
         let Some(tco) = self.tco.clone() else {
             return value;
         };
@@ -98,7 +110,9 @@ impl Ctx<'_> {
             params.extend(self.number_params(binder, count));
         }
         let mut refs = HashSet::new();
-        self.collect_local_refs(source, &mut refs);
+        for &source in sources {
+            self.collect_local_refs(source, &mut refs);
+        }
         for (name, ty) in tco.params {
             if name != "_" && refs.iter().any(|l| self.local_names.get(l) == Some(&name)) {
                 params.push(GoParam { name, ty });

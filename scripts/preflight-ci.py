@@ -18,8 +18,8 @@ import tempfile
 import time
 
 WORKFLOW = ".github/workflows/release.yml"
-PUBLISHERS = {"release", "docker"}
-EXPECTED_SUCCESS = 81
+PUBLISHERS = {"release", "docker", "record-proofs"}
+EXPECTED_SUCCESS = 82
 MAX_ATTEMPTS = 20
 # GitHub answers HTTP 502, every time, for one page of 100 jobs of a large
 # release run (run 48187186237, 81 jobs, v0.33.2), while pages of 30 and 50

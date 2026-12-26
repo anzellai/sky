@@ -69,11 +69,9 @@ fn run(cmd: &mut Command, what: &str) -> String {
     log
 }
 
-#[test]
-fn generated_codecs_match_the_reflective_walker() {
-    if !required(Need::Go, have_go()) {
-        return;
-    }
+/// Stage the fixture and build it once: the generated codecs are emitted for
+/// the Model and not for the records that keep the reflective path.
+fn build_fixture() -> PathBuf {
     let dir = stage_fixture();
     run(
         Command::new(SKY)
@@ -93,6 +91,20 @@ fn generated_codecs_match_the_reflective_walker() {
         "a record with a tuple must keep the reflective path"
     );
 
+    dir
+}
+
+// The walk was one test of about 340 s against nextest's 480 s ceiling
+// (build, run, differential `go test`, then a 15 s native fuzz whose
+// instrumented build recompiles the runtime), and run 51899600621 timed it
+// out. It is two tests now, each building the fixture: the second build is a
+// Go cache hit.
+#[test]
+fn generated_codecs_match_the_reflective_walker() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = build_fixture();
     let stdout = run(
         Command::new(dir.join("sky-out/app")).current_dir(&dir),
         "the built app",
@@ -134,6 +146,21 @@ fn generated_codecs_match_the_reflective_walker() {
             .current_dir(&out_dir),
         "go test (differential)",
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn generated_decoder_survives_native_fuzzing() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = build_fixture();
+    std::fs::copy(
+        dir.join("gotest/auto_codec_test.go"),
+        dir.join("sky-out/auto_codec_test.go"),
+    )
+    .unwrap();
+    let out_dir = dir.join("sky-out");
     run(
         Command::new("go")
             .args([

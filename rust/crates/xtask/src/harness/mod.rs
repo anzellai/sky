@@ -33,6 +33,7 @@
 //! persistent-semaphore design of v2 §7.6 belongs with the Phase-6 topology
 //! work, when there are measured runner numbers to budget against.
 
+pub mod assemble;
 pub mod bodies;
 pub mod child;
 pub mod falsify;
@@ -132,6 +133,17 @@ pub fn run(args: &[String], root: &Path) -> i32 {
         return explain_inputs(g, root);
     }
 
+    if let Some(dir) = &opts.assemble {
+        return assemble::run(
+            root,
+            dir,
+            opts.run_id.as_deref(),
+            opts.json.as_deref(),
+            opts.merged_out.as_deref(),
+            opts.require_cold,
+        );
+    }
+
     if opts.verify_falsifiers {
         return run_falsifiers(&opts, root);
     }
@@ -164,6 +176,17 @@ usage: xtask harness [options]
                                  one of these mutations applies only those (after its
                                  baseline), so one gate's proof can be split across CI
                                  jobs. A partial run records no proof.
+  --assemble <dir>               the release verdict on the proofs: read every proof
+                                 ledger under <dir> (the falsifier jobs' artifacts) and
+                                 require, for every registered gate, exactly one proof
+                                 taken IN THIS RUN, as declared, whose inputs digest
+                                 equals this checkout's. Writes --json like a suite run
+  --run-id <id>                  with --assemble: the run whose proofs count
+                                 (default: $GITHUB_RUN_ID)
+  --merged-out <path>            with --assemble: write the committed ledger with this
+                                 run's accepted proofs laid over it
+  --require-cold                 with --assemble: refuse a proof that carried anything
+                                 (not taken with --all). Tag and nightly runs pass it
   --explain-inputs <gate>        print the files and digest a gate's proof depends on
   --list                         print the registry and exit
   -h, --help
@@ -181,6 +204,10 @@ struct Opts {
     all: bool,
     mutations: Vec<String>,
     explain_inputs: Option<String>,
+    assemble: Option<PathBuf>,
+    run_id: Option<String>,
+    merged_out: Option<PathBuf>,
+    require_cold: bool,
     list: bool,
     help: bool,
     exec_gate: Option<String>,
@@ -232,6 +259,14 @@ impl Opts {
                 "--explain-inputs" => {
                     o.explain_inputs = Some(value(args, &mut i, "--explain-inputs")?)
                 }
+                "--assemble" => {
+                    o.assemble = Some(PathBuf::from(value(args, &mut i, "--assemble")?))
+                }
+                "--run-id" => o.run_id = Some(value(args, &mut i, "--run-id")?),
+                "--require-cold" => o.require_cold = true,
+                "--merged-out" => {
+                    o.merged_out = Some(PathBuf::from(value(args, &mut i, "--merged-out")?))
+                }
                 "--list" => o.list = true,
                 "-h" | "--help" => o.help = true,
                 other => return Err(format!("unknown option `{other}`")),
@@ -243,6 +278,23 @@ impl Opts {
         // exiting 0 on an unknown subcommand.
         if o.all && !o.verify_falsifiers {
             return Err("--all only applies to --verify-falsifiers".into());
+        }
+        if o.assemble.is_none() && (o.run_id.is_some() || o.merged_out.is_some() || o.require_cold)
+        {
+            return Err(
+                "--run-id, --merged-out and --require-cold only apply to --assemble".into(),
+            );
+        }
+        if o.assemble.is_some()
+            && (o.verify_falsifiers || o.require_proofs || o.tier.is_some() || !o.only.is_empty())
+        {
+            // The verdict is over the WHOLE registry, from the proofs alone. A
+            // selection would let a gate drop out of it.
+            return Err(
+                "--assemble takes no --tier/--only/--require-proofs/--verify-falsifiers: \
+                 it judges every registered gate"
+                    .into(),
+            );
         }
         // A mutation id that names nothing must be an ERROR for the same reason:
         // an empty filter would silently run every mutation, or none.
@@ -795,7 +847,12 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
         }
     }
     // Record proofs BEFORE deciding, so a partial run still banks what it proved.
-    if let Err(e) = Proofs::record(root, &recordable, &digests) {
+    if let Err(e) = Proofs::record_with(
+        root,
+        &recordable,
+        &digests,
+        &Provenance::from_env(root, o.all),
+    ) {
         eprintln!("xtask harness: cannot write {PROOF_LEDGER}: {e}");
     }
     let all: Vec<falsify::FalsifyReport> = recordable.into_iter().chain(unrecorded).collect();
@@ -1117,10 +1174,24 @@ impl Proofs {
     /// overwriting the last — so a gate whose FIRST mutation stayed green and
     /// whose second went red was recorded as proven. The record is now the
     /// conjunction: as declared only when every mutation was.
+    #[cfg(test)]
     fn record(
         root: &Path,
         reports: &[falsify::FalsifyReport],
         digests: &std::collections::BTreeMap<String, Result<proof_inputs::Digest, String>>,
+    ) -> std::io::Result<()> {
+        Proofs::record_with(root, reports, digests, &Provenance::default())
+    }
+
+    /// Bank a run's outcomes, ONE record per gate, stamped with `prov`: the run
+    /// it was taken in, the baseline's assertion count, and the environment of
+    /// the baseline and of every mutated run. `harness --assemble` reads these
+    /// stamps to give the release its verdict from the proofs of the same run.
+    fn record_with(
+        root: &Path,
+        reports: &[falsify::FalsifyReport],
+        digests: &std::collections::BTreeMap<String, Result<proof_inputs::Digest, String>>,
+        prov: &Provenance,
     ) -> std::io::Result<()> {
         let path = proof_ledger_path(root);
         if let Some(p) = path.parent() {
@@ -1181,16 +1252,15 @@ impl Proofs {
                             continue;
                         }
                     }
-                    map.insert(
-                        gate.to_string(),
-                        serde_json::json!({
-                            "mutation": first_inconclusive.mutation,
-                            "mutations": rs.iter().map(|r| r.mutation).collect::<Vec<_>>(),
-                            "observed": first_inconclusive.outcome.label(),
-                            "outcome": "NOT-as-declared",
-                            "proven_at_unix": now,
-                        }),
-                    );
+                    let mut entry = serde_json::json!({
+                        "mutation": first_inconclusive.mutation,
+                        "mutations": rs.iter().map(|r| r.mutation).collect::<Vec<_>>(),
+                        "observed": first_inconclusive.outcome.label(),
+                        "outcome": "NOT-as-declared",
+                        "proven_at_unix": now,
+                    });
+                    prov.stamp(&mut entry, &rs);
+                    map.insert(gate.to_string(), entry);
                     continue;
                 }
             }
@@ -1212,18 +1282,263 @@ impl Proofs {
                 entry["inputs_hash"] = serde_json::json!(d.hash);
                 entry["inputs_files"] = serde_json::json!(d.files);
             }
+            prov.stamp(&mut entry, &rs);
+            // THE REUSE KEY: the gate's full input digest. It joins the proof
+            // inputs (sources), the environment of the baseline (runner image,
+            // tools, services) and the toolchain. A later digest-reuse path may
+            // carry a result only when this key matches exactly; equal sources
+            // on another image or toolchain are another key.
+            if let (Some(Ok(d)), Some(env)) = (
+                digests.get(gate),
+                entry["baseline"]["env"].as_str().map(str::to_string),
+            ) {
+                let key = reuse_digest_text(&d.hash, &env, &toolchain());
+                // Named `reuse_digest`, not `reuse_key`: gitleaks' generic-api-key
+                // rule reads `"reuse_key": "<hex>"` in the committed ledger as
+                // a secret (release run 51901667285).
+                entry["reuse_digest"] =
+                    serde_json::json!(proof_inputs::hash_text(root, &key).unwrap_or(key));
+            }
             map.insert(gate.to_string(), entry);
         }
+        write_ledger(&path, map)
+    }
+}
+
+/// Write a proof ledger: `gates` under the fixed note and window.
+fn write_ledger(
+    path: &Path,
+    map: serde_json::Map<String, serde_json::Value>,
+) -> std::io::Result<()> {
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    {
         let doc = serde_json::json!({
             "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, \
                      older than the declared window, or whose `inputs_hash` no longer \
                      matches its proof inputs (`harness --explain-inputs <gate>`), \
                      renders UNPROVEN under `--require-proofs` and is re-proven by the \
-                     next incremental run.",
+                     next incremental run. The release does not read this file: its \
+                     `suite-verdict` job (`harness --assemble`) checks the proofs the \
+                     release's own falsifier jobs took, and offers the merged result as \
+                     a pull request.",
             "window_days": PROOF_WINDOW_DAYS,
             "gates": map,
         });
-        std::fs::write(&path, serde_json::to_vec_pretty(&doc)?)
+        std::fs::write(path, serde_json::to_vec_pretty(&doc)?)
+    }
+}
+
+/// Where and in what environment a proof was taken.
+///
+/// The run identity comes from the CI runner (`GITHUB_RUN_ID`,
+/// `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`). A local run has none, so its records
+/// carry no `run` stamp and no release verdict can count them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Provenance {
+    pub run_id: Option<String>,
+    pub run_attempt: u64,
+    pub job: Option<String>,
+    /// The proof was taken with nothing carried (`--all`). A tag run and the
+    /// nightly require it (`harness --assemble --require-cold`), so a later
+    /// digest-reuse path can never stand in for a cold run there.
+    pub cold: bool,
+}
+
+impl Provenance {
+    fn from_env(_root: &Path, cold: bool) -> Provenance {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        Provenance {
+            run_id: var("GITHUB_RUN_ID"),
+            run_attempt: var("GITHUB_RUN_ATTEMPT")
+                .and_then(|a| a.parse().ok())
+                .unwrap_or(0),
+            job: var("GITHUB_JOB"),
+            cold,
+        }
+    }
+
+    /// Add the run stamp, the baseline and the per-mutation evidence of one
+    /// gate's reports to its ledger entry.
+    fn stamp(&self, entry: &mut serde_json::Value, rs: &[&falsify::FalsifyReport]) {
+        if let Some(id) = &self.run_id {
+            entry["run"] = serde_json::json!({
+                "id": id,
+                "attempt": self.run_attempt,
+                "job": self.job.clone().unwrap_or_default(),
+            });
+        }
+        entry["platform"] = serde_json::json!(Platform::current().label());
+        entry["cold"] = serde_json::json!(self.cold);
+        entry["toolchain"] = serde_json::json!(toolchain());
+        if let Some(first) = rs.first() {
+            entry["baseline"] = serde_json::json!({
+                "assertions": first.measured.baseline_assertions,
+                "elapsed_s": first.measured.baseline_s,
+                "env": first.measured.baseline_env,
+            });
+        }
+        entry["evidence"] = serde_json::json!(rs
+            .iter()
+            .map(|r| serde_json::json!({
+                "mutation": r.mutation,
+                "observed": r.outcome.label(),
+                "mutated_assertions": r.measured.mutated_assertions,
+                "mutated_timed_out": r.measured.mutated_timed_out,
+                "env": r.measured.mutated_env,
+                "phases_s": {
+                    "baseline": r.measured.baseline_s,
+                    "rebuild": r.measured.rebuild_s,
+                    "mutated": r.measured.mutated_s,
+                    "revert_rebuild": r.measured.revert_rebuild_s,
+                },
+            }))
+            .collect::<Vec<_>>());
+    }
+}
+
+/// The parts of this process's environment a gate's verdict can depend on,
+/// hashed. It names the runner image and which tools and services are present
+/// (presence only: never a value, never a secret). It excludes the run, the
+/// job and the time, so two runs on the same image with the same tools agree.
+///
+/// A falsifier proof takes it before the baseline and before each mutated run.
+/// `harness --assemble` refuses a proof whose mutated run saw another
+/// environment than its green baseline: a gate that went red because a tool
+/// was missing has not been falsified.
+pub(crate) fn env_fingerprint(root: &Path) -> String {
+    let text = env_fingerprint_text(&|k| std::env::var_os(k), &toolchain());
+    proof_inputs::hash_text(root, &text).unwrap_or(text)
+}
+
+/// The text `env_fingerprint` hashes, over an environment lookup (so a test
+/// can give it a fixed environment).
+fn env_fingerprint_text(
+    var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    toolchain: &str,
+) -> String {
+    // Runner identity: the image, not the job or the run.
+    const IDENTITY: &[&str] = &["RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion"];
+    // Services and tools a gate may need, by PRESENCE only.
+    const PRESENT: &[&str] = &[
+        "SKY_POSTGRES_BIN",
+        "SKY_TEST_POSTGRES_DSN",
+        "SKY_PG_MAJOR",
+        "SKY_LIVE_TESTS",
+    ];
+    const TOOLS: &[&str] = &[
+        "git", "go", "cargo", "rustc", "node", "npx", "nvim", "psql", "pg_ctl", "initdb",
+        "sqlite3", "brotli", "docker", "xcrun", "java", "adb", "emulator", "zig",
+    ];
+    let mut t = format!(
+        "platform={}\ntoolchain={toolchain}\n",
+        Platform::current().label()
+    );
+    for k in IDENTITY {
+        let v = var(k)
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        t.push_str(&format!("{k}={v}\n"));
+    }
+    for k in PRESENT {
+        t.push_str(&format!("{k}:{}\n", var(k).is_some_and(|v| !v.is_empty())));
+    }
+    let path = var("PATH").unwrap_or_default();
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    for tool in TOOLS {
+        let found = dirs.iter().any(|d| d.join(tool).is_file());
+        t.push_str(&format!("tool:{tool}:{found}\n"));
+    }
+    t
+}
+
+/// The text the reuse digest hashes: sources digest, environment, toolchain.
+fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str) -> String {
+    format!("sky-gate-reuse-v1\ninputs={inputs_hash}\nenv={env}\ntoolchain={toolchain}\n")
+}
+
+/// The Rust and Go toolchains this process builds with, read once.
+fn toolchain() -> String {
+    static T: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let out = |cmd: &str, args: &[&str]| {
+            std::process::Command::new(cmd)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|| "absent".into())
+        };
+        format!(
+            "rustc={}; go={}",
+            out("rustc", &["--version"]),
+            out("go", &["env", "GOVERSION"])
+        )
+    })
+    .clone()
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+
+    /// The fingerprint names the runner image, the toolchain, and which tools
+    /// and services are PRESENT. It never carries a value of a service
+    /// variable (a DSN holds a password), and never the run or the job, so two
+    /// jobs on one image agree.
+    #[test]
+    fn the_environment_fingerprint_names_presence_never_a_value() {
+        let env = |k: &str| -> Option<std::ffi::OsString> {
+            match k {
+                "ImageVersion" => Some("20261220.1".into()),
+                "SKY_TEST_POSTGRES_DSN" => Some("postgres://u:hunter2@h/db".into()),
+                "GITHUB_JOB" => Some("gate-falsifiers-1".into()),
+                "GITHUB_RUN_ID" => Some("42".into()),
+                _ => None,
+            }
+        };
+        let t = env_fingerprint_text(&env, "rustc=1; go=go1.27.5");
+        assert!(t.contains("ImageVersion=20261220.1"), "{t}");
+        assert!(t.contains("toolchain=rustc=1; go=go1.27.5"), "{t}");
+        assert!(t.contains("SKY_TEST_POSTGRES_DSN:true"), "{t}");
+        assert!(!t.contains("hunter2"), "a service value leaked: {t}");
+        assert!(!t.contains("gate-falsifiers-1") && !t.contains("42"), "{t}");
+        let other = env_fingerprint_text(&env, "rustc=2; go=go1.27.5");
+        assert_ne!(t, other, "a toolchain change must change the fingerprint");
+    }
+
+    /// The reuse key changes with each of its three parts.
+    #[test]
+    fn the_reuse_digest_joins_sources_environment_and_toolchain() {
+        let k = reuse_digest_text("src", "env", "tc");
+        assert_ne!(k, reuse_digest_text("src2", "env", "tc"));
+        assert_ne!(k, reuse_digest_text("src", "env2", "tc"));
+        assert_ne!(k, reuse_digest_text("src", "env", "tc2"));
+    }
+
+    /// A run with a run id stamps it; a cold (`--all`) run says so.
+    #[test]
+    fn a_ci_record_carries_its_run_and_whether_it_was_cold() {
+        let prov = Provenance {
+            run_id: Some("7".into()),
+            run_attempt: 2,
+            job: Some("gate-falsifiers-3".into()),
+            cold: true,
+        };
+        let mut e = serde_json::json!({});
+        prov.stamp(&mut e, &[]);
+        assert_eq!(e["run"]["id"], "7");
+        assert_eq!(e["run"]["attempt"], 2);
+        assert_eq!(e["run"]["job"], "gate-falsifiers-3");
+        assert_eq!(e["cold"], true);
+        let mut local = serde_json::json!({});
+        Provenance::default().stamp(&mut local, &[]);
+        assert!(
+            local.get("run").is_none(),
+            "a local run must carry no run stamp"
+        );
     }
 }
 
@@ -1247,6 +1562,7 @@ mod proof_ledger_tests {
             outcome,
             as_declared,
             detail: String::new(),
+            measured: Default::default(),
         }
     }
 
@@ -1503,6 +1819,7 @@ mod incremental_tests {
             },
             as_declared: proven,
             detail: String::new(),
+            measured: Default::default(),
         };
         let mut digests = std::collections::BTreeMap::new();
         digests.insert("spa-diff-fuzz".to_string(), Ok(digest("abc")));

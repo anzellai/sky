@@ -28,6 +28,9 @@ func TestDictProbeTwinsMatchTheErasedKernels(t *testing.T) {
 // The twin does no copy of the Dict: a lookup allocates nothing for a
 // String key.
 func TestDictGetProbeTDoesNotCopyTheMap(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	d := SkyDict[string]{}
 	for i := 0; i < 1000; i++ {
 		d = d.Insert(string(rune('a'+i%26))+itoa(i), "v")
@@ -52,6 +55,9 @@ func TestDictSizeTwinsMatchTheErasedKernels(t *testing.T) {
 // built and on foreign maps holding bare keys, and an Int-keyed insert stores
 // its own copy of the key (the probe key aliases a stack buffer).
 func TestDictTypedKeyTwinsMatchTheErasedKernels(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	typed := AsMapT[int](Dict_insert(10, 7, Dict_insert(2, 5, Dict_empty())))
 	fromDb := AsMapT[int](map[string]int{"10": 70, "x": 1})
 	for _, d := range []SkyDict[int]{typed, fromDb} {

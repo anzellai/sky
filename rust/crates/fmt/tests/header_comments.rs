@@ -39,21 +39,34 @@ fn check_header_kept(header: &str, comment_line: usize, trailing: bool) {
     assert_eq!(format_source(&r.text), r.text);
 }
 
+/// A trailing comment on the `module` or an `import` line stays at the end
+/// of its line, and the whole file is formatted (#251; before v0.34.5 the
+/// header was kept as written).
+fn check_header_formatted(header: &str, comment: &str) {
+    let src = format!("{header}{BODY}");
+    let r = format_report(&src);
+    assert!(r.kept.is_empty(), "{:?}\n{}", r.kept, r.text);
+    assert!(r.text.starts_with(header.trim_end()), "{}", r.text);
+    assert!(r.text.ends_with(FORMATTED_BODY), "{}", r.text);
+    assert_eq!(r.text.matches(comment).count(), 1, "{}", r.text);
+    assert!(!is_formatted(&src));
+    assert!(is_formatted(&r.text), "{}", r.text);
+    assert_eq!(format_source(&r.text), r.text);
+}
+
 #[test]
-fn a_trailing_comment_on_the_module_line_keeps_the_header_only() {
-    check_header_kept(
+fn a_trailing_comment_on_the_module_line_stays_on_it() {
+    check_header_formatted(
         "module Main exposing (main) -- hdr\n\nimport Std.Log exposing (println)\n\n",
-        1,
-        true,
+        "exposing (main) -- hdr\n",
     );
 }
 
 #[test]
-fn a_trailing_comment_on_an_import_line_keeps_the_header_only() {
-    check_header_kept(
+fn a_trailing_comment_on_an_import_line_stays_on_it() {
+    check_header_formatted(
         "module Main exposing (main)\n\nimport Std.Log exposing (println) -- prelude\nimport Sky.Core.List as List\n\n",
-        3,
-        true,
+        "exposing (println) -- prelude\n",
     );
 }
 
@@ -77,8 +90,9 @@ fn a_comment_inside_an_import_exposing_list_keeps_the_header_only() {
 
 #[test]
 fn a_kept_declaration_with_an_own_line_comment_says_so() {
-    // A trailing comment in a declaration: the advice is to move it.
-    let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\nmain =\n    println \"x\" -- why\n";
+    // A trailing comment the printer cannot keep on its line (formatting
+    // joins `println` and `"x"`): the advice is to move it.
+    let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\nmain =\n    println -- why\n        \"x\"\n";
     let r = format_report(src);
     assert_eq!(r.kept, vec![6]);
     let d = &r.details[0];

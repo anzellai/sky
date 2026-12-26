@@ -64,7 +64,7 @@ main =
         ++ println (String.split "," "a,b,c") -- ["a","b","c"]
 ```
 
-All 37 entries: `length`, `isEmpty`, `reverse`, `append`, `concat`, `split`, `join`, `replace`, `slice`, `contains`, `startsWith`, `endsWith`, `toInt`, `fromInt`, `toFloat`, `fromFloat`, `toUpper`, `toLower`, `trim`, `trimStart`, `trimEnd`, `repeat`, `padLeft`, `padRight`, `lines`, `words`, `fromChar`, `toList`, `fromList`, `casefold`, `equalFold`, `isEmail`, `isUrl`, `indexes`, `uncons`, `foldl`, `foldr`, and (v0.34.4) `map : (Char -> Char) -> String -> String` (O(n)).
+All 40 entries: `length`, `isEmpty`, `reverse`, `append`, `concat`, `split`, `join`, `replace`, `slice`, `contains`, `startsWith`, `endsWith`, `toInt`, `fromInt`, `toFloat`, `fromFloat`, `toUpper`, `toLower`, `trim`, `trimStart`, `trimEnd`, `repeat`, `padLeft`, `padRight`, `lines`, `words`, `fromChar`, `toList`, `fromList`, `casefold`, `equalFold`, `isEmail`, `isUrl`, `indexes`, `uncons`, `foldl`, `foldr`, (v0.34.4) `map : (Char -> Char) -> String -> String` (O(n)), and (v0.34.5) `any : (Char -> Bool) -> String -> Bool` and `all`, as in Elm (O(n), each stops at the first character that decides the answer, no list built).
 `String.indexes sub s` gives the start of every non-overlapping occurrence of `sub`, counted in characters (the unit of `slice`), O(n) (v0.29.0).
 
 **The unit is the code point.** Every index and length in `String` counts Unicode code points: not bytes (`Sky.Core.Bytes`) and not graphemes (`String.graphemes`). Since v0.29.0 `slice`, `left`, `dropLeft` (O(k) for index k) and `right`, `dropRight` (O(k) from the end) walk to the index and return a substring that shares the input's bytes, instead of converting the whole string. A negative `slice` index needs the length: O(n). `String.uncons s` gives `Just ( first, rest )` in O(1); `String.foldl` / `foldr` fold over the characters in O(n). To walk a string one character at a time use `uncons`, `foldl` or `toList`. To build a string, cons the pieces onto a list and call `String.concat (List.reverse pieces)` once: `++` in a loop is O(n²). A loop of `slice i (i + 1)` over a string of 4 kB or more uses a one-entry index cache (O(64) per call after the second call), but concurrent loops over different large strings replace each other's entry; prefer `uncons`.
@@ -258,6 +258,8 @@ hmac   = Crypto.hmacSha256 "secret" "message"
 | `Crypto.hmacSha512` | `String -> String -> String` | Hex HMAC-SHA512 |
 | `Crypto.rsaSha256Sign` | `String -> String -> Result Error String` | RSASSA-PKCS1-v1_5 over SHA-256 ("RS256"); (PEM private key, message) → standard-base64 signature |
 | `Crypto.rsaSha256Verify` | `String -> String -> String -> Bool` | (PEM public key, message, base64 signature) → valid? |
+| `Crypto.ecdsaP256Sign` | `String -> String -> Result Error String` | ECDSA P-256 over SHA-256 ("ES256", v0.34.5); (PEM or JWK private key, message) → the raw 64-byte `r \|\| s` |
+| `Crypto.ecdsaP256Verify` | `String -> String -> String -> Result Error Bool` | (PEM or JWK public key, message, raw 64-byte signature) → `Ok` valid?; `InvalidInput` for another curve, a point not on the curve or a signature that is not 64 bytes |
 | `Crypto.constantTimeEqual` | `String -> String -> Bool` | Side-channel safe comparison |
 | `Crypto.randomBytes` | `Int -> Task Error String` | OS entropy: `n` bytes (1..1024), returned **hex-encoded** (`2 × n` characters) |
 | `Crypto.randomToken` | `Int -> Task Error String` | OS entropy → URL-safe-base64 string of given byte length |
@@ -587,7 +589,7 @@ the header `alg` is the algorithm you pass, verifies the signature, requires
 It then returns the payload JSON. Decode it further with
 `Sky.Core.Json.Decode`. `decodeWith` adds `aud` / `iss` checks and a clock
 skew leeway. Since v0.33.0 an HS256 secret must be at least 32 bytes and an
-RSA key at least 2048 bits. Since v0.33.0 the token that `decode` and
+RSA key at least 2048 bits. Since v0.34.5 `Jwt.es256` / `es256Verify` sign and verify ECDSA P-256 (`ES256`) tokens. Since v0.33.0 the token that `decode` and
 `decodeWith` verify is a `Secret`.
 
 | Function | Type | Notes |
@@ -595,6 +597,7 @@ RSA key at least 2048 bits. Since v0.33.0 the token that `decode` and
 | `Jwt.hs256` | `Secret -> Algorithm` | HMAC-SHA256; the shared secret, at least 32 bytes |
 | `Jwt.rs256` | `Secret -> Algorithm` | RSA; the PEM private key, to `encode`, at least 2048 bits (under 3072 it logs a warning once: make new keys 3072 bits). Verify with `Jwt.rs256Verify` (the public key, a `String`) |
 | `Jwt.eddsa` | `Sign.SecretKey -> Algorithm` | Ed25519; the `Std.Crypto.Sign` secret key, to `encode`. Verify with `Jwt.eddsaVerify` (a `Sign.PublicKey`) |
+| `Jwt.es256` | `Secret -> Algorithm` | ECDSA P-256 with SHA-256 (v0.34.5); the private key as PEM (PKCS#8 or SEC 1) or a JWK with `d`, to `encode`. Verify with `Jwt.es256Verify : String -> Algorithm` (a PEM public key or a JWK). The signature is the 64-byte JOSE `r \|\| s`; a DER signature, a key on another curve, a point not on the curve and a JWK coordinate that is not 32 bytes are `InvalidInput`. A high-S signature is valid (RFC 7518), so key a replay check on `jti`, not on the token text. A JWKS reader (`kid` lookup) is not built in: pick the key yourself |
 | `Jwt.claims` | `Claims` | An empty claim set |
 | `Jwt.issuer` / `subject` / `audience` / `jwtId` | `String -> Claims -> Claims` | Registered string claims (`iss`/`sub`/`aud`/`jti`) |
 | `Jwt.expiresAt` / `notBefore` / `issuedAt` | `Int -> Claims -> Claims` | Registered time claims (`exp`/`nbf`/`iat`), unix seconds |
@@ -1489,6 +1492,7 @@ main =
 | `System.getenvInt` | `String -> Task Error Int` | Parsed int env var |
 | `System.getenvBool` | `String -> Task Error Bool` | Parsed bool env var (`true`/`false`/`1`/`0`) |
 | `System.cwd` | `Task Error String` | Current working directory |
+| `System.executable` | `() -> Task Error String` | Absolute path of the running program, symlinks resolved (v0.34.5; `Err Unavailable` in a browser). A self-updating CLI uses it to find the binary to replace |
 | `System.exit` | `Int -> a` | **Diverging** — process termination |
 | `System.loadEnv` | `Task Error ()` | Load `.env` file (loads nothing in a `sky test` / `sky fuzz` run) |
 | `System.setenv` | `String -> String -> Task Error ()` | Set a process env var (v0.11.5+) |

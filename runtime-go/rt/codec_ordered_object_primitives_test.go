@@ -182,6 +182,9 @@ func TestCodecPrimitiveJSONRetainsOriginalShortValuePanicPosition(t *testing.T) 
 	}
 }
 func TestCodecPrimitiveJSONReducesPerTupleValueAllocations(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	codecAutoFields(reflect.TypeOf(T2[int, string]{}), true)
 	o := jsonOrderedObject{keys: []string{"v0", "v1"}, vals: []any{int64(100000), "x"}}
 	var retained []byte

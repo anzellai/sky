@@ -56,6 +56,7 @@ pub mod go_phase;
 mod go_tool_metadata;
 #[cfg(test)]
 mod harvest_identity_tests;
+mod higher_kinded_lint;
 pub mod i18n;
 /// Available memory and the per-project peak records (`go_jobs`, the Sky.Spa
 /// leg plan).

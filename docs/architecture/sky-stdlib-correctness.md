@@ -476,6 +476,7 @@ delegates).
 | `sha256`/`sha512`/`sha1`/`md5` | `String -> String`                  | pure  |
 | `hmacSha256`/`hmacSha512` | `String -> String -> String`               | pure  |
 | `rsaSha256Sign`/`Verify`  | `String -> String -> ...`                  | Result Error _ |
+| `ecdsaP256Sign`/`Verify`  | `String -> String -> ...` (v0.34.5)        | fallible-pure (`Result Error String` / `Result Error Bool`) |
 | `constantTimeEqual`     | `String -> String -> Bool`                   | pure  |
 | `xchachaSeal`/`xchachaSealWith` | `Secret -> String (-> String) -> Task Error String` | effect (random nonce) |
 | `xchachaOpen`/`xchachaOpenWith` | `Secret -> String (-> String) -> Result Error String` | fallible-pure |

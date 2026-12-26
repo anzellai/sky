@@ -77,6 +77,7 @@ import (
 	"os"
 	"os/signal"
 	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -503,6 +504,110 @@ func tuiVisibleWidth(s string) int {
 	return displayWidth(plain.String())
 }
 
+// tuiClampCursor keeps a 1-based cursor on the screen: rows 1..rows,
+// columns 1..cols+1 (one past the last column, where a full row leaves it).
+// A named function, not a closure, so the stack-guard lint sees no call
+// through a function value.
+func tuiClampCursor(r, c, cols, rows int) (int, int) {
+	return max(1, min(r, rows)), max(1, min(c, cols+1))
+}
+
+// tuiCsiArg is CSI parameter k, with a missing or zero parameter read as 1.
+func tuiCsiArg(ns []int, k int) int {
+	if k < len(ns) && ns[k] > 0 {
+		return ns[k]
+	}
+	return 1
+}
+
+// tuiFinalCursor is the 1-based cursor position a full repaint of rows
+// leaves (the rows fit the screen, so none wraps): each row's text moves
+// the cursor right by its width, each line break to column 1 of the next
+// row, and the view's own cursor sequences (CUP, HVP, CUU, CUD, CUF, CUB,
+// CNL, CPL, CHA, VPA, CR) move it as a terminal does.
+func tuiFinalCursor(lines []string, cols, rows int) (int, int) {
+	r, c := 1, 1
+	for k, ln := range lines {
+		if k > 0 {
+			r, c = r+1, 1
+			r, c = tuiClampCursor(r, c, cols, rows)
+		}
+		for i := 0; i < len(ln); {
+			ch := ln[i]
+			if ch == 0x1b && i+1 < len(ln) && ln[i+1] == '[' {
+				j := i + 2
+				private := j < len(ln) && (ln[j] == '?' || ln[j] == '>' || ln[j] == '=' || ln[j] == '<')
+				for j < len(ln) && (ln[j] < 0x40 || ln[j] > 0x7e) {
+					j++
+				}
+				if j >= len(ln) {
+					break
+				}
+				params := ln[i+2 : j]
+				if !private && !strings.ContainsAny(params, " !\"#$%&'()*+,-./") {
+					var ns []int
+					for _, f := range strings.Split(params, ";") {
+						n, _ := strconv.Atoi(f)
+						ns = append(ns, n)
+					}
+					switch ln[j] {
+					case 'H', 'f':
+						r, c = tuiCsiArg(ns, 0), tuiCsiArg(ns, 1)
+					case 'A':
+						r -= tuiCsiArg(ns, 0)
+					case 'B':
+						r += tuiCsiArg(ns, 0)
+					case 'C':
+						c += tuiCsiArg(ns, 0)
+					case 'D':
+						c -= tuiCsiArg(ns, 0)
+					case 'E':
+						r, c = r+tuiCsiArg(ns, 0), 1
+					case 'F':
+						r, c = r-tuiCsiArg(ns, 0), 1
+					case 'G', '`':
+						c = tuiCsiArg(ns, 0)
+					case 'd':
+						r = tuiCsiArg(ns, 0)
+					}
+					r, c = tuiClampCursor(r, c, cols, rows)
+				}
+				i = j + 1
+				continue
+			}
+			if ch == 0x1b && i+1 < len(ln) && ln[i+1] == ']' {
+				j := i + 2
+				for j < len(ln) && ln[j] != 0x07 && !(ln[j] == 0x1b && j+1 < len(ln) && ln[j+1] == '\\') {
+					j++
+				}
+				if j < len(ln) && ln[j] == 0x1b {
+					j++
+				}
+				i = j + 1
+				continue
+			}
+			if ch == '\r' {
+				c = 1
+				i++
+				continue
+			}
+			ru, size := utf8.DecodeRuneInString(ln[i:])
+			if ru == '\t' {
+				c = min(((c-1)/8+1)*8+1, cols)
+			} else if ch >= 0x20 && ch != 0x7f {
+				c += displayWidthRune(ru)
+			}
+			r, c = tuiClampCursor(r, c, cols, rows)
+			i += size
+		}
+	}
+	// A cursor past the last column (the pending wrap) shows on it.
+	if c > cols {
+		c = cols
+	}
+	return r, c
+}
+
 // paint draws one frame: the view, and with prompt the line prompt
 // "> <line>" on the bottom row.
 func (p *tuiStringPainter) paint(view string, cols, rows int, prompt bool, line []rune) {
@@ -539,17 +644,33 @@ func (p *tuiStringPainter) paint(view string, cols, rows int, prompt bool, line 
 		p.write(b.String())
 		return
 	}
+	// Each changed row is erased first (EL 2 erases the whole row wherever
+	// the cursor is) and then written. Erasing after the text (EL 0) would
+	// run at the cursor, and a row that ends with a cursor sequence (a view
+	// that places the terminal cursor itself) moves it first (#475).
 	for i := range cur {
 		if i < len(p.prev) && p.prev[i] == keys[i] {
 			continue
 		}
-		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m%s%s\x1b[0m\x1b[K", i+1, states[i], cur[i])
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m\x1b[2K%s%s\x1b[0m", i+1, states[i], cur[i])
 	}
 	for i := len(cur); i < len(p.prev); i++ {
-		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m\x1b[K", i+1)
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[0m\x1b[2K", i+1)
 	}
 	if promptRow != p.prompt {
 		b.WriteString(promptRow)
+	}
+	if b.Len() > 0 {
+		// Leave the cursor where a full repaint of this frame leaves it, so
+		// a cursor the view placed stays put when other rows change.
+		r, c := tuiFinalCursor(cur, cols, rows)
+		if promptRow != "" {
+			r, c = rows, 3+displayWidth(sanitiseString(string(line)))
+			if c > cols {
+				c = cols
+			}
+		}
+		fmt.Fprintf(&b, "\x1b[%d;%dH", r, c)
 	}
 	p.prev = keys
 	p.prompt = promptRow

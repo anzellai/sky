@@ -57,7 +57,7 @@ jobs:
             timeout: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
         with:
           go-version-file: runtime-go/go.mod
@@ -65,7 +65,7 @@ jobs:
       - name: Write the runtime's embedded browser JavaScript out for analysis
         if: matrix.language == 'javascript-typescript'
         run: bash scripts/ci/extract-embedded-js.sh codeql-embedded-js
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -87,6 +87,6 @@ jobs:
           for t in cldr-gen gen-time-zones sky-ffi-inspect skyliveload; do
             (cd "tools/$t" && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
           done
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

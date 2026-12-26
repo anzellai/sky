@@ -4,9 +4,10 @@
 
 use fmt::{format_report, format_source, is_formatted};
 
-/// `main` has a trailing comment on a `let` line, which the printer cannot
-/// keep in place; `helper` is badly laid out and formattable.
-const SRC: &str = "module Main exposing (main)\n\nimport Sky.Core.Task as Task\nimport Std.Log exposing (println)\n\n\nhelper x = x+1\n\n\nmain =\n    let\n        x <- Task.succeed 1 -- trailing\n        (a,b) = (1,2)\n    in\n        println \"done\"\n";
+/// `main` has a trailing comment the printer cannot keep in place (it joins
+/// `Task.succeed` and `1` on one line); `helper` is badly laid out and
+/// formattable.
+const SRC: &str = "module Main exposing (main)\n\nimport Sky.Core.Task as Task\nimport Std.Log exposing (println)\n\n\nhelper x = x+1\n\n\nmain =\n    let\n        x <- Task.succeed -- trailing\n            1\n        (a,b) = (1,2)\n    in\n        println \"done\"\n";
 
 #[test]
 fn a_declaration_with_an_unplaceable_comment_is_kept_and_the_rest_formatted() {
@@ -42,7 +43,7 @@ fn check_fails_only_when_a_formattable_declaration_would_change() {
 
 #[test]
 fn a_kept_annotated_declaration_keeps_its_annotation_and_own_line_comments() {
-    let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n-- header\nf : Int -> Int\nf n =\n    let\n        -- inside\n        y = n -- trailing\n    in\n        y\n\n\nmain =\n    println   \"x\"\n";
+    let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n\n-- header\nf : Int -> Int\nf n =\n    let\n        -- inside\n        y = identity -- trailing\n            n\n    in\n        y\n\n\nmain =\n    println   \"x\"\n";
     let r = format_report(src);
     let f_src = &src[src.find("f : Int").unwrap()..src.find("\n\n\nmain").unwrap()];
     assert!(

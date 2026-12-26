@@ -158,3 +158,73 @@ forms =
     );
     assert!(w.is_empty(), "{w:#?}");
 }
+
+/// #469: a parameter named only `token` that the body compares with a short
+/// literal, or cases on with one, is a lexer or parser token, not a
+/// credential.
+#[test]
+fn a_token_parameter_read_as_a_lexical_token_does_not_warn() {
+    let w = credential_warnings(
+        "lexer",
+        r##"isHash : String -> Bool
+isHash token =
+    token == "#"
+
+
+isOpen : String -> Bool
+isOpen token =
+    "(" == token || token == "["
+
+
+keyword : String -> Int
+keyword token =
+    case token of
+        "let" ->
+            1
+
+        "in" ->
+            2
+
+        _ ->
+            0"##,
+    );
+    assert!(w.is_empty(), "{w:#?}");
+}
+
+/// #469, the other direction: the exemption is narrow. A `token` compared
+/// with a long literal (a hard-coded credential), compared with another
+/// value, or a more specific name (`accessToken`) still warns.
+#[test]
+fn a_token_parameter_used_as_a_credential_still_warns() {
+    let w = credential_warnings(
+        "lexer-pos",
+        r##"isDev : String -> Bool
+isDev token =
+    token == "dev-token-1234567"
+
+
+matches : String -> String -> Bool
+matches expected token =
+    token == expected
+
+
+isHashAccess : String -> Bool
+isHashAccess accessToken =
+    accessToken == "#"
+
+
+bearerOf : String -> String
+bearerOf token =
+    "Bearer " ++ token"##,
+    );
+    assert_eq!(w.len(), 4, "{w:#?}");
+    assert_eq!(
+        w.iter().filter(|m| m.contains("`token : String`")).count(),
+        3,
+        "{w:#?}"
+    );
+    assert!(
+        w.iter().any(|m| m.contains("`accessToken : String`")),
+        "{w:#?}"
+    );
+}

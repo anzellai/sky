@@ -4075,6 +4075,13 @@ impl<'a> Resolver<'a> {
                         id
                     }
                     ast::Type::Var(v) => {
+                        // `m a`: a type variable applied to arguments (a
+                        // higher-kinded type, which Sky does not have). It
+                        // resolves to a nameless constructor whose arguments
+                        // the checker ignores, so `m Int -> m String` means
+                        // `m -> m`. v0.34.5 warns (`[W1019]`,
+                        // `project/src/higher_kinded_lint.rs`); v0.35.0 makes
+                        // it the error `[E1019]`.
                         let n = cst::first_lower(v.syntax()).unwrap_or_default();
                         self.body.ty(Type::Con {
                             con: None,

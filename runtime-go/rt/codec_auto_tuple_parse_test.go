@@ -178,6 +178,9 @@ func TestCodecTupleParseReusePreservesNonTupleEmptyAndMalformedLists(t *testing.
 	}
 }
 func TestCodecTupleParseReuseAvoidsPerElementArgumentAllocations(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	rows := make([]T2[int, string], 512)
 	var retained any
 	reference := testing.AllocsPerRun(3, func() {

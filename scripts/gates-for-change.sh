@@ -366,8 +366,11 @@ if [ -n "$CHANGED_EXAMPLES" ]; then
     add 55 "codegen build + run of the changed examples" "$XTASK build-run --only=$only --run"
 fi
 
-# A change to anything a falsifier proof depends on must be re-proven before
-# the release gate's `--require-proofs` will accept the gate. The run is
+# A change to anything a falsifier proof depends on is re-proven here, so a
+# local `--require-proofs` and the next incremental run agree with the tree.
+# The release proves every gate itself and checks the proofs of the same run
+# (`suite-verdict`, `harness --assemble`), so the ledger is not a release
+# input. The run is
 # incremental: it re-proves only gates whose proof-inputs digest changed (plus
 # the canary), and carries the rest — seconds when nothing a proof reads moved.
 if [ -n "$CHANGED" ]; then

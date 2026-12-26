@@ -142,10 +142,9 @@ indent = { tab-width = 4, unit = "    " }
 auto-format = true
 formatter = { command = "sky", args = ["fmt", "--stdin" ] }
 comment-tokens = "--"
-# Ideally block-comment-tokens should be '{ start = "{-\n", end = "\n-}"}',
-# but `sky fmt` deletes the code when newlines are included.
-# TODO: fix `sky fmt` command?
-block-comment-tokens = { start = "{-", end = "-}"} 
+# Toggling a block comment puts `{-` and `-}` on their own lines. `sky fmt`
+# keeps the commented-out code byte for byte (#251).
+block-comment-tokens = { start = "{-\n", end = "\n-}" }
 language-servers = ["sky-lsp"]
 
 [language-server.sky-lsp]

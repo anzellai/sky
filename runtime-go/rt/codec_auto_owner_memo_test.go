@@ -253,6 +253,9 @@ func TestCodecOwnerMemoHasBoundedMetadataOnlyShapeAndNoRawEscape(t *testing.T) {
 	}
 }
 func TestCodecOwnerMemoOneListEntryDoesNotAllocatePerLookup(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	const declared = "rt.T2[int,string]"
 	memo := codecDeclaredOwnerMemo{declared: declared}
 	codecAutoDeclaredOwnerMemoAt(declared, nil, &memo)

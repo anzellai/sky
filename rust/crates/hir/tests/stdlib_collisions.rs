@@ -37,6 +37,13 @@ use std::path::{Path, PathBuf};
 /// A new entry here is a decision, not a formality: prefer a name that does not
 /// collide. The failure message lists the module pairs for each name.
 const EXPECTED_COLLISIONS: &[&str] = &[
+    // v0.34.5 (#470): Sky.Core.String.any / all (Elm's names) beside List.any /
+    // all, Std.Db.Store.all, Std.Db.Table.all and Sky.Http.Server.any. A
+    // program that exposes String and one of them with `(..)` and uses the
+    // bare name gets `[E1012]`: write `String.any` / `List.any`. Listed in
+    // docs/migration/v0.34.md, "New stdlib names".
+    "value any",
+    "value all",
     // v0.34.4 (#448): Std.Config.keyValuePairs beside Json.Decode.keyValuePairs
     // (the same decoder for a TOML / YAML table). A program that exposes both
     // modules with `(..)` and uses the bare name gets `[E1012]`: write
@@ -1089,6 +1096,24 @@ fn e1012_points_a_v0_34_4_name_at_the_v0_34_guide() {
     ] {
         let snap = hir::stdlib_history::new_since(module, name).expect("a v0.34.4 name");
         assert_eq!(snap.release, "v0.34.3", "{module}.{name}");
+        assert_eq!(snap.migration, "docs/migration/v0.34.md#new-stdlib-names");
+    }
+}
+
+#[test]
+fn e1012_points_a_v0_34_5_name_at_the_v0_34_guide() {
+    // v0.34.5 is a patch that adds names: each is new since v0.34.4.
+    for (module, name) in [
+        ("Sky.Core.String", "any"),
+        ("Sky.Core.String", "all"),
+        ("Sky.Core.Jwt", "es256"),
+        ("Sky.Core.Jwt", "es256Verify"),
+        ("Sky.Core.Crypto", "ecdsaP256Sign"),
+        ("Sky.Core.Crypto", "ecdsaP256Verify"),
+        ("Sky.Core.System", "executable"),
+    ] {
+        let snap = hir::stdlib_history::new_since(module, name).expect("a v0.34.5 name");
+        assert_eq!(snap.release, "v0.34.4", "{module}.{name}");
         assert_eq!(snap.migration, "docs/migration/v0.34.md#new-stdlib-names");
     }
 }

@@ -112,6 +112,9 @@ func TestHubExporter_HotPathNeverBlocks(t *testing.T) {
 // reasonable.
 
 func TestHubExporter_MemoryBounded(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	// Stub that succeeds slowly — push at one batch / 50ms but
 	// we'll submit 100× faster.
 	var pushed atomic.Int64

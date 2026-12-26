@@ -1,0 +1,34 @@
+module HigherKindedAnnotationTest exposing (main, tests)
+
+-- What an annotation with a type variable applied to type arguments does at
+-- run time in v0.34.5 (`[W1019]`; the error `[E1019]` from v0.35.0). The
+-- checker ignores the arguments, so `m Int -> m String` means `m -> m`: the
+-- function takes any value and gives it back unchanged, at the same type. It
+-- never fails at run time and never gives a value of the written type (a use
+-- of `conv [ 1 ]` as a `List String` is a type error).
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Test as Test exposing (Test)
+
+
+conv : m Int -> m String
+conv x =
+    x
+
+
+tests : List Test
+tests =
+    [ Test.test
+          "a list goes through unchanged, still a List Int"
+          (\_ -> Test.equal [ 1, 2, 3 ] (conv [ 1, 2, 3 ]))
+    , Test.test
+          "a String goes through unchanged"
+          (\_ -> Test.equal "text" (conv "text"))
+    , Test.test
+          "a Maybe Int stays a Maybe Int"
+          (\_ -> Test.equal (Just 4) (Maybe.map (\n -> n + 1) (conv (Just 3))))
+    ]
+
+
+main =
+    Test.runMain tests

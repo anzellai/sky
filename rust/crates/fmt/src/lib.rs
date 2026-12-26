@@ -20,7 +20,9 @@
 //!   significant tokens (no dropped name / literal / operator). On a failure
 //!   the fallback is per top-level declaration: every declaration that
 //!   formats safely is formatted, and a declaration the printer cannot lay
-//!   out without losing a comment is kept exactly as written
+//!   out without losing a comment is kept exactly as written (a trailing
+//!   comment is put back at the end of its token's line first, see
+//!   `reattach_trailing`)
 //!   ([`format_report`] names it). Only when that mix is not safe either does
 //!   the whole file fall back to the lossless reprint.
 //!
@@ -114,10 +116,12 @@ impl Kept {
 /// Format Sky source, and say which declarations were kept as written.
 pub fn format_report(src: &str) -> Formatted {
     let parsed = parse(src, FileId(0));
-    // Broken input: never re-lay-out; reprint verbatim (L8).
-    if parsed.error_node_count() > 0 {
+    // Broken input: never re-lay-out; give the source back byte for byte
+    // (L8). Not the CST reprint: error recovery can add a token the source
+    // does not have (a missing `)`), and that would change the file (#251).
+    if broken(&parsed) {
         return Formatted {
-            text: parsed.reprint(),
+            text: src.to_string(),
             kept: Vec::new(),
             details: Vec::new(),
         };
@@ -180,7 +184,7 @@ pub fn format_report(src: &str) -> Formatted {
                 .min(lines.len());
             let slice: String = lines[u.1.min(end)..end].concat();
             let p = parse(&slice, FileId(0));
-            let alone_safe = p.error_node_count() == 0 && {
+            let alone_safe = !broken(&p) && {
                 let want_alone = Multisets::of(&p);
                 let (out, _) = opinionated(&slice, &p, &BTreeSet::new());
                 is_safe(&want_alone, &out, &BTreeSet::new())
@@ -226,7 +230,7 @@ pub fn format_report(src: &str) -> Formatted {
     }
     // No safe mix: the whole file is kept as written, and said so.
     Formatted {
-        text: parsed.reprint(),
+        text: src.to_string(),
         kept: vec![1],
         details: vec![Kept {
             line: 1,
@@ -234,6 +238,13 @@ pub fn format_report(src: &str) -> Formatted {
             comment: cause(&comments, 0, usize::MAX),
         }],
     }
+}
+
+/// The parse did not take the source as it is: an `ERROR` node, or a
+/// diagnostic. Error recovery can supply a missing token (a `)`) with no
+/// `ERROR` node, so both are checked (#251).
+fn broken(p: &Parse) -> bool {
+    p.error_node_count() > 0 || !p.errors().is_empty()
 }
 
 /// The comment in the 0-based line window `[start, end)` that most likely
@@ -287,7 +298,158 @@ fn opinionated(
     let file = parsed.tree();
     let mut printer = pretty::Printer::new(src, &root).with_verbatim(verbatim.clone());
     let out = printer.format(&file);
-    (out, printer.units)
+    (reattach_trailing(parsed, out), printer.units)
+}
+
+/// One comment of the source with where it sits: its anchor tokens, its
+/// place in the gap, and whether code comes before it on its line.
+struct SourceComment {
+    anchor: Anchor,
+    trailing: bool,
+}
+
+/// Every comment of `parsed` in source order, with its anchor.
+fn source_comments(parsed: &Parse) -> Vec<SourceComment> {
+    let text = parsed.syntax().to_string();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut before: Option<TokenId> = None;
+    let mut pending: Vec<(String, bool)> = Vec::new();
+    let mut out = Vec::new();
+    let flush = |pending: &mut Vec<(String, bool)>,
+                 before: &Option<TokenId>,
+                 after: Option<TokenId>,
+                 out: &mut Vec<SourceComment>| {
+        for (in_gap, (t, trailing)) in pending.drain(..).enumerate() {
+            out.push(SourceComment {
+                anchor: Anchor {
+                    before: before.clone(),
+                    after: after.clone(),
+                    in_gap,
+                    text: t,
+                },
+                trailing,
+            });
+        }
+    };
+    for e in parsed.syntax().descendants_with_tokens() {
+        let Some(t) = e.into_token() else { continue };
+        let k = t.kind();
+        if matches!(k, SyntaxKind::LineComment | SyntaxKind::BlockComment) {
+            let at: usize = t.text_range().start().into();
+            let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+            let trailing = !text[line_start..at].chars().all(|c| c == ' ' || c == '\t');
+            pending.push((t.text().to_string(), trailing));
+            continue;
+        }
+        if k.is_trivia() || matches!(k, SyntaxKind::LParen | SyntaxKind::RParen) {
+            continue;
+        }
+        let key = sig_key(&t);
+        let n = seen.entry(key.clone()).or_insert(0);
+        let id = (key, *n);
+        *n += 1;
+        flush(&mut pending, &before, Some(id.clone()), &mut out);
+        before = Some(id);
+    }
+    flush(&mut pending, &before, None, &mut out);
+    out
+}
+
+/// Put back the trailing comments the printer left out (it places own-line
+/// comments only), each at the end of the output line of the token it
+/// followed in the source. A comment is put back only where that keeps it
+/// between the same two significant tokens: the rest of the line after its
+/// token holds nothing but closing parentheses and other comments. A block
+/// comment on one line may also sit right after its token, inside the line.
+/// Where neither holds, the comment stays out, and the safety net keeps the
+/// declaration as written, as before.
+fn reattach_trailing(parsed: &Parse, out: String) -> String {
+    let wanted: Vec<SourceComment> = source_comments(parsed)
+        .into_iter()
+        .filter(|c| c.trailing && c.anchor.before.is_some())
+        .collect();
+    if wanted.is_empty() {
+        return out;
+    }
+    let out_parse = parse(&out, FileId(0));
+    if broken(&out_parse) {
+        return out;
+    }
+    // The anchors the output already has, so a comment the printer kept is
+    // not put in twice.
+    let mut present: BTreeMap<(Option<TokenId>, Option<TokenId>, String), usize> = BTreeMap::new();
+    for a in anchors_of(&out_parse) {
+        *present.entry((a.before, a.after, a.text)).or_insert(0) += 1;
+    }
+    // The end offset of every significant output token, by its id, and the
+    // kinds of the tokens after it.
+    let mut ends: std::collections::HashMap<TokenId, usize> = std::collections::HashMap::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for e in out_parse.syntax().descendants_with_tokens() {
+        let Some(t) = e.into_token() else { continue };
+        let k = t.kind();
+        if k.is_trivia() || matches!(k, SyntaxKind::LParen | SyntaxKind::RParen) {
+            continue;
+        }
+        let key = sig_key(&t);
+        let n = seen.entry(key.clone()).or_insert(0);
+        ends.insert((key, *n), t.text_range().end().into());
+        *n += 1;
+    }
+    let mut inserts: Vec<(usize, usize, String)> = Vec::new();
+    for (i, c) in wanted.into_iter().enumerate() {
+        let a = c.anchor;
+        let k = (a.before.clone(), a.after.clone(), a.text.clone());
+        if let Some(n) = present.get_mut(&k) {
+            if *n > 0 {
+                *n -= 1;
+                continue;
+            }
+        }
+        let Some(id) = a.before.as_ref() else {
+            continue;
+        };
+        let Some(&end) = ends.get(id) else { continue };
+        let line_end = out[end..].find('\n').map_or(out.len(), |j| end + j);
+        let rest = &out[end..line_end];
+        let block = a.text.starts_with("{-");
+        if only_closers_and_comments(rest) {
+            // After the closers, before a line comment already there (a
+            // comment after a line comment would become part of it).
+            let at = syntax::lex(rest)
+                .iter()
+                .find(|t| t.kind == SyntaxKind::LineComment)
+                .map_or(end + rest.trim_end().len(), |t| {
+                    end + rest[..t.start as usize].trim_end().len()
+                });
+            inserts.push((at, i, format!(" {}", a.text)));
+        } else if block && !a.text.contains('\n') {
+            inserts.push((end, i, format!(" {}", a.text)));
+        }
+    }
+    // Apply from the end, so earlier offsets stay valid. Two comments at one
+    // place keep their source order.
+    inserts.sort_by(|x, y| y.0.cmp(&x.0).then(y.1.cmp(&x.1)));
+    let mut text = out;
+    for (at, _, c) in inserts {
+        text.insert_str(at, &c);
+    }
+    text
+}
+
+/// The text holds only spaces, closing parentheses and comments. It is
+/// lexed, so a `)` inside a string does not count.
+fn only_closers_and_comments(rest: &str) -> bool {
+    syntax::lex(rest).iter().all(|t| {
+        matches!(
+            t.kind,
+            SyntaxKind::Whitespace
+                | SyntaxKind::Newline
+                | SyntaxKind::RParen
+                | SyntaxKind::LineComment
+                | SyntaxKind::BlockComment
+        )
+    })
 }
 
 /// The safety net: accept the opinionated output only when it is provably a
@@ -295,7 +457,7 @@ fn opinionated(
 fn is_safe(want: &Multisets, out: &str, verbatim: &BTreeSet<usize>) -> bool {
     let out_parse = parse(out, FileId(0));
     // (a) re-parses cleanly.
-    if out_parse.error_node_count() > 0 {
+    if broken(&out_parse) {
         return false;
     }
     // (b) comments preserved verbatim (own-line AND trailing), each between
@@ -460,19 +622,11 @@ fn sig_token_multiset_of(parsed: &Parse) -> BTreeMap<String, usize> {
     m
 }
 
-/// The comparison key of a significant token. Float literals are re-rendered
-/// in Haskell `show` notation (`0.05` -> `5.0e-2`); compare by numeric value
-/// so the (value-preserving) reformat is accepted while a dropped literal is
-/// not.
+/// The comparison key of a significant token: its text. The printer never
+/// rewrites a literal (a float keeps its digits as written, #251), so the
+/// text is the exact key.
 fn sig_key(t: &syntax::SyntaxToken) -> String {
-    if t.kind() == SyntaxKind::Float {
-        match t.text().parse::<f64>() {
-            Ok(v) => format!("f64:{}", v.to_bits()),
-            Err(_) => t.text().to_string(),
-        }
-    } else {
-        t.text().to_string()
-    }
+    t.text().to_string()
 }
 
 #[cfg(test)]
@@ -560,11 +714,19 @@ mod tests {
     }
 
     #[test]
-    fn float_uses_haskell_show_notation() {
-        let src = "x =\n    0.05\n";
-        let out = format_source(src);
-        assert!(out.contains("5.0e-2"), "got: {out:?}");
-        idempotent(src);
+    fn float_keeps_its_digits_as_written() {
+        // #251: the formatter never rewrites a literal (`0.05` once became
+        // `5.0e-2`, Haskell `show` notation).
+        for (src, lit) in [
+            ("x =\n    0.05\n", "0.05"),
+            ("x =\n    5.0e-2\n", "5.0e-2"),
+            ("x =\n    1e10\n", "1e10"),
+            ("f x =\n    case x of\n        0.5 ->\n            1\n\n        _ ->\n            2\n", "0.5 ->"),
+        ] {
+            let out = format_source(src);
+            assert!(out.contains(lit), "got: {out:?}");
+            idempotent(src);
+        }
     }
 
     #[test]

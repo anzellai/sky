@@ -16,6 +16,122 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.34.5 — sky fmt keeps the source, ES256 tokens, String.any / all, mutual let loops, dependency batch (2026-12-26)
+
+### Fixed
+
+- **`sky fmt` never changes a character of the source (#251).** A property
+  test over every tracked `.sky` file and mutated copies of them (block
+  comments with newlines, trailing comments) checks that the non-whitespace
+  characters and every comment stay, and that a second run changes nothing.
+  It found three defects, all fixed: a declaration with a trailing comment was
+  kept as written instead of formatted (it is now formatted, and the comment
+  stays at the end of its line); a float literal lost its digits (`0.05`
+  became `5.0e-2`, it now stays `0.05`); and a file that does not parse was
+  given back with a `)` the error recovery had added (it is now given back
+  byte for byte). The Helix config in `docs/tooling/lsp.md` uses the `{-\n` /
+  `\n-}` block-comment tokens.
+- **Functions of one `let` that call each other in tail position are one loop
+  (#467).** Two or more `let` functions whose calls to each other are all tail
+  calls were one Go call per step, so a walk of millions of steps between them
+  ended in `RecursionLimit`. They now run as one `for {}` loop, as a single
+  tail-recursive `let` function has since v0.34.4. Top-level functions that
+  call each other in tail position still use one Go frame per call
+  (`docs/KNOWN_LIMITATIONS.md`).
+- **`[E2021]` does not warn on a lexer token (#469).** A `String` parameter
+  named `token` that the function only compares with a short literal or cases
+  on with one is a lexer token, not a credential, and no longer warns. A
+  longer literal, any other use and a specific name such as `accessToken`
+  still warn.
+- **A String-view terminal app painted row by row shows what a full repaint
+  shows (#475).** When a row ended with a cursor sequence, the next frame
+  could leave old text on it. Each changed row is now erased before it is
+  written, and the cursor is left where the view put it.
+- **`App.suspend` stops the app exactly once (#476).** Its own SIGTSTP now
+  reaches a private channel before the stop, so it never reaches the
+  job-control watcher after `fg` and stops the app a second time.
+- **Runtime allocation tests measure the test alone (#474).** Each
+  `AllocsPerRun` / `MemStats` test runs in a fresh test process, so other
+  tests' goroutines no longer change its count, and the capped JSON writer
+  test asserts the bytes it allocates.
+- **The emit-diff gate names both versions when a build resolves another Go
+  module version (#473).** It failed with a diff that pointed nowhere when a
+  build resolved a Go module at another version than the FFI bindings were
+  generated from. It now fails naming both versions.
+- **`docs/KNOWN_LIMITATIONS.md` is checked against HEAD (#240).** Closed items
+  are removed, the counts and stale entries are fixed, and top-level mutual
+  tail recursion is listed.
+- **macOS project tests run in two shards.** The `macos-behaviour` job took
+  21 min 47 s against its 22 min timeout. `cargo test -p project` now runs in
+  two cost-balanced jobs (`scripts/ci/project-test-shard.sh`, whose `--check`
+  proves the two shards cover every test target once), each with an 18 min
+  timeout.
+
+### Added
+
+- **`Jwt.es256` and `Jwt.es256Verify` (#376).** Sign and verify ECDSA P-256
+  (`ES256`) tokens, the kind identity providers and Apple sign, with a PEM or
+  JWK key and the 64-byte `r || s` signature. They are built on the new
+  `Crypto.ecdsaP256Sign` / `Crypto.ecdsaP256Verify`. A DER signature, another
+  curve, a point not on the curve and a JWK coordinate of the wrong length are
+  `InvalidInput`.
+- **`String.any` and `String.all`, as in Elm (#470).** O(n), and they stop at
+  the first character that decides the answer.
+- **`System.executable : () -> Task Error String`.** The absolute path of the
+  running program, with symlinks resolved. A self-updating CLI (an upgrade
+  command) must replace the binary that is running, and Sky had no way to
+  find it: `System.args` holds the name the program was started by, which can
+  be relative, found on `PATH`, or a symlink. In a browser (a Sky.Spa client)
+  it is `Err Unavailable`.
+- **The warning `[W1019]` (found during #240).** A type variable applied to
+  type arguments (`f : m Int -> m String`) warns. Sky has no higher-kinded
+  types, and the checker ignores the arguments, so `m Int -> m String` means
+  `m -> m`. Such a program never fails at run time and never gives a value of
+  the written type. v0.35.0 makes it the error `[E1019]`
+  (`docs/errors/E1019-higher-kinded-type.md`).
+- **One release run per change.** A release run no longer checks its gates
+  against the committed `docs/coverage/falsifier-proofs.json`, which went
+  stale after any change to a gate's inputs and needed a second run. A new
+  `suite-verdict` job assembles every job's proofs and requires every
+  registered gate proven exactly once in this run, against this checkout's
+  inputs digest (`xtask harness --assemble`). The committed ledger is now an
+  output: a tag run opens a pull request with it, and
+  `scripts/ci/adopt-proofs.sh` does the same by hand. `nextest` never retries
+  a test (`retries = 0`).
+
+### Dependencies
+
+- The release base image's golang digest (#435), and the cloud trainer image
+  on nvidia/cuda 13.5.1, with the driver floor at 580 (#436).
+- The GitHub Actions group: setup-go 7.1.0, setup-node 7.2.0, codeql 4.39.7,
+  docker/login 4.8.0, install-nix 32.1.1 and six more, also in the two
+  composite actions Dependabot does not read (#468).
+- playwright 1.66.1 (#380).
+- Rust: windows-sys 0.101 (#387), rowan 0.17 (#385), the cargo minor and patch
+  group, and brotli 9.1.6, with the precompress cache key moved to it so no
+  `.br` from brotli 9.0.0 is reused (#442). notify 9 for `sky watch`, with
+  BSL-1.0 (xxhash-rust) added to the allowed licences in `rust/deny.toml`
+  (#382).
+- Go runtime: the minor and patch group (pgx 5.13.0, otel 1.48.0, x/crypto
+  0.62.0, x/net 0.65.0 and more). go-redis moves to v9.21.0, not v9.24.1: from
+  v9.22.0 its cold compile needs up to 1.64 GB, the largest compile of every
+  Sky app, which failed the build-perf budget (#438). modernc.org/sqlite
+  v1.64.0, in its own commit (#438).
+- `Std.Ai.Train`: the Unsloth lock moves to unsloth 2026.12.16
+  (transformers 5.18.0, trl 1.20.0; torch stays 2.14.1). The four temporary
+  OSV ignores stay until 2027-01-31: no unsloth release allows the fixed
+  transformers or datasets, and Pillow has no fix. The plan is in #478.
+
+### New names
+
+`String.any` and `String.all` share their names with `List.any` / `List.all`,
+`Store.all`, `Table.all` and `Server.any`. A module that imports
+`Sky.Core.String` and one of those with `exposing (..)` and writes the bare
+name gets `[E1012]`, which names both modules: write `String.any` /
+`List.any`. `Jwt.es256`, `Jwt.es256Verify`, `Crypto.ecdsaP256Sign`,
+`Crypto.ecdsaP256Verify` and `System.executable` collide with no stdlib name. See
+`docs/migration/v0.34.md`, "New stdlib names".
+
 ## v0.34.4 — Terminal app gaps: fast Array edits, terminal size, Esc timeout, row painting, operator sections (2026-12-24)
 
 ### Fixed

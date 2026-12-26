@@ -316,6 +316,9 @@ func TestSpaProfileDetailSnapshotCopiesAndConcurrentActualDispatch(t *testing.T)
 }
 
 func TestSpaProfileDetailDefaultOffAddsNoObserverAllocations(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	spaProfileDetailStart(false)
 	var msg any = spaDetailTestMsg{}
 	calls := testing.AllocsPerRun(100, func() {

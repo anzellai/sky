@@ -77,7 +77,7 @@ runs:
     # out to a real `go build`, and an unpinned toolchain silently tests
     # whatever Go the runner image ships. cache:false — the Go cache is managed
     # explicitly below so the BUILD cache (not just the module cache) is warm.
-    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       id: setup-go
       with:
         go-version-file: runtime-go/go.mod
@@ -130,7 +130,7 @@ runs:
     # with EXDEV ("cross-device link not permitted").
     - name: Neovim for the lsp harness gate
       if: inputs.neovim == 'true'
-      uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1
+      uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1
       env:
         TMPDIR: ${{ runner.temp }}
       with:

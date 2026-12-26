@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -406,17 +407,32 @@ func TestJsonTreeWriterCappedStopsWithSameErrors(t *testing.T) {
 }
 
 func TestJsonTreeWriterCappedDoesNotGrowPastLimit(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	blob := strings.Repeat("b", 8<<20)
 	tree := jsonOrderedObject{keys: []string{"a", "blob", "z"}, vals: []any{"small", blob, int64(1)}}
-	allocs := testing.AllocsPerRun(5, func() {
+	encode := func() {
 		out, size, err := jsonMarshalTreeCapped(tree, spaPersistMaxBytes)
 		if out != nil || size != len(blob)+len(`{"a":"small","blob":"","z":1}`) || err != nil {
 			panic("expected over cap with the exact size")
 		}
-	})
-	// The writer never copies the 8 MB string: one small initial buffer only.
-	if allocs > 2 {
-		t.Fatalf("capped encode allocated %.0f times", allocs)
+	}
+	encode() // warm up
+	// #474: the property is that the writer never copies the 8 MB string,
+	// so measure bytes, not a malloc count: one copy adds 8 MiB per run,
+	// which no background allocation can hide or fake.
+	const runs = 5
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for i := 0; i < runs; i++ {
+		encode()
+	}
+	runtime.ReadMemStats(&after)
+	perRun := (after.TotalAlloc - before.TotalAlloc) / runs
+	if perRun > 512<<10 {
+		t.Fatalf("capped encode allocated %d bytes per run: the 8 MB string is being copied", perRun)
 	}
 }
 

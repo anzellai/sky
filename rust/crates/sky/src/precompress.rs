@@ -97,7 +97,7 @@ pub const BROTLI_FAST: Brotli = Brotli {
 /// Names the brotli encoder in the cache key, so a new crate version (whose
 /// bytes may differ) never reuses an older version's entries. Kept equal to
 /// the version pinned in Cargo.toml by a test.
-pub const BROTLI_CRATE: &str = "brotli 9.0.0";
+pub const BROTLI_CRATE: &str = "brotli 9.1.6";
 
 /// The input bytes per parallel part, and the most parts. The count depends
 /// only on the input's length, never on the machine, so the bytes (and the

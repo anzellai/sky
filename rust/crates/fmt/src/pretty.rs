@@ -12,10 +12,11 @@
 //!
 //! Comments are trivia in the CST. Own-line comments are threaded through a
 //! consumable stream (`comments`) and drained at semantic boundaries, exactly
-//! like the oracle's `CS`. Trailing (inline) comments are intentionally NOT
-//! placed here; the caller's safety net (comment-multiset preservation) falls
-//! the whole file back to a lossless reprint when any comment would be lost, so
-//! no data is ever dropped (closing the oracle's `Format.hs:18` hole).
+//! like the oracle's `CS`. Trailing (inline) comments are NOT placed here:
+//! `crate::reattach_trailing` puts each back at the end of its token's output
+//! line, and the caller's safety net (comment anchors, the token multiset)
+//! keeps a declaration as written when one cannot be placed, so no data is
+//! ever dropped (closing the oracle's `Format.hs:18` hole).
 
 use syntax::ast::{AstNode, Decl, Expr, Import, Pattern, SourceFile, Type};
 use syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
@@ -828,10 +829,8 @@ impl Printer {
             Pattern::Var(v) => sig_text(v.syntax()),
             Pattern::Unit(_) => "()".to_string(),
             Pattern::Int(n) => sig_text(n.syntax()),
-            Pattern::Float(n) => {
-                let raw = sig_text(n.syntax());
-                raw.parse::<f64>().map(haskell_show_double).unwrap_or(raw)
-            }
+            // A float keeps the digits as written (#251): `0.05` stays `0.05`.
+            Pattern::Float(n) => sig_text(n.syntax()),
             Pattern::Str(s) => sig_text(s.syntax()),
             Pattern::Char(c) => sig_text(c.syntax()),
             Pattern::Bool(b) => sig_text(b.syntax()),
@@ -920,10 +919,7 @@ impl Printer {
 
     fn fmt_expr(&mut self, col: usize, e: &Expr) -> String {
         match e {
-            Expr::Literal(l) => match l.as_float() {
-                Some(f) => haskell_show_double(f),
-                None => sig_text(l.syntax()),
-            },
+            Expr::Literal(l) => sig_text(l.syntax()),
             Expr::Multiline(m) => self.sig_span(m.syntax()),
             Expr::Ref(r) => sig_text(r.syntax()),
             Expr::QualRef(r) => sig_text(r.syntax()),
@@ -1540,37 +1536,6 @@ impl Printer {
 }
 
 // ---- free helpers --------------------------------------------------------
-
-/// Render a `Double` the way Haskell's `show` does (the oracle uses it):
-/// scientific `d.ddde±X` when the decimal exponent is `< -1` or `> 6`, else
-/// fixed notation; always at least one fractional digit.
-fn haskell_show_double(x: f64) -> String {
-    if x == 0.0 {
-        return "0.0".to_string();
-    }
-    if x < 0.0 {
-        return format!("-{}", haskell_show_double(-x));
-    }
-    // Rust `{:e}` gives the shortest mantissa in `m e exp` form (no `+`).
-    let sci = format!("{x:e}");
-    let (mant, exp) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
-    let exp_i: i32 = exp.parse().unwrap_or(0);
-    if !(-1..=6).contains(&exp_i) {
-        let mant = if mant.contains('.') {
-            mant.to_string()
-        } else {
-            format!("{mant}.0")
-        };
-        format!("{mant}e{exp_i}")
-    } else {
-        let s = format!("{x}");
-        if s.contains('.') {
-            s
-        } else {
-            format!("{s}.0")
-        }
-    }
-}
 
 fn line_of(line_starts: &[usize], offset: usize) -> usize {
     match line_starts.binary_search(&offset) {

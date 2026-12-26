@@ -151,6 +151,7 @@ use record_catalog::RecordFields;
 use retained_types::{GoMemo, ParamTypes, ResultTypes, TySrc};
 mod spa_capability_domain;
 mod spa_model;
+mod tail_group;
 mod task_discard;
 mod view_memo;
 
@@ -2939,7 +2940,24 @@ struct TcoCtx {
     /// The emitted Go signature params `(name, go-type)`, in order. The jump
     /// reassigns each from the corresponding call arg (coerced to the param's
     /// Go type via the same path `lower_call` uses). A `_` name is an unused
-    /// param — its arg is dropped (Go forbids assigning to `_`).
+    /// param — its arg is dropped (Go forbids assigning to `_`). For a group
+    /// loop (`group` non-empty) every member's params, in member order: the
+    /// loop's variables, which a closure made inside it must freeze.
+    params: Vec<(String, GoTy)>,
+    /// The members of a group of mutually tail-calling `let` functions that
+    /// share this loop (#467, `lower/tail_group.rs`). Empty for a loop of one
+    /// function. A tail call to any member reassigns that member's params,
+    /// sets `tag` to its index and continues.
+    group: Vec<TcoMember>,
+    /// The loop variable naming the group member that runs next.
+    tag: Option<String>,
+}
+
+/// One member of a group loop (see [`TcoCtx::group`]).
+#[derive(Clone)]
+struct TcoMember {
+    lid: LocalId,
+    numeric: (ty::numeric::NumericBinder, usize),
     params: Vec<(String, GoTy)>,
 }
 
@@ -3782,6 +3800,8 @@ impl<'a> Ctx<'a> {
                             .iter()
                             .map(|p| (p.name.clone(), p.ty.clone()))
                             .collect(),
+                        group: Vec::new(),
+                        tag: None,
                     });
                     let mut loop_body: Vec<GoStmt> = Vec::new();
                     self.lower_tail_stmts(r, &ret, &mut loop_body);
@@ -4449,6 +4469,8 @@ impl<'a> Ctx<'a> {
                     .iter()
                     .map(|p| (p.name.clone(), p.ty.clone()))
                     .collect(),
+                group: Vec::new(),
+                tag: None,
             });
             let mut loop_body: Vec<GoStmt> = Vec::new();
             self.lower_tail_stmts(body, &ret_ty, &mut loop_body);
@@ -10110,12 +10132,24 @@ impl<'a> Ctx<'a> {
             Expr::Call(c, a) => (*c, a.clone()),
             _ => return None,
         };
-        if !self.is_self_call(callee, tco.def) || args.len() != tco.arity {
-            return None;
-        }
+        // A group loop (#467): the callee is one of its members.
+        let member = tco.group.iter().enumerate().find(|(_, m)| {
+            matches!(&self.body.exprs[callee], Expr::Var(Res::Local(l)) if *l == m.lid)
+                && args.len() == m.params.len()
+        });
+        let (numeric, params, tag) = match member {
+            Some((index, m)) => (m.numeric, m.params.clone(), Some(index)),
+            None if tco.group.is_empty()
+                && self.is_self_call(callee, tco.def)
+                && args.len() == tco.arity =>
+            {
+                (tco.numeric, tco.params.clone(), None)
+            }
+            None => return None,
+        };
         let mut stmts: Vec<GoStmt> = Vec::new();
         let mut assigns: Vec<GoStmt> = Vec::new();
-        let (binder, count) = tco.numeric;
+        let (binder, count) = numeric;
         let evidence = self.number_args(callee, count);
         for (i, value) in evidence.into_iter().enumerate() {
             let temporary = self.fresh_temp();
@@ -10126,7 +10160,7 @@ impl<'a> Ctx<'a> {
             ));
         }
         for (i, a) in args.iter().enumerate() {
-            let (pname, pty) = tco.params[i].clone();
+            let (pname, pty) = params[i].clone();
             let val = self.lower_expr(*a, &pty);
             if pname == "_" {
                 // Sky is strict even when the callee discards the value.
@@ -10142,6 +10176,12 @@ impl<'a> Ctx<'a> {
             ));
         }
         stmts.extend(assigns);
+        if let (Some(index), Some(var)) = (tag, tco.tag.as_ref()) {
+            stmts.push(GoStmt::Assign(
+                var.clone(),
+                GoExpr::new(GoExprKind::IntLit(index as i64), GoTy::Bare(Prim::Int)),
+            ));
+        }
         stmts.push(GoStmt::Continue);
         Some(stmts)
     }
@@ -10383,6 +10423,11 @@ impl<'a> Ctx<'a> {
                 let (_, lid) = &d.binders[0];
                 let count = self.numeric.local_params.get(lid).copied().unwrap_or(0);
                 self.register_local_function(d, *lid, count);
+            }
+            // Mutual tail calls only: one loop for the whole group (#467).
+            if let Some(stmts) = self.lower_tail_group(defs, &group) {
+                out.extend(stmts);
+                continue;
             }
             let mut assigns: Vec<(String, GoExpr)> = Vec::with_capacity(group.len());
             for &i in &group {
@@ -13675,6 +13720,44 @@ mod tco_tests {
         assert!(
             dbg.contains("RecGuard"),
             "a non-tail local recursion must keep its depth guard:\n{dbg}"
+        );
+        assert!(!dbg.contains("Continue"), "no tail jump expected:\n{dbg}");
+    }
+
+    /// #467: `let` functions that call each other only in tail position are
+    /// one loop (a dispatch closure with a tag), with no depth twin and no
+    /// `rt.RecGuard`. Before v0.34.5 each call between them was a Go call, and
+    /// `isEven 10000000` ended in RecursionLimit.
+    #[test]
+    fn let_bound_mutual_tail_recursion_emits_one_loop() {
+        let cases = [
+            "f n =\n    let\n        even k =\n            if k == 0 then True else odd (k - 1)\n\n        odd k =\n            if k == 0 then False else even (k - 1)\n    in\n    even n\n",
+            "f : Int -> Bool\nf n =\n    let\n        even : Int -> Bool\n        even k =\n            if k == 0 then True else odd (k - 1)\n\n        odd : Int -> Bool\n        odd k =\n            if k == 0 then False else even (k - 1)\n    in\n    even n\n",
+            "f : Int -> Int\nf n =\n    let\n        a : Int -> Int -> Int\n        a i acc =\n            if i <= 0 then acc else b (i - 1) (acc + 1) \"x\"\n\n        b : Int -> Int -> String -> Int\n        b i acc s =\n            case s of\n                \"x\" ->\n                    a (i - 1) (acc + n)\n\n                _ ->\n                    b i acc \"x\"\n    in\n    a n 0\n",
+        ];
+        for body in cases {
+            let src = format!(
+                "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\n{body}\nmain =\n    println (if f 5 == f 5 then \"y\" else \"n\")\n"
+            );
+            let dbg = main_items_dbg(&src);
+            assert_eq!(dbg.matches("Loop(").count(), 1, "loops for:\n{body}\n{dbg}");
+            assert!(dbg.contains("Continue"), "no tail jump for:\n{body}\n{dbg}");
+            assert!(
+                !dbg.contains("__skyrec") && !dbg.contains("RecGuard"),
+                "a mutual let tail loop must not keep a depth twin:\n{body}\n{dbg}"
+            );
+        }
+    }
+
+    /// The group gate refuses a member with a NON-tail call to another
+    /// member: the group keeps its closures and their depth twins.
+    #[test]
+    fn let_bound_mutual_non_tail_recursion_keeps_the_guard() {
+        let src = "module Main exposing (main)\n\nimport Std.Log exposing (println)\n\nf : Int -> Int\nf n =\n    let\n        a : Int -> Int\n        a i =\n            if i <= 0 then 0 else 1 + b (i - 1)\n\n        b : Int -> Int\n        b i =\n            a (i - 1)\n    in\n    a n\n\nmain =\n    println (String.fromInt (f 5))\n";
+        let dbg = main_items_dbg(src);
+        assert!(
+            dbg.contains("RecGuard"),
+            "a non-tail mutual recursion must keep its guard:\n{dbg}"
         );
         assert!(!dbg.contains("Continue"), "no tail jump expected:\n{dbg}");
     }

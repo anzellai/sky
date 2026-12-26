@@ -447,7 +447,8 @@ pub(crate) fn release_checker_report_types(checked: &mut ty::CheckOutput) {
     drop(std::mem::take(&mut checked.def_types));
 }
 
-/// The `[E2021]` warnings (`credential_lint.rs`) of `ids`, the project's own
+/// The `[E2021]` warnings (`credential_lint.rs`) and the `[W1019]` warnings
+/// (`higher_kinded_lint.rs`) of `ids`, the project's own
 /// modules, and a note per import of an experimental stdlib module (#292), as
 /// (plain message, located warning) pairs. Never for a generated
 /// Sky.Spa leg: its sources are the split's, not the user's, and the build
@@ -467,6 +468,21 @@ fn credential_warnings(
         .collect();
     let mut out = Vec::new();
     for (m, found) in ids.iter().zip(crate::credential_lint::lint(&roots)) {
+        for f in found {
+            let d = lower::LowerDiag::new(
+                f.message(),
+                Some(base::Span {
+                    file: base::FileId(m.index()),
+                    range: f.range,
+                }),
+            );
+            let located = locate_lowering(&d, diagnostics::Severity::Warning, sources);
+            out.push((d.message, located));
+        }
+    }
+    // A type variable with type arguments (`[W1019]`, `higher_kinded_lint.rs`;
+    // the error `[E1019]` from v0.35.0).
+    for (m, found) in ids.iter().zip(crate::higher_kinded_lint::lint(&roots)) {
         for f in found {
             let d = lower::LowerDiag::new(
                 f.message(),

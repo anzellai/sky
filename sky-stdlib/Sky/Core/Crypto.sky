@@ -37,6 +37,8 @@ module Sky.Core.Crypto exposing
     , hmacSha512
     , rsaSha256Sign
     , rsaSha256Verify
+    , ecdsaP256Sign
+    , ecdsaP256Verify
     , constantTimeEqual
     , aesGcmEncrypt
     , aesGcmDecrypt
@@ -154,6 +156,28 @@ rsaSha256Sign =
 rsaSha256Verify : String -> String -> String -> Bool
 rsaSha256Verify =
     Ffi.kernel "Crypto_rsaSha256Verify"
+
+
+-- ─── ECDSA signatures (P-256 over SHA-256 — "ES256") ───────────────
+-- `ecdsaP256Sign privateKey message` → the 64-byte signature `r || s`
+-- (the JOSE form of RFC 7518 section 3.4, as raw bytes) over SHA-256 of
+-- the message. The key is a PEM private key (PKCS#8 or SEC 1) or a JWK
+-- with `d`. `InvalidInput` for a key that is not P-256 or not a key
+-- (v0.34.5). `Jwt.es256` signs a JWT with it.
+ecdsaP256Sign : String -> String -> Result Error String
+ecdsaP256Sign =
+    Ffi.kernel "Crypto_ecdsaP256Sign"
+
+
+-- `ecdsaP256Verify publicKey message signature` → `Ok True` when the
+-- 64-byte `r || s` signature is valid for the message, `Ok False` when it
+-- is not. The key is a PEM public key or a JWK. `InvalidInput` for a key on
+-- another curve, a point not on the curve, a JWK coordinate that is not 32
+-- bytes, and a signature that is not 64 bytes (an ASN.1 DER signature)
+-- (v0.34.5).
+ecdsaP256Verify : String -> String -> String -> Result Error Bool
+ecdsaP256Verify =
+    Ffi.kernel "Crypto_ecdsaP256Verify"
 
 
 -- ─── Symmetric encryption (AEAD) ───────────────────────────────────

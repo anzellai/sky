@@ -532,4 +532,6 @@ A recursion that uses more stack than its budget (min(448 MiB, GOMEMLIMIT /
 4)) fails as `RecursionLimit` (a 500 in a server, exit 1 in a CLI). This holds
 for a non-tail call, a recursion through a callback (`List.map render
 children`) and a walk of a deep value (`==`, `Json.encode`, a view render). Use
-an accumulator, a fold or `Task.loop` for deep data.
+an accumulator, a fold or `Task.loop` for deep data. A self tail call is a loop, at the
+top level and in a `let`, and so are tail calls between the functions of one
+`let` (v0.34.5).

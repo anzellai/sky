@@ -21,21 +21,21 @@ type alias Post =
     , title : String
     , url : String
     , author : String
-    , votes : Int-- base score (see Post.votes for shape)
+    , votes : Int -- base score (see Post.votes for shape)
     , commentCount : Int
-    , upvoters : List String-- usernames who upvoted (1 vote per user)
-    , downvoters : List String-- usernames who downvoted (1 vote per user)
+    , upvoters : List String -- usernames who upvoted (1 vote per user)
+    , downvoters : List String -- usernames who downvoted (1 vote per user)
     }
 
 type alias Comment =
     { id : Int
     , postId : Int
-    , parentId : Int-- 0 = top-level (root) comment under the post
+    , parentId : Int -- 0 = top-level (root) comment under the post
     , author : String
     , body : String
-    , votes : Int-- base score (see Post.votes for shape)
-    , upvoters : List String-- usernames who upvoted (1 vote per user)
-    , downvoters : List String-- usernames who downvoted (1 vote per user)
+    , votes : Int -- base score (see Post.votes for shape)
+    , upvoters : List String -- usernames who upvoted (1 vote per user)
+    , downvoters : List String -- usernames who downvoted (1 vote per user)
     }
 
 type alias Session =
@@ -64,7 +64,7 @@ type alias Model =
     , session : Maybe Session
     , loginError : String
     , composeBody : String
-    , replyTo : Int-- parentId for the next compose; 0 = top-level
+    , replyTo : Int -- parentId for the next compose; 0 = top-level
     , nextCommentId : Int
     }
 

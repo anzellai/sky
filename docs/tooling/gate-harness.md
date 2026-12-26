@@ -151,7 +151,29 @@ Proofs are recorded in `docs/coverage/falsifier-proofs.json`, one record per
 gate: as declared only when **every** declared mutation behaved as declared (a
 gate with two mutations used to be recorded by whichever ran last). A gate whose
 proof is missing, older than the window, or whose inputs changed since it was
-taken renders `UNPROVEN` under `--require-proofs`.
+taken renders `UNPROVEN` under `--require-proofs` (a local and nightly check;
+the release checks proofs in the same run, see "Where the proofs are checked").
+
+Each record also carries what the release's verdict and the CI cost plan read:
+
+- `run` — the CI run, attempt and job it was taken in (`GITHUB_RUN_ID`,
+  `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`). A local run has none.
+- `baseline` — the baseline's assertion count, seconds and environment
+  fingerprint. `evidence` — per mutation, the observed outcome, the mutated
+  run's assertion count, whether it timed out, its environment fingerprint and
+  the seconds of each phase (baseline, rebuild of `xtask`, mutated run,
+  rebuild after the revert). The phases are also printed on stderr as
+  `harness: phases <gate> / <mutation>: ...`, which
+  `scripts/ci/gate-costs-from-run.py` reads into `docs/perf/ci-gate-costs.json`.
+- The **environment fingerprint** hashes the runner image (`ImageOS`,
+  `ImageVersion`, `RUNNER_OS`, `RUNNER_ARCH`), the Rust and Go toolchains, which
+  tools are on `PATH` and which service variables are set (presence only, never
+  a value). It leaves out the run and the job, so two jobs on one image agree.
+- `cold` — the proof carried nothing (`--all`). `toolchain`, and `reuse_digest`:
+  a hash of the inputs digest, the baseline's environment fingerprint and the
+  toolchain. A later digest-reuse path may carry a result only when this full
+  key matches exactly; a tag run and the nightly never carry
+  (`--assemble --require-cold`).
 
 ### Incremental proofs — a proof is re-taken only when its inputs change
 
@@ -201,11 +223,12 @@ digest does not model is still re-proven before a tag.
 `--explain-inputs <gate>` prints a gate's input paths, its body closure and its
 digest — use it to see why a gate re-proved, or to check a new gate's inputs.
 
-Because `--require-proofs` (the release tier lines) rejects a proof whose digest
-no longer matches the tree, a change to a gate's inputs must land with the
-re-proved ledger: run the incremental `--verify-falsifiers` (it is the last
-step `scripts/gates-for-change.sh` plans) and commit
-`docs/coverage/falsifier-proofs.json`.
+The release does **not** read the committed ledger. A change to a gate's
+inputs no longer needs a re-proved ledger committed before the release can be
+green: the release proves every gate itself and checks those proofs in the same
+run (next section). Locally, the incremental `--verify-falsifiers` is still the
+last step `scripts/gates-for-change.sh` plans; committing its ledger keeps local
+runs incremental, and the release's merged ledger supersedes it.
 
 ### Where the proofs are checked
 
@@ -230,6 +253,35 @@ can rot it. Both are now caught, at two depths:
   tier. It accepts
   `--tier` / `--only` to verify one slice at a time; with neither it sweeps the
   whole registry. Locally it is incremental (above).
+
+- **The release verdict, from the proofs of the same run.** Each release job
+  that runs `--verify-falsifiers` uploads its ledger as
+  `falsifier-proofs-<job>-<attempt>`. The `suite-verdict` job runs
+  `xtask harness --assemble <dir> --require-cold`, and `release:` needs it. With
+  the registry as the row source it requires, for every registered gate (the
+  self-tests apart, the canary included): exactly one record from this run
+  (`--run-id`, default `GITHUB_RUN_ID`; a re-run job counts at its latest
+  attempt, two different jobs proving one gate are refused), as declared
+  against exactly the declared mutations, taken cold, with an inputs digest
+  equal to the digest `suite-verdict` computes on its own checkout of the same
+  commit, a baseline with the exact assertion count, and each mutated run in
+  the same environment fingerprint as its green baseline (so a run that went
+  red because a tool was missing is not a falsification). A gate with no
+  record is `NOT RUN`, a stale or refused record `UNPROVEN`, a falsifier that
+  did not bite `FAIL`. So a release is green only if every gate was proven able
+  to fail against exactly these inputs in this run. The tier lines carry no
+  `--require-proofs`.
+
+  `suite-verdict` then writes the merged ledger (`--merged-out`: the committed
+  ledger with this run's accepted records laid over it), regenerates the
+  coverage ledger over it (the ratchet must hold) and uploads both as
+  `falsifier-proofs-merged`. A tag run opens a pull request with them
+  (`record-proofs`); for a dispatched run, `scripts/ci/adopt-proofs.sh <run-id>`
+  lays them into the tree. The committed ledger is an output of the release.
+  `workflows_parse::the_release_verdict_comes_from_the_proofs_of_the_same_run`
+  fails the build if a proving job leaves `suite-verdict: needs:`, stops
+  uploading its ledger, or a release tier line reads the committed ledger
+  again.
 
 ## Which gates to run: the narrow set locally, the full suite at merge and release
 

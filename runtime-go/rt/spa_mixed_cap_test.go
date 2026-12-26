@@ -55,6 +55,9 @@ func TestSpaMixedUnknownFieldOutcomeUnchangedAroundTheCap(t *testing.T) {
 }
 
 func TestSpaMixedDoesNotBuildBytesThatCannotBeStored(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	const big = 8 << 20
 	e := spaMixedTestEncoder(&[]string{})
 	m := spaMixedCapModel{Session: Just("user-1"), Doc: spaMixedCapDoc(big), Title: "t"}

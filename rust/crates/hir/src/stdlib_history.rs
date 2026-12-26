@@ -93,6 +93,13 @@ pub const SNAPSHOTS: &[Snapshot] = &[
         tsv: include_str!("../data/stdlib-exports-v0.34.3.tsv"),
         migration: "docs/migration/v0.34.md#new-stdlib-names",
     },
+    // v0.34.5 adds names too (`String.any`, `String.all`, `Jwt.es256`, the
+    // `Crypto.ecdsaP256*` primitives): a name new since v0.34.4 names it.
+    Snapshot {
+        release: "v0.34.4",
+        tsv: include_str!("../data/stdlib-exports-v0.34.4.tsv"),
+        migration: "docs/migration/v0.34.md#new-stdlib-names",
+    },
 ];
 
 /// One parsed snapshot line.

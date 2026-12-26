@@ -25,6 +25,9 @@ type destrElem struct {
 // measured against, and so a future change to `AsList` cannot quietly make this
 // claim false while the comment above still asserts it.
 func TestUntypedDestructuringOnATypedSliceAllocates(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	xs := make([]destrElem, 16)
 	for i := range xs {
 		xs[i] = destrElem{Name: "a", Index: i}
@@ -49,6 +52,9 @@ func TestUntypedDestructuringOnATypedSliceAllocates(t *testing.T) {
 // `xs[1:]` behind a bounds guard, so anything above zero means a boxing path
 // crept back in.
 func TestTypedDestructuringDoesNotAllocate(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	xs := make([]destrElem, 16)
 	for i := range xs {
 		xs[i] = destrElem{Name: "a", Index: i}

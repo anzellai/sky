@@ -138,7 +138,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           # No setup-go cache: these legs run on a tag, and a cache saved on a
@@ -805,9 +805,9 @@ jobs:
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 1/4 — conformance, verify-cli, corpus, census) with proof requirement
+      - name: Gate harness (T1 shard 1/4 — conformance, verify-cli, corpus, census)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -832,9 +832,9 @@ jobs:
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 2/4 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement
+      - name: Gate harness (T1 shard 2/4 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge,oracle,xwing-vectors
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge,oracle,xwing-vectors
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -852,9 +852,9 @@ jobs:
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 3/4 — Layer-2 apps and CLI verbs) with proof requirement
+      - name: Gate harness (T1 shard 3/4 — Layer-2 apps and CLI verbs)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only apps-bundled,cli-verbs,apps-ledger,apps-dispatch,apps-dispatch-destructive,apps-relay,config-matrix,build-growth-linear
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only apps-bundled,cli-verbs,apps-ledger,apps-dispatch,apps-dispatch-destructive,apps-relay,config-matrix,build-growth-linear
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -875,9 +875,9 @@ jobs:
         with:
           postgres: 'true'
           neovim: 'true'
-      - name: Gate harness (T1 shard 4/4 — runtime safety and runtime narrowing) with proof requirement
+      - name: Gate harness (T1 shard 4/4 — runtime safety and runtime narrowing)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only strict-runtime-narrowing,runtime-stack-guards,fuzz-decoder-seeds,kernel-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only strict-runtime-narrowing,runtime-stack-guards,fuzz-decoder-seeds,kernel-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -899,16 +899,14 @@ jobs:
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      # The falsifier proof runs first: the harness step below requires a proof
-      # whose inputs match the tree, and the release carries none from the
-      # checked-in ledger. With the proof after the harness, a changed input
-      # left the harness UNPROVEN and the proof step never ran (v0.33.0).
+      # The falsifier proof runs first, so a red proof stops the job before
+      # the longer runs. `suite-verdict` checks the proof it records.
       - name: Falsifier verification (leak-idle)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
-      - name: Gate harness (T1 — leak-idle, the short leak gate) with proof requirement
+      - name: Gate harness (T1 — leak-idle, the short leak gate)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --require-proofs --only leak-idle
+        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only leak-idle
       - name: 'Gate — leak gate, release profile (more sessions and cycles)'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile release
@@ -966,8 +964,8 @@ jobs:
   # `go build`s AND RUNS every combinatorial fixture. The whole corpus ran in
   # 422 s at 530 cases (release run 38922351710), so the four shards share one
   # runner; a shard gate per job is the step to take if that stops holding.
-  # The OTHER T2 gates run in gate-t2-rest. `--require-proofs` matches the
-  # rigor of the T1 line.
+  # The OTHER T2 gates run in gate-t2-rest. Its proofs are checked by
+  # `suite-verdict`, against the proofs this run's falsifier jobs took.
   gate-t2-corpus:
     runs-on: ubuntu-latest
     # Four shard budgets of 1200 s (registry.rs). The harness runs this job's
@@ -981,9 +979,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
 
-      - name: Gate harness (T2 — corpus shards 1-4, build+run every fixture) with proof requirement
+      - name: Gate harness (T2 — corpus shards 1-4, build+run every fixture)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-1,corpus-2,corpus-3,corpus-4 --require-proofs
+        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-1,corpus-2,corpus-3,corpus-4
 
       - name: Bound the Go caches before save
         if: always()
@@ -993,7 +991,7 @@ jobs:
   # gate-t2-rest — the remaining T2 gates: spa-diff-fuzz, corpus-isolation,
   # corpus-witness, apps-fieldbook, build-new-dir-compiles-nothing,
   # ai-device-partition. Union with gate-t2-corpus = the whole T2 tier. spa-diff-fuzz + apps-fieldbook drive the installed compiler
-  # (sky-out/sky), which the composite installs. `--require-proofs` retained.
+  # (sky-out/sky), which the composite installs. Proofs: `suite-verdict`.
   gate-t2-rest:
     runs-on: ubuntu-latest
     # The harness runs this job's gates one after another: their summed budget
@@ -1007,9 +1005,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
 
-      - name: Gate harness (T2 — isolation / witness / spa-diff-fuzz / fieldbook / ai-device-partition) with proof requirement
+      - name: Gate harness (T2 — isolation / witness / spa-diff-fuzz / fieldbook / ai-device-partition)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-isolation,corpus-witness,spa-diff-fuzz,apps-fieldbook,build-new-dir-compiles-nothing,ai-device-partition --require-proofs
+        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-isolation,corpus-witness,spa-diff-fuzz,apps-fieldbook,build-new-dir-compiles-nothing,ai-device-partition
 
       - name: Bound the Go caches before save
         if: always()
@@ -1059,12 +1057,12 @@ jobs:
       # T3 — the Layer-2 app tier. Set the DSN on the STEP, not the job, so the
       # earlier live tests — which stand up their OWN cluster via
       # SKY_POSTGRES_BIN — are not handed this DSN.
-      - name: Gate harness (T3 — Layer-2 app tier on Postgres) with proof requirement
+      - name: Gate harness (T3 — Layer-2 app tier on Postgres)
         working-directory: rust
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
           DATABASE_URL: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: cargo run --release --locked -q -p xtask -- harness --tier t3 --require-proofs
+        run: cargo run --release --locked -q -p xtask -- harness --tier t3
 
       # T4 is the PRE-RELEASE tier — the one whose whole purpose is to run
       # exactly here. Gate selection is exact tier equality, so the `--tier t1`
@@ -1103,10 +1101,11 @@ jobs:
         run: bash scripts/ci/bound-go-cache.sh
 
   # ════════════════════════════════════════════════════════════════════════
-  # gate-falsifiers-1..10 — the falsifier verification. `--require-proofs` on
-  # the tier lines DEMOTES a PASS whose proof lapsed, but only these runs
-  # ESTABLISH that each gate's declared mutation still reddens it. `--all`:
-  # nothing is carried from the checked-in proof ledger. The union of the
+  # gate-falsifiers-1..10 — the falsifier verification. These runs ESTABLISH
+  # that each gate's declared mutation still reddens it, and `suite-verdict`
+  # requires every registered gate proven exactly once BY THIS RUN against this
+  # checkout's inputs (`harness --assemble`). `--all`: nothing is carried from
+  # the checked-in proof ledger, which the release no longer reads. The union of the
   # `--only` lists is every gate the registry declares, bar the self-tests and
   # a blocked gate, which have no baseline to falsify; the canary runs in every
   # group. `workflows_parse::the_release_workflow_is_the_full_suite` checks the
@@ -1497,7 +1496,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
@@ -1616,7 +1615,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -1689,7 +1688,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -1773,7 +1772,7 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -1799,7 +1798,7 @@ jobs:
         run: CGO_ENABLED=0 go test -tags integration ./rt/ -run Postgres -v
       # The rt tests that run the embedded browser clients need node; a
       # missing one fails them (runtime-go/rt/live_gate_test.go).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
       # SHARDED by test, as rust-ci integration-postgres: this job runs shard
@@ -1857,7 +1856,7 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -1878,7 +1877,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
       # The rt tests that run the embedded browser clients need node; a
       # missing one fails them (runtime-go/rt/live_gate_test.go).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
       # Shard 2/2 (scripts/ci/go-test-shard.sh).
@@ -1925,11 +1924,11 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.26.12'
           cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
       - name: Timing-dependent rt tests x40 under -race, GOMAXPROCS=2
@@ -1963,7 +1962,7 @@ jobs:
       SKY_FUZZ_TIME: 60s
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
@@ -1986,7 +1985,7 @@ jobs:
       SKY_FUZZ_TIME: 60s
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
@@ -2385,7 +2384,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -2446,7 +2445,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -2535,7 +2534,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Build both Nix entry points and check sky --version + sky-ffi-inspect
         run: bash scripts/ci/nix-build-check.sh
 
@@ -2634,7 +2633,7 @@ jobs:
       - name: The Std.Ai home under the runner's temp directory
         run: echo "SKY_AI_HOME=$RUNNER_TEMP/sky-ai" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
@@ -2698,8 +2697,8 @@ jobs:
   # cache). A difference the compiler makes on purpose is accepted only by an
   # exact entry of rust/crates/xtask/emit-diff-accepted.toml for this
   # BASE_TAG. The falsifier runs first: it re-proves the gate (its mutation
-  # adds a Go comment to every main.go) and writes the proof the verdict line
-  # then requires.
+  # adds a Go comment to every main.go) and records the proof `suite-verdict`
+  # checks.
   gate-emit-diff:
     runs-on: ubuntu-latest
     timeout-minutes: 345
@@ -2727,9 +2726,9 @@ jobs:
       - name: Falsifier verification (emit-diff)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only emit-diff
-      - name: Gate harness (T4 - emit-diff, every project's emitted Go equals the base's) with proof requirement
+      - name: Gate harness (T4 - emit-diff, every project's emitted Go equals the base's)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --require-proofs --only emit-diff
+        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --only emit-diff
       - name: Retain falsifier proof ledger
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2756,7 +2755,7 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
           go-version-file: runtime-go/go.mod
@@ -2821,11 +2820,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: matrix.leg == 'js-wasm'
         with:
           node-version: '22'
@@ -2908,7 +2907,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           cache: false
@@ -3023,7 +3022,7 @@ jobs:
         with:
           # gitleaks scans the whole history.
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           check-latest: true
@@ -3088,7 +3087,7 @@ jobs:
             timeout: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: matrix.language == 'go' || matrix.language == 'javascript-typescript'
         with:
           go-version-file: runtime-go/go.mod
@@ -3096,7 +3095,7 @@ jobs:
       - name: Write the runtime's embedded browser JavaScript out for analysis
         if: matrix.language == 'javascript-typescript'
         run: bash scripts/ci/extract-embedded-js.sh codeql-embedded-js
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         id: init
         with:
           languages: ${{ matrix.language }}
@@ -3126,7 +3125,7 @@ jobs:
           for t in cldr-gen gen-time-zones sky-ffi-inspect skyliveload; do
             (cd "tools/$t" && go build -o "$RUNNER_TEMP/codeql-bin/" ./...)
           done
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
           upload: never
@@ -3237,6 +3236,130 @@ jobs:
           fi
           echo "- sky-linux-x64 reproduced from another path: \`$a\`" >> "$GITHUB_STEP_SUMMARY"
 
+  # ────────────────────────────────────────────────────────────────
+  # suite-verdict — THE proof verdict, from the proofs of THIS run.
+  #
+  # Every job that runs `--verify-falsifiers` uploads its proof ledger as
+  # `falsifier-proofs-<job>-<attempt>`. `harness --assemble` reads them all
+  # and, with the registry as the row source, requires for EVERY registered
+  # gate exactly one proof from this run (`GITHUB_RUN_ID`), as declared,
+  # against exactly the declared mutations, whose inputs digest equals the
+  # digest of this checkout, with the baseline's exact assertion count and the
+  # mutated runs in the same environment as the green baseline. A gate no job
+  # proved is NOT RUN; a stale digest is UNPROVEN; either fails this job, and
+  # `release:` waits on it. `--require-cold`: no proof may carry anything.
+  #
+  # The tier jobs no longer pass `--require-proofs` against the COMMITTED
+  # ledger, which needed a second release run after every input change. The
+  # committed ledger is now an OUTPUT: this job writes the merged ledger (and
+  # the coverage ledger regenerated over it), and a tag run opens a pull
+  # request with it (`record-proofs`); `scripts/ci/adopt-proofs.sh <run-id>`
+  # does the same by hand for a dispatched run.
+  # `workflows_parse::the_release_verdict_comes_from_the_proofs_of_the_same_run`
+  # fails the build if a proving job drops out of `needs:` or a tier line reads
+  # the committed ledger again.
+  # ────────────────────────────────────────────────────────────────
+  suite-verdict:
+    needs:
+      - gate-leak
+      - gate-falsifiers-1
+      - gate-falsifiers-2
+      - gate-falsifiers-3
+      - gate-falsifiers-4
+      - gate-falsifiers-5
+      - gate-falsifiers-6
+      - gate-falsifiers-7
+      - gate-falsifiers-8
+      - gate-falsifiers-9
+      - gate-falsifiers-10
+      - gate-ai-device-web
+      - gate-ai-device-native
+      - gate-emit-diff
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # gate-setup (~3 min warm) and a release build of xtask from the restored
+    # cargo cache (~3 min), then the digests (seconds) and the coverage ledger
+    # (seconds). 20 is about 3x.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          install-compiler: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: falsifier-proofs-*
+          path: proofs
+      - name: Proof verdict (every registered gate proven in this run, against this checkout)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --assemble ../proofs --require-cold --json ../suite-verdict/verdict.json --merged-out ../suite-verdict/falsifier-proofs.json
+      - name: Regenerate the coverage ledger over the merged proofs (the ratchet must hold)
+        run: |
+          set -euo pipefail
+          cp suite-verdict/falsifier-proofs.json docs/coverage/falsifier-proofs.json
+          cargo run --manifest-path rust/Cargo.toml --release --locked -q -p xtask -- coverage-ledger
+          cp docs/coverage/ledger.json docs/coverage/ledger.md suite-verdict/
+      - name: Retain the merged proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-merged
+          path: suite-verdict/
+          if-no-files-found: error
+          retention-days: 30
+
+  # ────────────────────────────────────────────────────────────────
+  # record-proofs — a tag run offers the merged proof ledger as a pull request
+  # ("chore(coverage): record the falsifier proofs", the shape of #434), so the
+  # committed ledger follows the release with no second run. It runs after
+  # `release:` and gates nothing. A PR opened with the workflow token starts no
+  # `pull_request` run, so the job dispatches rust-ci on the branch, as
+  # nix-flake-update.yml does. Nothing is merged automatically.
+  # ────────────────────────────────────────────────────────────────
+  record-proofs:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - release
+      - suite-verdict
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: falsifier-proofs-merged
+          path: merged
+      - name: Lay the merged ledgers into the tree
+        run: |
+          set -euo pipefail
+          cp merged/falsifier-proofs.json merged/ledger.json merged/ledger.md docs/coverage/
+          git diff --stat -- docs/coverage
+      - id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          base: main
+          branch: chore/falsifier-proofs
+          delete-branch: true
+          commit-message: 'chore(coverage): record the ${{ github.ref_name }} falsifier proofs'
+          title: 'chore(coverage): record the ${{ github.ref_name }} falsifier proofs'
+          body: |
+            The proofs the ${{ github.ref_name }} release run took and checked (`suite-verdict`,
+            `harness --assemble`), merged over the committed ledger, with the coverage ledger
+            regenerated over them. The release did not read the committed ledger.
+          add-paths: |
+            docs/coverage/falsifier-proofs.json
+            docs/coverage/ledger.json
+            docs/coverage/ledger.md
+      - name: Run per-commit CI on the PR branch
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rust-ci.yml --repo "$GITHUB_REPOSITORY" --ref chore/falsifier-proofs
+
   release:
     # Only a tag publishes; a dispatched full-suite run stops before this job.
     if: startsWith(github.ref, 'refs/tags/v')
@@ -3254,6 +3377,7 @@ jobs:
     needs:
       - verify-ci-green
       - build
+      - suite-verdict
       - gate-core
       - gate-core-ty
       - gate-core-sky-1
@@ -3448,7 +3572,7 @@ jobs:
           cat NOTES.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           body_path: NOTES.md
           files: release/*
@@ -3477,7 +3601,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
