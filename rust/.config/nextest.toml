@@ -65,6 +65,7 @@ test-group = 'serial-servers'
 [[profile.default.overrides]]
 filter = '''
     (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
+  | (binary(auto_codec_flow) & test(=generated_decoder_survives_native_fuzzing))
   | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
   | (binary(spa_split_front_end_memory) & test(=large_spa_split_front_end_memory))
   | (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
