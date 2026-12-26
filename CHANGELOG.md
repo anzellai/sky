@@ -59,6 +59,16 @@ Every change below stops the build, and the error names the fix.
 - A printed `compare` result is the constructor name: `toString (compare 1 2)`
   is `LT`, not `-1`.
 
+### Fixed
+
+- **A Sub.every tick no longer races the reset of the telemetry store
+  (#485).** `telemetry.ResetDefault` replaced the default store with plain
+  writes while a running ticker could read it through `telemetry.Default()`,
+  a data race `go test -race` found in the runtime tests. The store pointer
+  is now atomic, and the reset and the first build take one lock. Each
+  runtime test that starts a Sub.every timer stops it and waits for its
+  goroutine before the test ends, so no tick of one test runs in the next.
+
 ### Internal
 
 - The conformance suite has `OrderingConformanceTest` (+4 cases: `sortWith`

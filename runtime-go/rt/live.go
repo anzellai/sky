@@ -1121,6 +1121,11 @@ func chooseSSEFrame(snap frameSnapshot, prevTreeBeforeDispatch *VNode, patches [
 }
 
 type liveApp struct {
+	// everyWG counts the running Sub.every goroutines (applyEverySubsDiff
+	// adds one per timer it starts), so a caller that stops a session's
+	// timers can wait until no tick of them is still dispatching (#485).
+	everyWG sync.WaitGroup
+
 	// userMsgHook, when set, sees every Msg a request dispatches (an event
 	// POST, a batched beacon entry), with that request, before update runs.
 	// The Sky Console sets it to write an audit event per action (#412).

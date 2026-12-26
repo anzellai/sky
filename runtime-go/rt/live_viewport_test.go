@@ -39,6 +39,7 @@ func TestLiveViewportReportReachesTheBreakpointSub(t *testing.T) {
 		return Sub_batch([]any{Sub_every(60000, "Tick"), Sub_onBreakpoint([]any{600, 900}, func(b any) any { return "bp:" + strconv.Itoa(AsInt(b)) })})
 	})
 	rr := postViewport(t, app, "sid-vp", 700, true)
+	stopEveryOnCleanup(t, app, "sid-vp")
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "FRAG=bp:600") {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
 	}
@@ -225,6 +226,7 @@ func TestLiveViewportReportReachesTheViewportSub(t *testing.T) {
 		return Sub_batch([]any{Sub_every(60000, "Tick"), Sub_viewport(func(w any) any { return "w:" + strconv.Itoa(AsInt(w)) })})
 	})
 	rr := postViewport(t, app, "sid-vpw", 700, true)
+	stopEveryOnCleanup(t, app, "sid-vpw")
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "FRAG=w:700") {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
 	}
