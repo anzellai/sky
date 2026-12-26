@@ -63,6 +63,11 @@ fn import_paths(parse: &syntax::Parse) -> Vec<String> {
             }
         }
     }
+    // The ambient `Sky.Core.Basics` names (`Order`, `compare`) are read by
+    // `resolve` with no `import` line (`resolve::AMBIENT_BASICS`).
+    if !out.iter().any(|o| o == "Sky.Core.Basics") {
+        out.push("Sky.Core.Basics".to_string());
+    }
     // A default qualified import (`Tuple`) is read by `resolve` with no
     // `import` line, so it is part of every module's footprint too.
     for (_, p) in crate::kernel::DEFAULT_QUALIFIED_IMPORTS {

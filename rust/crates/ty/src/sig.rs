@@ -1809,7 +1809,8 @@ impl World {
             ("snd", fun(tup2(a(), b()), b())),
             ("modBy", fun(int_(), fun(int_(), int_()))),
             ("clamp", fun(int_(), fun(int_(), fun(int_(), int_())))),
-            ("compare", fun(cmp(), fun(cmp(), int_()))),
+            // v0.35.0: `compare` is Sky source in `Sky.Core.Basics`
+            // (`comparable -> comparable -> Order`), no kernel scheme.
             // v0.29.2: the arithmetic kernels need a number, as in Elm. With
             // no scheme `negate "s"` and `abs "s"` checked and then panicked
             // in `rt.AsInt`. (The oracle-leniency note above predates the

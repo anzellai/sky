@@ -278,8 +278,8 @@ pub const PRELUDE_QUALIFIERS: &[(&str, &[&str])] = &[
     (
         "Basics",
         &[
-            "identity", "always", "not", "toString", "modBy", "clamp", "fst", "snd", "compare",
-            "negate", "abs", "sqrt", "min", "max", "toFloat",
+            "identity", "always", "not", "toString", "modBy", "clamp", "fst", "snd", "negate",
+            "abs", "sqrt", "min", "max", "toFloat",
         ],
     ),
     ("Cmd", &["none", "batch", "perform"]),
@@ -393,7 +393,6 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "clamp",
             "fst",
             "snd",
-            "compare",
             "negate",
             "abs",
             "sqrt",
@@ -481,7 +480,6 @@ pub const KERNEL_FUNCTIONS: &[(&str, &[&str])] = &[
             "reverse",
             "sort",
             "sortBy",
-            "sortWith",
             "member",
             "any",
             "all",

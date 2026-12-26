@@ -6,8 +6,24 @@
 -- primitives.  `toString` / `compare` stay kernel because they
 -- need polymorphic dispatch via reflect that's hard to express
 -- in Sky source without `Sky.Ffi.call`.
+--
+-- v0.35.0: `Order` and `compare` are Elm's (`compare : comparable ->
+-- comparable -> Order`). They are in scope in every module with no import,
+-- like the rest of the Prelude. A module that declares its own `LT`, `EQ`
+-- or `GT` constructor uses its own (a local declaration wins, as for any
+-- name); an imported module that exposes one is `[E1017]` at a bare use.
 -- @stability stable
-module Sky.Core.Basics exposing (identity, always, not, fst, snd, clamp, toFloat)
+module Sky.Core.Basics exposing
+    ( identity
+    , always
+    , not
+    , fst
+    , snd
+    , clamp
+    , toFloat
+    , Order(..)
+    , compare
+    )
 
 import Sky.Ffi as Ffi
 
@@ -63,3 +79,42 @@ clamp lo hi x =
 toFloat : Int -> Float
 toFloat =
     Ffi.kernel "Basics_toFloat"
+
+-- | The result of comparing two values: `LT` (less than), `EQ` (equal) or
+-- `GT` (greater than). Elm's `Basics.Order`, in scope with no import.
+--
+--     case compare a.age b.age of
+--         LT -> "younger"
+--         EQ -> "same age"
+--         GT -> "older"
+type Order
+    = LT
+    | EQ
+    | GT
+
+
+-- | `compare a b` — the order of two comparable values (Elm's
+-- `Basics.compare`): `LT` when `a < b`, `GT` when `a > b`, `EQ` otherwise.
+-- It is the comparator `List.sortWith` takes:
+--
+--     List.sortWith (\a b -> compare a.age b.age) people
+--
+-- Before v0.35.0 it returned an `Int` (`-1`, `0`, `1`).
+compare : comparable -> comparable -> Order
+compare a b =
+    let
+        c = compareRaw a b
+    in
+        if c < 0 then
+            LT
+
+        else if c > 0 then
+            GT
+
+        else
+            EQ
+
+
+compareRaw : comparable -> comparable -> Int
+compareRaw =
+    Ffi.kernel "Basics_compare"

@@ -305,6 +305,11 @@ enum BindLayer {
     Local = 3,
 }
 
+/// The `Sky.Core.Basics` names every module sees with no import (v0.35.0,
+/// Elm's `Basics`): the `Order` type with its constructors `LT` / `EQ` / `GT`,
+/// and `compare`. See [`Resolver::bind_ambient_basics`].
+pub(crate) const AMBIENT_BASICS: &[&str] = &["Order", "compare"];
+
 /// Imports whose bindings enter at [`BindLayer::Ambient`] — see the enum.
 ///
 /// Both spellings of the prelude are listed because `kernel::KERNEL_MODULES`
@@ -1178,6 +1183,97 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// `[E1019]`: a type variable applied to type arguments (`m Int`), at the
+    /// type application's own range. Once per range.
+    fn report_higher_kinded(&mut self, app: &syntax::SyntaxNode, var: &str) {
+        if self.quiet > 0 {
+            return;
+        }
+        let range = cst::trimmed_range(app);
+        let span = self.span_of(range);
+        if !self
+            .reported_ambiguous
+            .insert((format!("E1019:{var}"), span.range.0))
+        {
+            return;
+        }
+        let shown = app
+            .text()
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let diag = Diagnostic::error(
+            "E1019",
+            format!(
+                "`{shown}` applies the type variable `{var}` to type arguments. Sky has no \
+                 higher-kinded types: a type variable stands for a whole type and takes no \
+                 arguments, so the checker would ignore them (`m Int -> m String` would mean \
+                 `m -> m`). Write the concrete type (`List Int`, `Maybe a`), or one function \
+                 per type. Before v0.35.0 this was the warning [W1019]. \
+                 See docs/errors/E1019-higher-kinded-type.md"
+            ),
+        )
+        .with_label(span, "a type variable with arguments");
+        self.result.diagnostics.push(diag);
+    }
+
+    /// Bind [`AMBIENT_BASICS`] from `Sky.Core.Basics` at the ambient layer, in
+    /// every module but `Sky.Core.Basics` itself, with no import (Elm's
+    /// implicit `import Basics exposing (..)`). The precedence rules then give
+    /// the documented result for a clash (#456):
+    ///
+    /// * a module that declares its own `LT` / `EQ` / `GT` (or `Order`,
+    ///   `compare`) uses its own, silently: a local declaration wins (doc 05 C7);
+    /// * an import that exposes a DIFFERENT `LT` hides this one, so a bare `LT`
+    ///   is `[E1017]` with the qualified forms (see [`ctor_shadow`]);
+    /// * two imports `exposing (..)` that both expose one are `[E1012]`.
+    ///
+    /// A compilation that does not carry the module (a narrow test db) binds
+    /// nothing.
+    fn bind_ambient_basics(&mut self) {
+        const HOME: &str = "Sky.Core.Basics";
+        if self.db.module_name(self.module) == HOME {
+            return;
+        }
+        let Some(home) = self.db.module_by_name(HOME) else {
+            return;
+        };
+        let exports = self.db.module_exports(home);
+        self.cur_import = Some(ImportCtx {
+            module: HOME.to_string(),
+            qualifier: None,
+            layer: BindLayer::Ambient,
+        });
+        for u in exports.unions.iter() {
+            if !AMBIENT_BASICS.contains(&u.name.as_str()) {
+                continue;
+            }
+            self.bind_type(
+                u.name.as_str().to_string(),
+                TypeRes {
+                    con: u.def,
+                    arity: u.arity,
+                },
+                TypeKey::Id(format!("def:{}", u.def.0)),
+                BindLayer::Ambient,
+            );
+            for ct in &u.ctors {
+                self.bind_ctor(
+                    ct.name.as_str().to_string(),
+                    to_ctor_ref(ct),
+                    BindLayer::Ambient,
+                );
+            }
+        }
+        for (n, d) in exports.values.iter() {
+            if AMBIENT_BASICS.contains(&n.as_str()) {
+                self.bind_var(n.as_str().to_string(), Res::Def(*d), BindLayer::Ambient);
+            }
+        }
+        self.cur_import = None;
+    }
+
     /// A qualifier this module already binds to `module`, if any (`E` after
     /// `import Sky.Core.Error as E`). The shortest one, so the hint is stable.
     fn qualifier_for_module(&self, module: &str) -> Option<String> {
@@ -1422,6 +1518,9 @@ impl<'a> Resolver<'a> {
                 BUILTIN_CTOR_KEY,
             );
         }
+        // 1b. The Prelude names that are Sky source (v0.35.0, Elm's `Basics`):
+        //     `Order(..)` and `compare`, from `Sky.Core.Basics`.
+        self.bind_ambient_basics();
         for (qual, funcs) in PRELUDE_QUALIFIERS {
             let m = self.qual_vars.entry((*qual).to_string()).or_default();
             for f in *funcs {
@@ -4076,13 +4175,14 @@ impl<'a> Resolver<'a> {
                     }
                     ast::Type::Var(v) => {
                         // `m a`: a type variable applied to arguments (a
-                        // higher-kinded type, which Sky does not have). It
-                        // resolves to a nameless constructor whose arguments
-                        // the checker ignores, so `m Int -> m String` means
-                        // `m -> m`. v0.34.5 warns (`[W1019]`,
-                        // `project/src/higher_kinded_lint.rs`); v0.35.0 makes
-                        // it the error `[E1019]`.
+                        // higher-kinded type, which Sky does not have). The
+                        // checker would ignore the arguments (`m Int -> m
+                        // String` would mean `m -> m`), so it is the error
+                        // `[E1019]` (v0.35.0; the warning `[W1019]` in
+                        // v0.34.5). It still resolves to a nameless
+                        // constructor, so resolution stays total.
                         let n = cst::first_lower(v.syntax()).unwrap_or_default();
+                        self.report_higher_kinded(app.syntax(), &n);
                         self.body.ty(Type::Con {
                             con: None,
                             name: Name::new(&n),
