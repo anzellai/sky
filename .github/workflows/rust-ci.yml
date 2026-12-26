@@ -612,7 +612,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16']
+        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', 'heavy']
     outputs:
       # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
       # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
@@ -665,10 +665,22 @@ jobs:
       # sky is a BIN-ONLY crate (no lib target), so it has no doctests — `cargo
       # test -p sky` never ran any, and nextest (unit + integration) covers
       # exactly what the old `cargo test -p sky` did.
-      - name: Tests — sky crate slice ${{ matrix.slice }}/16 (nextest archive; postgres-live + integration)
+      # The four longest sky tests (4-5 min each: rust-ci run 52007688907)
+      # run in their own leg (`heavy`), so the slice that happens to draw two
+      # of them no longer sets the job's wall time. The 16 slices run every
+      # other test: `-E "not (...)"` with the same filter, so the 17 legs run
+      # the whole list once (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`).
+      - name: Tests — sky crate leg ${{ matrix.slice }} of 16 slices + heavy (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/16
+          SKY_HEAVY_TESTS: test(=large_spa_split_front_end_memory) | test(=the_vulnerable_fixture_app_fails_the_audit) | test(=overrides_and_user_ldflags_take_precedence) | test(=generated_decoder_survives_native_fuzzing)
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.slice }}" = heavy ]; then
+            cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite -E "$SKY_HEAVY_TESTS"
+          else
+            cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/16 -E "not ($SKY_HEAVY_TESTS)"
+          fi
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
