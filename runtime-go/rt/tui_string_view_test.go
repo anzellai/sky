@@ -150,15 +150,15 @@ func TestTuiStringPainterWritesOnlyChangedRows(t *testing.T) {
 	if strings.Contains(out, "line one") || strings.Contains(out, "line three") {
 		t.Fatalf("unchanged rows must not be written: %q", out)
 	}
-	if !strings.Contains(out, "\x1b[K") {
-		t.Fatalf("the rest of a changed row is erased: %q", out)
+	if !strings.Contains(out, "\x1b[2;1H\x1b[0m\x1b[2Kline 2") {
+		t.Fatalf("a changed row is erased before it is written (#475): %q", out)
 	}
 
 	// A shorter frame erases the rows it no longer has.
 	buf.Reset()
 	p.paint("line one", 80, 24, false, nil)
 	out = buf.String()
-	if !strings.Contains(out, "\x1b[2;1H\x1b[0m\x1b[K") || !strings.Contains(out, "\x1b[3;1H\x1b[0m\x1b[K") {
+	if !strings.Contains(out, "\x1b[2;1H\x1b[0m\x1b[2K") || !strings.Contains(out, "\x1b[3;1H\x1b[0m\x1b[2K") {
 		t.Fatalf("rows 2 and 3 must be erased: %q", out)
 	}
 
@@ -180,7 +180,7 @@ func TestTuiStringPainterCarriesTheColourIntoARow(t *testing.T) {
 	buf.Reset()
 	p.paint("\x1b[31mred\nstill RED\x1b[0m\nplain", 80, 24, false, nil)
 	out := buf.String()
-	if !strings.Contains(out, "\x1b[2;1H\x1b[0m\x1b[31mstill RED") {
+	if !strings.Contains(out, "\x1b[2;1H\x1b[0m\x1b[2K\x1b[31mstill RED") {
 		t.Fatalf("row 2 must start in red: %q", out)
 	}
 }
