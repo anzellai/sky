@@ -48,7 +48,7 @@ Implicitly available everywhere via `Sky.Core.Prelude exposing (..)`. Nothing to
 | `modBy` | `Int -> Int -> Int` | Math modulo (divisor-first argument order, matches Elm) |
 | `clamp` | `comparable -> comparable -> comparable -> comparable` | Constrain to range |
 | `fst`, `snd` | `(a, b) -> a` / `(a, b) -> b` | Tuple accessors |
-| `compare` | `comparable -> comparable -> Order` | LT / EQ / GT |
+| `compare` | `comparable -> comparable -> Order` | `LT` / `EQ` / `GT` (`type Order = LT \| EQ \| GT`, in scope with no import; an `Int` before v0.35.0) |
 | `negate`, `abs`, `sqrt` | `number -> number` | Math basics |
 | `min`, `max` | `comparable -> comparable -> comparable` | Pick smaller / larger |
 | `toFloat` | `Int -> Float` | Int to Float, as in Elm (`toFloat 3 / 2.0 == 1.5`). Exact up to 2^53. The other way: `Math.round` / `floor` / `ceil` / `trunc` |
@@ -82,6 +82,7 @@ evens   = List.filter (\n -> modBy 2 n == 0) [ 1, 2, 3, 4 ] -- [2, 4]
 `map`, `filter`, `foldl`, `foldr`, `length`, `head`, `tail`, `take`, `drop`, `append`, `concat`, `concatMap`, `reverse`, `member`, `any`, `all`, `range`, `repeat`, `zip`, `isEmpty`, `indexedMap`, `find`, `cons`, `map2`, `map3`, `unique`.
 `List.map2 f xs ys` / `map3` apply `f` pairwise and stop at the shorter list (Elm), in one pass with one allocation, so they are cheaper than `List.map` over `List.zip`. `List.unique xs` keeps the first occurrence of each `comparable` value, in order, in O(n) expected time (v0.29.0).
 `List.repeat n x` is `n` copies of `x` (Elm); `n` of 0 or less gives `[]`.
+`List.sortWith : (a -> a -> Order) -> List a -> List a` is a stable sort by a comparator that returns an `Order` (Elm): `List.sortWith (\a b -> compare a.age b.age) people`, and `compare b.age a.age` for descending (v0.35.0; the comparator returned an `Int` before).
 
 > v0.17 closed Limitation #8 — all 13 list ops in scope now run
 > on constant Go stack. `foldl` / `find` / `any` / `all` /
@@ -775,7 +776,7 @@ For money, billing, tax, invoices — anything where exact fractional value matt
 | `neg` / `abs` | `Decimal -> Decimal` |
 | `round n` / `roundHalfUp n` / `truncate n` | `Int -> Decimal -> Decimal` (`round` is banker's) |
 | `floor` / `ceil` | `Decimal -> Decimal` |
-| `eq` / `neq` / `lt` / `lte` / `gt` / `gte` / `compare` | `Decimal -> Decimal -> Bool` (or `Int` for compare) |
+| `eq` / `neq` / `lt` / `lte` / `gt` / `gte` / `compare` | `Decimal -> Decimal -> Bool` (`Order` for compare, an `Int` before v0.35.0) |
 | `min` / `max` | `Decimal -> Decimal -> Decimal` |
 | `isZero` / `isPositive` / `isNegative` | `Decimal -> Bool` |
 | `percentOf` / `addPercent` / `subPercent` | `Decimal -> Decimal -> Decimal` (pct as Decimal: `Dec.fromInt 10` = 10%) |
@@ -800,7 +801,7 @@ ISO 4217 minor-unit awareness (JPY=0dp, USD=2dp, BHD=3dp). `Currency` is a typed
 | `amount` / `currency` / `currencyCode` | `Money -> Decimal` / `Currency` / `String` |
 | `add` / `sub` | `Money -> Money -> Result Error Money` (`Err` for two currencies) |
 | `sum c xs` | `Currency -> List Money -> Result Error Money` (`Ok (zero c)` for `[]`) |
-| `compare` | `Money -> Money -> Result Error Int` |
+| `compare` | `Money -> Money -> Result Error Order` (`Result Error Int` before v0.35.0) |
 | `lt` / `lte` / `gt` / `gte` | `Money -> Money -> Result Error Bool` |
 | `eq` / `neq` | `Money -> Money -> Bool` (total; `False` / `True` across currencies) |
 | `eqCurrency` | `Currency -> Currency -> Bool` |

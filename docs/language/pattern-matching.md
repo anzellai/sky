@@ -115,8 +115,10 @@ exhaustive"): add a `_ ->` branch.
 
 A pattern head must name a constructor in scope. A head that names none
 (`LT`, a misspelt `Wrapp`) is `[E1001]` from the resolver, in every pattern
-position, with the nearest constructor when there is one. Sky has no `Order`
-type: `compare` returns an `Int`.
+position, with the nearest constructor when there is one. Since v0.35.0 the
+Prelude's `Order` (`LT | EQ | GT`, Elm's) is in scope with no import, so
+`case compare a b of LT -> …` matches it. A module that declares its own `LT`
+uses its own; an imported `LT` used bare is `[E1017]`.
 
 These are build errors. If you genuinely want to panic on an unmatched case, pattern-match a wildcard:
 

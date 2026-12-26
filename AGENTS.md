@@ -139,9 +139,17 @@ Core syntax you must get right:
   v0.31.0. `Codec.dict` with a scalar key (String, Int, Float, Bool, Char, enum) writes a JSON
   object, byte for byte what `Codec.auto` writes, and still reads the older
   `[key, value]` pairs array.
+- **Ordering (v0.35.0, as in Elm)**: `type Order = LT | EQ | GT` and `compare :
+  comparable -> comparable -> Order` are in scope with no import, and
+  `List.sortWith` takes a comparator that returns an `Order`:
+  `List.sortWith (\a b -> compare a.age b.age) people` (swap `a` and `b` to sort
+  descending). `Decimal.compare` gives an `Order` and `Money.compare` a `Result
+  Error Order`. An `Int` comparator is `[E2001]` with the fix. A module that
+  declares its own `LT` / `EQ` / `GT` uses its own; an imported one used bare is
+  `[E1017]` (qualify it), two `exposing (..)` imports of one are `[E1012]`.
 - No custom operators, no `where` clauses (use `let`), no higher-kinded types (HM only):
-  a type variable with arguments (`f : m Int -> m String`) warns `[W1019]` (its
-  arguments are ignored) and is the error `[E1019]` from v0.35.0.
+  a type variable with arguments (`f : m Int -> m String`) is the error `[E1019]`
+  (v0.35.0; the warning `[W1019]` in v0.34.5): write the concrete type.
 
 **Collection costs (v0.29.0) — every `List` / `Dict` / `Set` / `Array` /
 `String` function states its cost in a `-- Cost:` line (`sky doc`).** `x :: xs`
@@ -204,6 +212,11 @@ prints a one-line note). An experimental module (`sky doc --list` names them, an
 `docs/policy/stability.md` lists each with its reason) can change in any
 release. A new stdlib module states its tier, or `cargo test`
 fails.
+
+**Upgrading a v0.34 project?** `docs/migration/v0.35.md` lists every change.
+`compare` returns an `Order` (`LT | EQ | GT`) and `List.sortWith` takes an
+`Order` comparator (`[E2001]` with the fix), `Decimal.compare` / `Money.compare`
+follow, and a type variable with arguments is `[E1019]`.
 
 **Upgrading a v0.33 project?** `docs/migration/v0.34.md` lists every change.
 The connection URL decides TLS to PostgreSQL and Redis, and nothing is
@@ -1279,7 +1292,7 @@ before assuming a limitation still holds.
 | Internationalisation — `Std.I18n`, `Std.I18n.Format`, catalogues, CLDR data | `docs/i18n.md`, `docs/errors/i18n-catalogues.md` (`sky doc Std.I18n`); example `examples/78-i18n-booking` |
 | Observability / console | `docs/observability.md` |
 | Getting started | `docs/getting-started.md`, `README.md` |
-| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`, `v0.34.md` (loud / loud at run time / silent) |
+| Upgrading between minors | `docs/migration/v0.27.md`, `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`, `v0.34.md`, `v0.35.md` (loud / loud at run time / silent) |
 | Sizing: memory, CPU, sessions | `docs/perf/sizing.md` |
 
 ## The test corpus — two layers, and where `examples/` now sits
