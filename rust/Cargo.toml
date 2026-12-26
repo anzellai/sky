@@ -43,7 +43,7 @@ indexmap = "2"
 # diagnostics — Elm-style rendering (doc 02, L7)
 annotate-snippets = "0.12"
 # syntax — lossless CST + lexer (doc 02, L8)
-rowan = "0.16"
+rowan = "0.17"
 logos = "0.16"
 # skydb — the salsa query engine (doc 01, L1/L2)
 # Exact pins: 0.28.5 is the first release with the RUSTSEC-2026-0308 fix
