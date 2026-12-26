@@ -38,6 +38,9 @@ func countdown(state any) any {
 // bytes per step would exceed the cap and the Go runtime would kill the test
 // binary (a fatal error, not a failing assertion — which is still a red run).
 func TestTaskLoop_TwoMillionStepsConstantStack(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	const steps = 2_000_000
 	prev := debug.SetMaxStack(1 << 20)
 	defer debug.SetMaxStack(prev)

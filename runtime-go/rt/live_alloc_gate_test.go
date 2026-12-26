@@ -261,6 +261,9 @@ func TestHtmlToVNodeAllocatesNoMapsForUnusedAttrsAndEvents(t *testing.T) {
 const styleInjectionAllocBudget = 0.5
 
 func TestStyleInjectionAllocationBudget(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	census := htmlPageCensus(gateItems)
 	// A fresh tree per run: the passes strip their markers, so re-running over
 	// the same tree would measure an already-processed no-op walk.
@@ -484,6 +487,9 @@ func TestStyleMarkerScanIsDerivedFromTheSpecs(t *testing.T) {
 const interactionAllocBudget = 8.0
 
 func TestInteractionAllocationBudget(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	census := htmlPageCensus(gateItems)
 	// The view ADT the compiled Sky `view` would have returned. Built ONCE:
 	// see point 1 above.

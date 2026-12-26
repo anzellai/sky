@@ -142,6 +142,9 @@ func TestCodecObjectPreallocPreservesLaterKeyAndValueReadsAndFailureOrder(t *tes
 	}
 }
 func TestCodecObjectPreallocReducesTinyTupleAllocations(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	// Warm only canonical static field-name metadata. Mutable object buffers
 	// and every individual value marshal remain per invocation.
 	codecAutoFields(reflect.TypeOf(T2[int, string]{}), true)

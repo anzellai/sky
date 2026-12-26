@@ -180,6 +180,9 @@ func TestDictBuildMatchesInserts(t *testing.T) {
 // The erased kernels keep a Dict's value type, so the typed slot that receives
 // the result takes it in O(1): AsMapT of a SkyDict[V] allocates nothing.
 func TestDictKernelsKeepTheValueType(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	d := AsMapT[int](Dict_empty())
 	for i := 0; i < 100; i++ {
 		d = AsMapT[int](Dict_insert(i, any(i*i), any(d)))
@@ -211,6 +214,9 @@ func TestDictKernelsKeepTheValueType(t *testing.T) {
 // the map copy (O(n) bytes per insert, O(n²) for a fold) fails here long
 // before it fails the perf gate's wall-clock budget.
 func TestDictInsertDoesNotCopyTheDict(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	d := Dict_empty()
 	for i := 0; i < 20000; i++ {
 		d = Dict_insert(i, any(i), d)

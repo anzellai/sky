@@ -1,0 +1,48 @@
+module Sky.Core.StringAnyAllTest exposing (tests)
+
+-- #470: String.any / String.all (Elm's String.any / String.all).
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Char as Char
+import Sky.Core.List as List
+import Sky.Core.String as String
+import Sky.Test as Test exposing (Test)
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "String.any and String.all (#470)"
+          [ Test.test
+                "any finds a digit"
+                (\_ -> Test.equal True (String.any Char.isDigit "R2-D2"))
+          , Test.test
+                "any is False when no character passes"
+                (\_ -> Test.equal False (String.any Char.isDigit "Luke"))
+          , Test.test
+                "any of the empty string is False"
+                (\_ -> Test.equal False (String.any (\_ -> True) ""))
+          , Test.test
+                "any counts code points, not bytes"
+                (\_ -> Test.equal True (String.any (\c -> c == 'é') "café"))
+          , Test.test
+                "all digits"
+                (\_ -> Test.equal True (String.all Char.isDigit "90210"))
+          , Test.test
+                "all is False at the first failing character"
+                (\_ -> Test.equal False (String.all Char.isDigit "R2-D2"))
+          , Test.test
+                "all of the empty string is True"
+                (\_ -> Test.equal True (String.all (\_ -> False) ""))
+          , Test.test
+                "any and all agree with List.any / List.all over toList"
+                (\_ ->
+                    Test.equal
+                        ( List.any Char.isUpper (String.toList "aBc")
+                        , List.all Char.isLower (String.toList "abc")
+                        )
+                        ( String.any Char.isUpper "aBc"
+                        , String.all Char.isLower "abc"
+                        ))
+          ]
+    ]

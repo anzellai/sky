@@ -8974,6 +8974,8 @@ mod tests {
             ("Crypto", "hmacSha256"),
             ("Crypto", "hmacSha512"),
             ("Crypto", "rsaSha256Sign"),
+            ("Crypto", "ecdsaP256Sign"),
+            ("Crypto", "ecdsaP256Verify"),
             ("Crypto", "aNewCryptoFunction"),
             ("Sign", "generate"),
             ("Sign", "sign"),

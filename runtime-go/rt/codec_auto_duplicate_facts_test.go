@@ -12,6 +12,9 @@ import (
 // calls. This tests the real public-helper path, not a duplicate scanner or a
 // timing threshold. Preparing the same immutable keys should allocate once.
 func TestCodecAutoRecordDuplicateKeyWarmAllocations(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	fields := make([]reflect.StructField, 128)
 	for i := range fields {
 		fields[i] = reflect.StructField{

@@ -514,6 +514,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("Crypto", "sha1", "rt.Crypto_sha1"),
     ("Crypto", "rsaSha256Sign", "rt.Crypto_rsaSha256Sign"),
     ("Crypto", "rsaSha256Verify", "rt.Crypto_rsaSha256Verify"),
+    ("Crypto", "ecdsaP256Sign", "rt.Crypto_ecdsaP256Sign"),
+    ("Crypto", "ecdsaP256Verify", "rt.Crypto_ecdsaP256Verify"),
     ("Crypto", "constantTimeEqual", "rt.Crypto_constantTimeEqual"),
     ("Crypto", "randomBytes", "rt.Crypto_randomBytes"),
     ("Crypto", "randomToken", "rt.Crypto_randomToken"),

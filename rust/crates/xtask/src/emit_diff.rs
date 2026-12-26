@@ -681,11 +681,20 @@ fn compare(
      -> Result<(Option<i32>, BTreeMap<String, Vec<u8>>, String), String> {
         let _ = std::fs::remove_dir_all(&work);
         copy_tree(source, &work).map_err(|e| format!("copy: {e}"))?;
+        let src_dir = match p.sub {
+            Some(s) => source.join(s),
+            None => source.to_path_buf(),
+        };
         let dir = match p.sub {
             Some(s) => work.join(s),
             None => work.clone(),
         };
+        // #473: the generated bindings in sky-ffi/ fit one version of each
+        // Go module. The version the copy's build resolves must be that
+        // version, or the build fails on a method one version lacks.
+        let generated = surface_versions(&src_dir)?;
         let (code, log) = build(sky, &dir, &scratch.join("build.log"))?;
+        check_resolved_versions(&generated, &dir)?;
         Ok((code, collect(&work)?, log))
     };
     let (base_code, base_files, base_log) =
@@ -954,6 +963,158 @@ fn build(sky: &Path, dir: &Path, log: &Path) -> Result<(Option<i32>, String), St
     )?;
     let text = std::fs::read_to_string(log).unwrap_or_default();
     Ok((code, text))
+}
+
+/// The `require` lines of a go.mod: module path to version. Both the block
+/// form and the one-line form are read, `// indirect` comments dropped.
+pub fn go_mod_requires(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut in_block = false;
+    for raw in text.lines() {
+        let line = raw.split("//").next().unwrap_or("").trim();
+        if in_block {
+            if line == ")" {
+                in_block = false;
+                continue;
+            }
+        } else if line == "require (" {
+            in_block = true;
+            continue;
+        }
+        let rest = if in_block {
+            line
+        } else if let Some(r) = line.strip_prefix("require ") {
+            r.trim()
+        } else {
+            continue;
+        };
+        let mut parts = rest.split_whitespace();
+        if let (Some(m), Some(v)) = (parts.next(), parts.next()) {
+            out.insert(m.to_string(), v.to_string());
+        }
+    }
+    out
+}
+
+/// The Go module (of `requires`) that provides package `pkg`: the longest
+/// module path that is `pkg` or a parent of it. `None` for a standard
+/// library package (its first element has no dot) and for a package no
+/// module provides.
+pub fn module_of_package<'a>(
+    pkg: &str,
+    requires: &'a BTreeMap<String, String>,
+) -> Option<(&'a str, &'a str)> {
+    if !pkg
+        .split('/')
+        .next()
+        .is_some_and(|first| first.contains('.'))
+    {
+        return None;
+    }
+    requires
+        .iter()
+        .filter(|(m, _)| pkg == m.as_str() || pkg.starts_with(&format!("{m}/")))
+        .max_by_key(|(m, _)| m.len())
+        .map(|(m, v)| (m.as_str(), v.as_str()))
+}
+
+/// The version of each Go module the project's generated FFI surface
+/// (`sky-ffi/*.kernel.json`) was made from: the version `sky install`
+/// resolved, as its `sky-out/go.mod` records it. Empty for a project with
+/// no surface. An `Err` names the `sky install` that records it, when a
+/// surface package of a module has no version there.
+pub fn surface_versions(project: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut packages = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(project.join("sky-ffi")) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".kernel.json") {
+                continue;
+            }
+            let text = std::fs::read_to_string(e.path())
+                .map_err(|err| format!("sky-ffi/{name}: {err}"))?;
+            let json: serde_json::Value =
+                serde_json::from_str(&text).map_err(|err| format!("sky-ffi/{name}: {err}"))?;
+            if let Some(pkg) = json.get("package").and_then(|v| v.as_str()) {
+                packages.push((name, pkg.to_string()));
+            }
+        }
+    }
+    packages.sort();
+    let external: Vec<_> = packages
+        .iter()
+        .filter(|(_, pkg)| pkg.split('/').next().is_some_and(|f| f.contains('.')))
+        .collect();
+    if external.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let go_mod = project.join("sky-out").join("go.mod");
+    let requires = go_mod_requires(&std::fs::read_to_string(&go_mod).unwrap_or_default());
+    let mut out = BTreeMap::new();
+    for (name, pkg) in external {
+        match module_of_package(pkg, &requires) {
+            Some((m, v)) => {
+                out.insert(m.to_string(), v.to_string());
+            }
+            None => {
+                return Err(format!(
+                    "sky-ffi/{name} was generated from {pkg}, and {} records no version of \
+                     its module, so the version the bindings fit is not known: run `(cd {} && \
+                     sky install)` (or `xtask emit-diff --install`)",
+                    go_mod.display(),
+                    project.display()
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Fail, naming both versions, when the build in `dir` resolved a Go module
+/// at another version than the one its bindings were generated from
+/// (`generated`, from [`surface_versions`]). Every go.mod the build wrote is
+/// read: `sky-out/go.mod`, and each Sky.Spa leg's under `.split/`. A module
+/// no go.mod requires is not this failure (the build itself names it).
+pub fn check_resolved_versions(
+    generated: &BTreeMap<String, String>,
+    dir: &Path,
+) -> Result<(), String> {
+    if generated.is_empty() {
+        return Ok(());
+    }
+    let mut go_mods = vec![dir.join("sky-out").join("go.mod")];
+    if let Ok(rd) = std::fs::read_dir(dir.join(".split")) {
+        let mut legs: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path().join("sky-out").join("go.mod"))
+            .collect();
+        legs.sort();
+        go_mods.extend(legs);
+    }
+    let mut wrong = Vec::new();
+    for go_mod in go_mods.iter().filter(|g| g.is_file()) {
+        let resolved = go_mod_requires(&std::fs::read_to_string(go_mod).unwrap_or_default());
+        for (m, want) in generated {
+            if let Some(got) = resolved.get(m).filter(|got| *got != want) {
+                let rel = go_mod.strip_prefix(dir).unwrap_or(go_mod);
+                wrong.push(format!(
+                    "{m}: the bindings in sky-ffi/ were generated from {want}, the build \
+                     resolved {got} ({})",
+                    rel.display()
+                ));
+            }
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "the Go module version the build resolved is not the one the FFI bindings were \
+         generated from (#473):\n  {}\n  Regenerate the surface at the version the build \
+         uses (`sky install` in the project, or `xtask emit-diff --install`), or pin the \
+         version in sky.toml [\"go.dependencies\"].",
+        wrong.join("\n  ")
+    ))
 }
 
 /// The variable through which a parent `sky` hands its stamp to its children
@@ -3489,6 +3650,89 @@ fn sha256_of(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    // #473: the bindings and the module the build resolves must be one
+    // version; a mismatch fails naming both versions.
+    #[test]
+    fn a_build_that_resolves_another_module_version_than_the_bindings_fails_naming_both() {
+        let root = std::env::temp_dir().join(format!("emit-diff-473-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let project = root.join("project");
+        let build = root.join("build");
+        std::fs::create_dir_all(project.join("sky-ffi")).unwrap();
+        std::fs::create_dir_all(project.join("sky-out")).unwrap();
+        std::fs::create_dir_all(build.join("sky-out")).unwrap();
+        for (slug, pkg) in [
+            ("stripe", "github.com/stripe/stripe-go/v84"),
+            (
+                "session",
+                "github.com/stripe/stripe-go/v84/checkout/session",
+            ),
+            ("strings", "strings"),
+        ] {
+            std::fs::write(
+                project.join("sky-ffi").join(format!("{slug}.kernel.json")),
+                format!("{{\"package\": \"{pkg}\", \"functions\": []}}"),
+            )
+            .unwrap();
+        }
+        // Generated at v84.4.1 (what `sky install` resolved).
+        std::fs::write(
+            project.join("sky-out/go.mod"),
+            "module sky-app\n\ngo 1.26\n\nrequire (\n\tgithub.com/stripe/stripe-go/v84 v84.4.1\n\tgolang.org/x/term v0.30.0 // indirect\n)\n",
+        )
+        .unwrap();
+        let generated = surface_versions(&project).unwrap();
+        assert_eq!(
+            generated.into_iter().collect::<Vec<_>>(),
+            vec![(
+                "github.com/stripe/stripe-go/v84".to_string(),
+                "v84.4.1".to_string()
+            )]
+        );
+        let generated = surface_versions(&project).unwrap();
+
+        // The build resolves the same version: no error.
+        std::fs::write(
+            build.join("sky-out/go.mod"),
+            "module sky-app\n\nrequire github.com/stripe/stripe-go/v84 v84.4.1\n",
+        )
+        .unwrap();
+        check_resolved_versions(&generated, &build).unwrap();
+
+        // The resolved version moves: the error names both versions.
+        std::fs::write(
+            build.join("sky-out/go.mod"),
+            "module sky-app\n\nrequire (\n\tgithub.com/stripe/stripe-go/v84 v84.5.0\n)\n",
+        )
+        .unwrap();
+        let err = check_resolved_versions(&generated, &build).unwrap_err();
+        assert!(err.contains("generated from v84.4.1"), "{err}");
+        assert!(err.contains("resolved v84.5.0"), "{err}");
+        assert!(err.contains("github.com/stripe/stripe-go/v84"), "{err}");
+
+        // No version recorded with the surface: the error names `sky install`.
+        std::fs::write(project.join("sky-out/go.mod"), "module sky-app\n").unwrap();
+        let err = surface_versions(&project).unwrap_err();
+        assert!(err.contains("sky install"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_standard_library_package_has_no_module() {
+        let req =
+            go_mod_requires("require (\n\texample.com/a v1.0.0\n\texample.com/a/b v2.0.0\n)\n");
+        assert_eq!(module_of_package("strings", &req), None);
+        assert_eq!(
+            module_of_package("example.com/a/c", &req),
+            Some(("example.com/a", "v1.0.0"))
+        );
+        assert_eq!(
+            module_of_package("example.com/a/b/c", &req),
+            Some(("example.com/a/b", "v2.0.0"))
+        );
+        assert_eq!(module_of_package("example.com/ab", &req), None);
+    }
     // The emit-diff job installs the desktop headers with
     // scripts/ci/install-desktop-build-deps.sh, and the gate's pre-check
     // names the same modules: a module added to one list and not the other

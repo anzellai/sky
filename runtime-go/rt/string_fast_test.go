@@ -202,6 +202,9 @@ func TestStringUnconsWalksEveryCodePoint(t *testing.T) {
 // The typed uncons returns its tuple by value: a character loop allocates
 // nothing per character.
 func TestStringUnconsTDoesNotAllocate(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	s := strings.Repeat("aé漢", 100)
 	allocs := testing.AllocsPerRun(10, func() {
 		rest := s

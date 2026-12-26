@@ -2,7 +2,7 @@
 --
 -- A focused, composable JWT module: build a token with a `Claims`
 -- builder, sign it with an `Algorithm`, and verify + time-check on
--- the way back. Three algorithms:
+-- the way back. Four algorithms:
 --
 --   - `EdDSA` (Ed25519, `eddsa` / `eddsaVerify`) — the recommended
 --     choice for a new token another service verifies: small keys, no
@@ -14,6 +14,11 @@
 --     and service accounts use. Signing and verifying need a key of at
 --     least 2048 bits. Make new keys 3072 bits, or use `eddsa`; a signing
 --     key under 3072 bits logs a warning once.
+--   - `ES256` (ECDSA over P-256 with SHA-256, `es256` / `es256Verify`,
+--     v0.34.5) — the algorithm many identity providers and Apple services
+--     sign with. Keys are PEM or a JWK; signatures are the 64-byte JOSE
+--     form `r || s` (an ASN.1 DER signature, a key on another curve and a
+--     point not on the curve are refused with `InvalidInput`).
 --
 --   token  = Jwt.encode (Jwt.hs256 secret)
 --                (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt t)
@@ -34,6 +39,8 @@ module Sky.Core.Jwt exposing
     , rs256Verify
     , eddsa
     , eddsaVerify
+    , es256
+    , es256Verify
     , Claims
     , claims
     , withClaim
@@ -80,6 +87,8 @@ type Algorithm
     | RS256Pub String
     | EdDSA Sign.SecretKey
     | EdDSAPub Sign.PublicKey
+    | ES256 Secret
+    | ES256Pub String
 
 
 -- | `hs256 secret` — HMAC-SHA256 with a shared secret. `encode` and
@@ -119,6 +128,30 @@ eddsaVerify key =
     EdDSAPub key
 
 
+-- | `es256 privateKey` — the ECDSA P-256 SIGNING algorithm (`ES256`, RFC
+-- 7518 section 3.4), for `encode`. The key is a `Secret` holding a PEM
+-- private key (PKCS#8 `PRIVATE KEY` or SEC 1 `EC PRIVATE KEY`) or a JWK
+-- (`{"kty":"EC","crv":"P-256","x":…,"y":…,"d":…}`). A key on another curve
+-- is refused with `InvalidInput`. To verify, build `es256Verify` from the
+-- public key.
+es256 : Secret -> Algorithm
+es256 privateKey =
+    ES256 privateKey
+
+
+-- | `es256Verify publicKey` — the ECDSA P-256 VERIFYING algorithm, for
+-- `decode`. The key is a PEM public key (`PUBLIC KEY`) or a JWK
+-- (`{"kty":"EC","crv":"P-256","x":…,"y":…}`); it is not a secret. `decode`
+-- refuses with `InvalidInput` a key on another curve, a point not on the
+-- curve, a JWK coordinate that is not 32 bytes and a signature that is not
+-- the 64-byte JOSE form (an ASN.1 DER signature). A high-S signature is
+-- valid, as RFC 7518 says, so two strings can carry one signature: key a
+-- replay check on the `jti` claim, not on the token text.
+es256Verify : String -> Algorithm
+es256Verify publicKey =
+    ES256Pub publicKey
+
+
 algName : Algorithm -> String
 algName alg =
     case alg of
@@ -137,6 +170,12 @@ algName alg =
 
         EdDSAPub _ ->
             "EdDSA"
+
+        ES256 _ ->
+            "ES256"
+
+        ES256Pub _ ->
+            "ES256"
 
 -- ─── Claims ────────────────────────────────────────────────────────
 -- An ordered set of claims. Registered claims (iss/sub/aud/exp/
@@ -288,6 +327,18 @@ sign alg input =
                 (Error.unexpected
                     "Jwt.encode: cannot sign with a public verifying key — build the algorithm with `Jwt.eddsa <secretKey>`, not `Jwt.eddsaVerify`")
 
+        ES256 key ->
+            -- ecdsaP256Sign hands back the raw 64-byte r || s. The private
+            -- key's text crosses into the signer via `Secret.reveal`.
+            Result.map
+                b64uEncode
+                (Crypto.ecdsaP256Sign (Secret.reveal key) input)
+
+        ES256Pub _ ->
+            Err
+                (Error.unexpected
+                    "Jwt.encode: cannot sign with a public verifying key — build the algorithm with `Jwt.es256 <privateKey>`, not `Jwt.es256Verify`")
+
 -- ─── decode + verify ───────────────────────────────────────────────
 -- | Options for `decodeWith`.
 --
@@ -344,14 +395,21 @@ decodeWith opts alg now token =
                 (Error.unexpected
                     "Jwt.decode: cannot verify with a private signing key — build the algorithm with `Jwt.eddsaVerify <publicKey>` for decode")
 
+        ES256 _ ->
+            Err
+                (Error.unexpected
+                    "Jwt.decode: cannot verify with a private signing key — build the algorithm with `Jwt.es256Verify <publicKey>` for decode")
+
         _ ->
             case String.split "." (Secret.reveal token) of
 
                 [ h, p, s ] ->
                     checkKey alg |> Result.andThen (\_ -> checkHeader alg h)
                         |> Result.andThen
-                               (\_ ->
-                                   if not (verify alg (h ++ "." ++ p) s) then
+                               (\_ -> verifyChecked alg (h ++ "." ++ p) s)
+                        |> Result.andThen
+                               (\valid ->
+                                   if not valid then
                                        Err
                                            (Error.unexpected
                                                "Jwt.decode: signature verification failed")
@@ -397,6 +455,20 @@ checkHeader alg h =
             Err (Error.unexpected "Jwt.decode: malformed header")
 
 
+-- The signature check, with the refusals that are not a plain mismatch:
+-- an ES256 key or signature of the wrong shape is `InvalidInput`.
+verifyChecked : Algorithm -> String -> String -> Result Error Bool
+verifyChecked alg input sig =
+    case alg of
+
+        ES256Pub publicKey ->
+            b64uDecode sig
+                |> Result.andThen (Crypto.ecdsaP256Verify publicKey input)
+
+        _ ->
+            Ok (verify alg input sig)
+
+
 verify : Algorithm -> String -> String -> Bool
 verify alg input sig =
     case alg of
@@ -429,6 +501,18 @@ verify alg input sig =
             False
 
         EdDSA _ ->
+            False
+
+        ES256Pub _ ->
+            case verifyChecked alg input sig of
+
+                Ok valid ->
+                    valid
+
+                Err _ ->
+                    False
+
+        ES256 _ ->
             False
 
 -- A registered time claim: absent, an integer, or (refused) another JSON

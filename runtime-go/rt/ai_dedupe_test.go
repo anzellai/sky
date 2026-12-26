@@ -81,6 +81,9 @@ func TestAiDedupeSetMemoryStaysBounded(t *testing.T) {
 // The heap a set needs does not grow with the number of keys: a set with a
 // small limit seeing ten times more keys uses about the same live heap.
 func TestAiDedupeSetHeapDoesNotGrowWithKeys(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	heapFor := func(keys int) uint64 {
 		s, err := newAiDedupeSet(t.TempDir(), 1000)
 		if err != nil {

@@ -40,6 +40,8 @@ module Sky.Core.String exposing
     , uncons
     , foldl
     , foldr
+    , any
+    , all
     , map
     , dropLeft
     , dropRight
@@ -369,6 +371,52 @@ foldl f acc s =
 foldr : (Char -> b -> b) -> b -> String -> b
 foldr f acc s =
     foldl f acc (reverse s)
+
+
+-- | `any f s` — whether at least one character of `s` passes `f` (Elm's
+-- `String.any`). It stops at the first character that passes, and is
+-- `False` for `""`.
+--
+--     String.any Char.isDigit "R2-D2" == True
+--     String.any Char.isDigit "Luke" == False
+--
+-- Cost: O(n), stops at the first character that passes; no allocation.
+any : (Char -> Bool) -> String -> Bool
+any f s =
+    case uncons s of
+
+        Nothing ->
+            False
+
+        Just ( c, rest ) ->
+            if f c then
+                True
+
+            else
+                any f rest
+
+
+-- | `all f s` — whether every character of `s` passes `f` (Elm's
+-- `String.all`). It stops at the first character that fails, and is `True`
+-- for `""`.
+--
+--     String.all Char.isDigit "90210" == True
+--     String.all Char.isDigit "R2-D2" == False
+--
+-- Cost: O(n), stops at the first character that fails; no allocation.
+all : (Char -> Bool) -> String -> Bool
+all f s =
+    case uncons s of
+
+        Nothing ->
+            True
+
+        Just ( c, rest ) ->
+            if f c then
+                all f rest
+
+            else
+                False
 
 
 -- | `map f s` — `s` with `f` applied to each character (code point), in
