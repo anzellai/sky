@@ -253,7 +253,8 @@ primitive itself. Each construction is tested against the published vectors.
 | Agree a key, short-lived | `Std.Crypto.Kx` | X25519, refuses a low-order peer key |
 | Agree a key that must stay secret for years | `Std.Crypto.Kx.Hybrid` | The X-Wing KEM: ML-KEM-768 + X25519, combined with SHA3-256. Secure while either part holds, so a recording made today stays safe against a future quantum computer ("harvest now, decrypt later"). Public key 1216 bytes, ciphertext 1120 bytes. ML-KEM is never offered alone |
 | Signatures | `Std.Crypto.Sign`, `Jwt.eddsa` | Ed25519, a non-canonical `S` is refused |
-| Tokens | `Auth.signToken` / `verifyToken`, `Jwt.hs256`, `Jwt.eddsa`, `Jwt.rs256` | HS256 with a 32-byte secret, Ed25519, or RSA of 2048 bits or more |
+| ECDSA signatures | `Crypto.ecdsaP256Sign` / `ecdsaP256Verify`, `Jwt.es256` / `es256Verify` | P-256 with SHA-256 (Go's `crypto/ecdsa`), the 64-byte JOSE `r \|\| s` only; a DER signature, another curve, a point not on the curve and a JWK coordinate that is not 32 bytes are refused; a high-S signature is valid (RFC 7518) |
+| Tokens | `Auth.signToken` / `verifyToken`, `Jwt.hs256`, `Jwt.eddsa`, `Jwt.rs256`, `Jwt.es256` | HS256 with a 32-byte secret, Ed25519, RSA of 2048 bits or more, or ECDSA P-256 |
 | An encrypted session with a pinned key | `Std.Crypto.Noise` | Noise IK over X25519. `Noise.initiatorHybrid` / `responderHybrid` add the X-Wing KEM (ML-KEM-768 + X25519) with the Noise `hfs` modifier (`Noise_IKhfs_25519+XWing_ChaChaPoly_SHA256`), so a recorded session stays secret while either part holds |
 | Random values | `Sky.Core.Random`, `Crypto.randomToken` | `crypto/rand` |
 | Hashes for old protocols | `Crypto.legacySha1`, `Crypto.legacyMd5` | not for security. `Crypto.sha1` / `md5` are deprecated aliases, and `sky check` warns |

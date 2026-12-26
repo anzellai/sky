@@ -1,0 +1,202 @@
+module Jwt.JwtEs256Test exposing (tests)
+
+-- Sky.Core.Jwt ES256 (ECDSA P-256 with SHA-256, #376): the RFC 7515
+-- appendix A.3 vector verifies, a token signed with es256 decodes with
+-- es256Verify, the header alg is pinned to the key (no HS256 / ES256 /
+-- none confusion), and a signature or key of the wrong shape is refused
+-- with InvalidInput.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.Encoding as Encoding
+import Sky.Core.Crypto as Crypto
+import Sky.Core.Jwt as Jwt
+import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.Error as Error exposing (ErrorKind(..))
+import Sky.Test as Test exposing (Test)
+
+
+-- RFC 7515 appendix A.3: the example P-256 key (as a JWK) and its JWS.
+privateJwk : Secret
+privateJwk =
+    Secret.unsafeFromString
+        """{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"}"""
+
+
+publicJwk : String
+publicJwk =
+    """{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}"""
+
+
+rfcHeader : String
+rfcHeader =
+    "eyJhbGciOiJFUzI1NiJ9"
+
+
+rfcPayload : String
+rfcPayload =
+    "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+
+
+rfcSignature : String
+rfcSignature =
+    "DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q"
+
+
+rfcToken : String
+rfcToken =
+    rfcHeader ++ "." ++ rfcPayload ++ "." ++ rfcSignature
+
+
+-- Before the vector's exp (1300819380).
+rfcNow : Int
+rfcNow =
+    1300819000
+
+
+hsSecret : Secret
+hsSecret =
+    Secret.unsafeFromString "0123456789abcdef0123456789abcdef"
+
+
+b64u : String -> String
+b64u s =
+    Encoding.base64Encode s |> String.replace "+" "-" |> String.replace "/" "_"
+        |> String.replace "=" ""
+
+
+decodeTok : Jwt.Algorithm -> Int -> String -> Result Error.Error String
+decodeTok a now tok =
+    Jwt.decode a now (Secret.fromString tok)
+
+
+es256Token : Result Error.Error String
+es256Token =
+    Jwt.encode
+        (Jwt.es256 privateJwk)
+        (Jwt.claims |> Jwt.subject "u1" |> Jwt.expiresAt 2000)
+
+
+-- An HS256 token (signed with a secret) whose header says ES256: an HMAC
+-- token must never pass an ES256 verifier, whatever its header says.
+hsTokenClaimingEs256 : String
+hsTokenClaimingEs256 =
+    let
+        input =
+            b64u """{"alg":"ES256","typ":"JWT"}""" ++ "."
+                ++ b64u """{"exp":2000}"""
+        sig =
+            Crypto.hmacSha256 (Secret.reveal hsSecret) input
+                |> Encoding.hexDecode
+                |> Result.map b64u
+                |> Result.withDefault "BAD"
+    in
+        input ++ "." ++ sig
+
+
+-- The RFC token with its signature cut to 60 bytes (80 base64url
+-- characters).
+shortSignatureToken : String
+shortSignatureToken =
+    rfcHeader ++ "." ++ rfcPayload ++ "." ++ String.left 80 rfcSignature
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Jwt ES256"
+          [ Test.test
+                "the RFC 7515 A.3 token verifies with the public JWK"
+                (\_ ->
+                    Test.ok
+                        (decodeTok (Jwt.es256Verify publicJwk) rfcNow rfcToken))
+          , Test.test
+                "the RFC 7515 A.3 token is refused after its exp"
+                (\_ ->
+                    Test.err
+                        (decodeTok
+                            (Jwt.es256Verify publicJwk)
+                            1300819381
+                            rfcToken))
+          , Test.test
+                "a changed payload fails the signature"
+                (\_ ->
+                    Test.err
+                        (decodeTok
+                            (Jwt.es256Verify publicJwk)
+                            rfcNow
+                            (rfcHeader ++ "."
+                                ++ b64u """{"iss":"eve","exp":1300819380}"""
+                                ++ "."
+                                ++ rfcSignature)))
+          , Test.test
+                "es256 encode then es256Verify decode"
+                (\_ ->
+                    Test.ok
+                        (es256Token
+                            |> Result.andThen
+                                   (decodeTok (Jwt.es256Verify publicJwk) 1000)))
+          , Test.test
+                "an ES256 token is refused by an HS256 verifier"
+                (\_ ->
+                    Test.err
+                        (es256Token
+                            |> Result.andThen
+                                   (decodeTok (Jwt.hs256 hsSecret) 1000)))
+          , Test.test
+                "an HMAC-signed token that claims ES256 is refused"
+                (\_ ->
+                    Test.err
+                        (decodeTok
+                            (Jwt.es256Verify publicJwk)
+                            1000
+                            hsTokenClaimingEs256))
+          , Test.test
+                "an HS256 token is refused by an ES256 verifier (header alg)"
+                (\_ ->
+                    Test.err
+                        (Jwt.encode
+                            (Jwt.hs256 hsSecret)
+                            (Jwt.claims |> Jwt.expiresAt 2000)
+                            |> Result.andThen
+                                   (decodeTok (Jwt.es256Verify publicJwk) 1000)))
+          , Test.test
+                "a signature that is not 64 bytes is InvalidInput"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (decodeTok
+                            (Jwt.es256Verify publicJwk)
+                            rfcNow
+                            shortSignatureToken))
+          , Test.test
+                "a JWK on another curve is InvalidInput"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (decodeTok
+                            (Jwt.es256Verify
+                                (String.replace "P-256" "P-384" publicJwk))
+                            rfcNow
+                            rfcToken))
+          , Test.test
+                "a private signing key on the decode path is refused"
+                (\_ ->
+                    Test.err (decodeTok (Jwt.es256 privateJwk) rfcNow rfcToken))
+          , Test.test
+                "a public key cannot encode"
+                (\_ ->
+                    Test.err
+                        (Jwt.encode
+                            (Jwt.es256Verify publicJwk)
+                            (Jwt.claims |> Jwt.expiresAt 2000)))
+          , Test.test
+                "a public JWK as the private key is InvalidInput"
+                (\_ ->
+                    Test.expectErrorKind
+                        InvalidInput
+                        (Jwt.encode
+                            (Jwt.es256 (Secret.unsafeFromString publicJwk))
+                            (Jwt.claims |> Jwt.expiresAt 2000)))
+          ]
+    ]
