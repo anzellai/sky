@@ -373,7 +373,7 @@ jobs:
       # here. It compiled the whole workspace a second time on the longest
       # Linux job and could not fail, so it gated nothing; it was dropped.)
 
-      - name: Tests — workspace except ty and sky
+      - name: Tests — workspace except ty, sky, project and xtask
         env:
           # The default, stated anyway: an unmet live environment must fail this
           # job rather than let a test return. The opt-out is `skip`, and no CI
@@ -386,9 +386,120 @@ jobs:
         # (every sky test still runs, in test-sky). Postgres stays provisioned
         # here as a safety net for any non-sky live test.
         # `project` runs in test-rest-2 (T1 critical-path trim, v0.33.0).
-        run: cargo test --workspace --exclude ty --exclude sky --exclude project --locked
+        run: cargo test --workspace --exclude ty --exclude sky --exclude project --exclude xtask --locked
       - name: Doctests
         run: cargo test --workspace --locked --doc
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # ── test-rest-3: the xtask crate's tests, split out of test-rest ──────────
+  # test-rest ran every crate but ty, sky and project in one job: 667 s of
+  # tests plus 86 s of doctests, the longest Linux job of a pull request
+  # (rust-ci run 52000425109). xtask's own tests (the harness, the workflow
+  # shape, the docs checks) run beside it and need nothing else. Together the
+  # two run exactly what test-rest ran.
+  test-rest-3:
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
+      # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    # Not separately measured. Reasoned: clippy --all-targets (~6 min debug) +
+    # workspace-minus-ty tests incl. `project`'s real `go build` integration
+    # tests (~10 min) + doctests (~2 min) ≈ 20 min. 1.5x = 30.
+    #
+    # Raised to 45 when this job started PROVISIONING PostgreSQL: the live
+    # cluster tests used to return immediately here and now start real
+    # postmasters, serialised one at a time (macOS allows 32 SysV shared-memory
+    # ids in total and thirteen concurrent clusters exhausts them, so the
+    # fixtures hold a mutex). Measured locally at 47 s for the fourteen
+    # shared-cluster tests alone, plus the `db_*_flow` suites which each
+    # provision and, in `db_run_cluster_flow`'s case, `go build` a real app —
+    # all of which were skipping. ~10 min added; 1.5x of ~30 is 45.
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      # PIN THE GO TOOLCHAIN. `cargo test --workspace --exclude ty` runs the
+      # `project` crate's integration tests, and those shell out to a REAL
+      # `go build` on emitted Go — they are the only gate on the #164 / #166
+      # codegen-regression class. This job had NO actions/setup-go, so that gate
+      # ran against whatever Go the runner image happened to ship, while every
+      # other Go-touching job pinned 1.26. A runner image bump could therefore
+      # change a codegen gate's verdict with no change in this repo.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+
+      # PROVISION THE LIVE ENVIRONMENT. This is the only job that runs
+      # `cargo test --workspace`, and it had no PostgreSQL — so the fourteen
+      # tests in `crates/sky/src/db_shared/live_tests.rs` that stand behind the
+      # shared-cluster security boundary ("app A's credentials cannot reach app
+      # B's database", "a cluster that does not ask for a password is refused")
+      # reported `ok. 14 passed` here having asserted nothing, every run, for as
+      # long as they have existed. Run with and without a cluster they printed
+      # byte-identical verdict lines, differing only in the wall clock.
+      #
+      # `integration-postgres` installs these binaries too, and cannot help:
+      # its own first comment is "No Rust build at all" — it runs `go test`.
+      #
+      # DECLARED, not inherited: `db_cluster_flow::a_second_start_retunes_the_managed_block`
+      # is a live gate that REFUSES to skip, because without a real cluster
+      # "PostgreSQL is missing" and "the retune is broken" produce the same
+      # green line. scripts/ci/resolve-postgres.sh uses the image's PostgreSQL
+      # whatever its major, installs the distribution default when the image
+      # has none, fails loudly on a missing binary, and exports SKY_POSTGRES_BIN
+      # for every later step.
+      - name: PostgreSQL + sqlite3 for the live tests
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      # (A report-only `cargo clippy --workspace --all-targets || true` step sat
+      # here. It compiled the whole workspace a second time on the longest
+      # Linux job and could not fail, so it gated nothing; it was dropped.)
+
+      - name: Tests — the xtask crate (the gate runner, the workflow and docs checks)
+        env:
+          # The default, stated anyway: an unmet live environment must fail this
+          # job rather than let a test return. The opt-out is `skip`, and no CI
+          # job sets it.
+          SKY_LIVE_TESTS: require
+        # `sky` is split into its own `test-sky` job: its postgres-live +
+        # db_*_flow integration tests are the tallest setup-dependent pole (the
+        # T1 chain was setup+test-rest). Excluding it here + running it in
+        # parallel drops the chain under the ceiling without weakening coverage
+        # (every sky test still runs, in test-sky). Postgres stays provisioned
+        # here as a safety net for any non-sky live test.
+        # `project` runs in test-rest-2 (T1 critical-path trim, v0.33.0).
+        run: cargo test -p xtask --locked
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -488,9 +599,10 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # ── test-sky: the sky crate's tests, in 12 nextest slices of one archive ──
-  # Each leg runs every test whose index in the archive's list is k of 12
-  # (`--partition slice:k/12`), so the legs together run the whole list once
+  # ── test-sky: the sky crate's tests, in 16 nextest slices of one archive ──
+  # Each leg runs every test whose index in the archive's list is k of 16
+  # (`--partition slice:k/16`; 12 legs ran 8 min each after a 5 min archive
+  # build, rust-ci run 52000425109), so the legs together run the whole list once
   # (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`). No leg
   # compiles: the archive is from `build-tests` in this run.
   test-sky:
@@ -500,7 +612,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']
+        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16']
     outputs:
       # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
       # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
@@ -553,10 +665,10 @@ jobs:
       # sky is a BIN-ONLY crate (no lib target), so it has no doctests — `cargo
       # test -p sky` never ran any, and nextest (unit + integration) covers
       # exactly what the old `cargo test -p sky` did.
-      - name: Tests — sky crate slice ${{ matrix.slice }}/12 (nextest archive; postgres-live + integration)
+      - name: Tests — sky crate slice ${{ matrix.slice }}/16 (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/12
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/16
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2960,6 +3072,7 @@ jobs:
       - config-gates-2
       - test-rest-2
       - test-rest
+      - test-rest-3
       - test-sky
       - runtime-rt
       - parity-accept
@@ -3063,7 +3176,7 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 build-tests test-sky runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 test-rest-3 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 build-tests test-sky runtime-rt licence-gate-linux'
           # `plan` is the tier's root (a few seconds): every job needs it.
           IGNORE_JOBS: 'ci-green plan'
           CHAIN_JOBS: 'build-tests>test-sky'
