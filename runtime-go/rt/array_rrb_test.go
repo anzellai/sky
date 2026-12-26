@@ -213,6 +213,9 @@ func TestArrayInsertRemoveEdges(t *testing.T) {
 // the old version (it allocates a bounded number of nodes, not a copy), and
 // keeps the height of the tree within its bound after many edits.
 func TestArrayMiddleEditsShareStructure(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	const n = 200000
 	a := Array_initialize(n, func(i any) any { return i })
 	old := a

@@ -276,6 +276,9 @@ func maxU(xs []uint64) uint64 {
 // TestTaskForever_ConstantHeap: Task.forever over a task that itself chains
 // andThen/map holds a constant live heap while it runs.
 func TestTaskForever_ConstantHeap(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	deadline := time.Now().Add(soakSeconds())
 	iterations := 0
 	tick := AnyTaskAndThen(func(v any) any {
@@ -298,6 +301,9 @@ func TestTaskForever_ConstantHeap(t *testing.T) {
 // plain recursion (`loop _ = tick |> Task.andThen (\_ -> loop ())`) must also
 // hold a constant heap: nothing may keep the previous iteration reachable.
 func TestTaskRecursiveForever_ConstantHeap(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	deadline := time.Now().Add(soakSeconds())
 	iterations := 0
 	var loop func() SkyTask[any, int]
@@ -323,6 +329,9 @@ func TestTaskRecursiveForever_ConstantHeap(t *testing.T) {
 // the compiler emits at every typed Task boundary — allocates nothing. A
 // wrapper per conversion would make a long-running loop allocate per step.
 func TestTaskCoerceT_IsFree(t *testing.T) {
+	if !runAloneForAllocs(t) {
+		return
+	}
 	base := AnyTaskSucceed(1)
 	typed := TaskCoerceT[any, int](base)
 	var sink any
