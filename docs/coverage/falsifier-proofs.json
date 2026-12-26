@@ -1,261 +1,962 @@
 {
   "gates": {
     "ai-device-blob-allowlist": {
-      "inputs_files": 1900,
-      "inputs_hash": "ac0124fc7c12f9ccab60a8b60b922edebe2d30ce",
+      "baseline": {
+        "assertions": 8,
+        "elapsed_s": 2.060980446,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-blob-allowlist.serve-the-store",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.060980446,
+            "mutated": 36.122621541,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "1c9872bf69a6729ffadbb07ebee8f0252241c577",
       "mutation": "ai-device-blob-allowlist.serve-the-store",
       "mutations": [
         "ai-device-blob-allowlist.serve-the-store"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "5bffee996b130d3d5e8af5bd2e7d3ad10ed8da61",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-csp": {
-      "inputs_files": 2628,
-      "inputs_hash": "c1617b41023a81c9159c765d883a2bf28fe0bad0",
+      "baseline": {
+        "assertions": 7,
+        "elapsed_s": 10.280793022,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 2,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-csp.evaluate-a-string",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 10.280793022,
+            "mutated": 1012.184349693,
+            "rebuild": 0.0,
+            "revert_rebuild": 71.63936045
+          }
+        }
+      ],
+      "inputs_files": 2636,
+      "inputs_hash": "11cf250d4299cf1e14546ad48dcdfcd1069ffacb",
       "mutation": "ai-device-csp.evaluate-a-string",
       "mutations": [
         "ai-device-csp.evaluate-a-string"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219900
+      "platform": "linux",
+      "proven_at_unix": 1798277197,
+      "reuse_digest": "99cc7a7e0b18a47b986e2cbf273d5f63c15cdf50",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-ai-device-web"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-decide": {
+      "baseline": {
+        "assertions": 44,
+        "elapsed_s": 4.046434156,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 42,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-decide.no-storage-margin",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 4.046434156,
+            "mutated": 4.02170136,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 4,
-      "inputs_hash": "f00bbb022ba0ea243a306a026815cc8451cfb810",
+      "inputs_hash": "18090671ffb404a051c4572f1eec1144dda6176b",
       "mutation": "ai-device-decide.no-storage-margin",
       "mutations": [
         "ai-device-decide.no-storage-margin"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "abded2e2c17ca86099debf0eb590511ffa2f4237",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-digest": {
-      "inputs_files": 1900,
-      "inputs_hash": "b28c440a270d814c24cc13f90219d6517f70f8f6",
+      "baseline": {
+        "assertions": 6,
+        "elapsed_s": 1.910453998,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-digest.skip-the-chunk-check",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 1.910453998,
+            "mutated": 36.092836054,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "8c374089f423710afbbf8b17fb1b9a7d19215d81",
       "mutation": "ai-device-digest.skip-the-chunk-check",
       "mutations": [
         "ai-device-digest.skip-the-chunk-check"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "9f55babdd2ac818bcd6b08ef5a5752454de09ccf",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-ios-sim": {
+      "baseline": {
+        "assertions": 1,
+        "elapsed_s": 143.19864425,
+        "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-ios-sim.shell-ignores-the-ai-ops",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 143.19864425,
+            "mutated": 242.015959,
+            "rebuild": 0.985253166,
+            "revert_rebuild": 87.44967025
+          }
+        }
+      ],
       "inputs_files": 3,
-      "inputs_hash": "eb3781c76e7af4c93960430724454fc816c82ef2",
+      "inputs_hash": "56a61df16d311082e4fbee7249e3d280258a4e50",
       "mutation": "ai-device-ios-sim.shell-ignores-the-ai-ops",
       "mutations": [
         "ai-device-ios-sim.shell-ignores-the-ai-ops"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220672
+      "platform": "macos",
+      "proven_at_unix": 1798273761,
+      "reuse_digest": "061bec5b0d5b4a663f53dc01ff0e72d6df473a88",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-ai-device-native"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-no-silent-fallback": {
-      "inputs_files": 1900,
-      "inputs_hash": "f91b5352fcf26f369214aec2f16f7aa3b39202f4",
+      "baseline": {
+        "assertions": 5,
+        "elapsed_s": 1.95932295,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-no-silent-fallback.run-without-a-gpu",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 1.95932295,
+            "mutated": 36.186846087,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "eca5c57ed599ff60f5b299eef91973393ec18a25",
       "mutation": "ai-device-no-silent-fallback.run-without-a-gpu",
       "mutations": [
         "ai-device-no-silent-fallback.run-without-a-gpu"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "ec802c811586c77af6ab45711bc11d6883aab9a1",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-partition": {
+      "baseline": {
+        "assertions": 3,
+        "elapsed_s": 275.502973547,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-partition.server-side-device",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 275.502973547,
+            "mutated": 107.58721659,
+            "rebuild": 70.766008107,
+            "revert_rebuild": 178.816610163
+          }
+        }
+      ],
       "inputs_files": 3,
-      "inputs_hash": "7b015619903eecee4849591e5fb8befaaaed89d9",
+      "inputs_hash": "cf4cee70e3cf0f3094b623ba814a2ee1e45964eb",
       "mutation": "ai-device-partition.server-side-device",
       "mutations": [
         "ai-device-partition.server-side-device"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "4e7531870d3eb13870e904d0313521776f67e2f6",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-device-privacy": {
-      "inputs_files": 2628,
-      "inputs_hash": "e8604d118c993af53b6b4f511b617bd69a20eb01",
+      "baseline": {
+        "assertions": 7,
+        "elapsed_s": 9.856382677,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 6,
+          "mutated_timed_out": false,
+          "mutation": "ai-device-privacy.device-calls-the-server",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 9.856382677,
+            "mutated": 116.818160731,
+            "rebuild": 0.0,
+            "revert_rebuild": 97.505108616
+          }
+        }
+      ],
+      "inputs_files": 2636,
+      "inputs_hash": "57f795c2f2a4b881cd8e9b7ab9b0f7aa9c581a66",
       "mutation": "ai-device-privacy.device-calls-the-server",
       "mutations": [
         "ai-device-privacy.device-calls-the-server"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219900
+      "platform": "linux",
+      "proven_at_unix": 1798277197,
+      "reuse_digest": "7db94ec51434566b35f259b10a47bd5631f07823",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-ai-device-web"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-serve-hot-load": {
-      "inputs_files": 1900,
-      "inputs_hash": "166503206c28e91e1db83d25819201182b211473",
+      "baseline": {
+        "assertions": 5,
+        "elapsed_s": 2.714044283,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-serve-hot-load.unload-while-in-use",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.714044283,
+            "mutated": 37.024469207,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "ed63a16918ae94cb3557a20d1a8ca4e512eaedd9",
       "mutation": "ai-serve-hot-load.unload-while-in-use",
       "mutations": [
         "ai-serve-hot-load.unload-while-in-use"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "58ed6bee574912c4042789a3c690be927a989aeb",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-stream-pieces": {
-      "inputs_files": 1900,
-      "inputs_hash": "114c6a84b2577a49b0da10767e1729361cd36129",
+      "baseline": {
+        "assertions": 5,
+        "elapsed_s": 2.23912471,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-stream-pieces.buffer-the-answer",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.23912471,
+            "mutated": 36.054841186,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "dc464397e3de2a9f5b366abff53fd840e67a55da",
       "mutation": "ai-stream-pieces.buffer-the-answer",
       "mutations": [
         "ai-stream-pieces.buffer-the-answer"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "526bfe58058119f085a7fa469a933b332b317a18",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-train-exactly-once": {
+      "baseline": {
+        "assertions": 18,
+        "elapsed_s": 69.017143971,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 17,
+          "mutated_timed_out": false,
+          "mutation": "ai-train-exactly-once.ignore-the-intent",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 69.017143971,
+            "mutated": 17.667563817,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 8,
-      "inputs_hash": "5bfe562d82a2056ac858df4a977d5f66156616cb",
+      "inputs_hash": "4cb755341e3ba84c63ac7b88248c6cffdc6ffbd9",
       "mutation": "ai-train-exactly-once.ignore-the-intent",
       "mutations": [
         "ai-train-exactly-once.ignore-the-intent"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "c1885ee40e23c806f27256901960f14fda0e2352",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "ai-train-resume": {
-      "inputs_files": 1900,
-      "inputs_hash": "4e81c7dc836632075ec2aa842e6792afdb04a0d6",
+      "baseline": {
+        "assertions": 8,
+        "elapsed_s": 83.577062016,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "ai-train-resume.from-the-oldest-checkpoint",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 83.577062016,
+            "mutated": 35.796617406,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "e14a1d374156713d004c949c7386751f3472377d",
       "mutation": "ai-train-resume.from-the-oldest-checkpoint",
       "mutations": [
         "ai-train-resume.from-the-oldest-checkpoint"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "95d26e29ef39588b1cbd908f1920801a7cc64964",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "analytics-prune-errors-are-reported": {
-      "inputs_files": 1900,
-      "inputs_hash": "4e5ee2e1ac4985184622ca2f2e969abd4fec095a",
+      "baseline": {
+        "assertions": 3,
+        "elapsed_s": 93.039756613,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 3,
+          "mutated_timed_out": false,
+          "mutation": "analytics-prune.discard-the-exec-error",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 93.039756613,
+            "mutated": 41.330148402,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "62783d75d38be3f72e014655b4e2534e74419391",
       "mutation": "analytics-prune.discard-the-exec-error",
       "mutations": [
         "analytics-prune.discard-the-exec-error"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "cece9c14990f828790f35a16df2e9d9e54830734",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "analytics-retention-survives-a-panic": {
-      "inputs_files": 1900,
-      "inputs_hash": "2e4ae0ed1452d4c147d765cefda3723020bffd65",
+      "baseline": {
+        "assertions": 2,
+        "elapsed_s": 40.406928038,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 2,
+          "mutated_timed_out": false,
+          "mutation": "analytics-retention.no-recover-inside-the-cycle",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 40.406928038,
+            "mutated": 37.95025698,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "1c84d2c2d184f04cb623844a2efecff9bf6ee406",
       "mutation": "analytics-retention.no-recover-inside-the-cycle",
       "mutations": [
         "analytics-retention.no-recover-inside-the-cycle"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "531265c443e7ca8a14482e39c137adf72ea79c9b",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-bundled": {
+      "baseline": {
+        "assertions": 8,
+        "elapsed_s": 14.604129617,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 8,
+          "mutated_timed_out": false,
+          "mutation": "apps-bundled.reintroduce-missing-field",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 14.604129617,
+            "mutated": 6.781921266,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 23,
-      "inputs_hash": "a4e58d05f223dd620eaaa6906c7b1ddfdc48353d",
+      "inputs_hash": "1b529d97ade4bbe12c141ffff882ddb53d724184",
       "mutation": "apps-bundled.reintroduce-missing-field",
       "mutations": [
         "apps-bundled.reintroduce-missing-field"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "a64e29974078e1eb1fbc65c36727df07d1ef78f4",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-dispatch": {
+      "baseline": {
+        "assertions": 22,
+        "elapsed_s": 20.130015787,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 22,
+          "mutated_timed_out": false,
+          "mutation": "apps-dispatch.swallow-the-job-failure",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 20.130015787,
+            "mutated": 49.416707881,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 11,
-      "inputs_hash": "7b46410db2272de5ebb473d6b45592abf3fdd95f",
+      "inputs_hash": "2199d75d7a6d1cf0b349a903c08a43429df39660",
       "mutation": "apps-dispatch.swallow-the-job-failure",
       "mutations": [
         "apps-dispatch.swallow-the-job-failure"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "92830612e838b7190b2960c2ae65c311adc0e40c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-dispatch-destructive": {
+      "baseline": {
+        "assertions": 5,
+        "elapsed_s": 72.516867046,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 1,
+          "mutated_timed_out": false,
+          "mutation": "apps-dispatch-destructive.rename-the-quarantine-target",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 72.516867046,
+            "mutated": 0.02539286,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 11,
-      "inputs_hash": "aa29e7ac489b43664cdc98a1c5dfe97e19cedcdd",
+      "inputs_hash": "05aeee62efff694620e9660441bd2968e590f570",
       "mutation": "apps-dispatch-destructive.rename-the-quarantine-target",
       "mutations": [
         "apps-dispatch-destructive.rename-the-quarantine-target"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "6e14f5c4e836d26956bc5cbb70847324b119288a",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-dispatch-postgres": {
+      "baseline": {
+        "assertions": 22,
+        "elapsed_s": 24.541280547,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 22,
+          "mutated_timed_out": false,
+          "mutation": "apps-dispatch-postgres.break-health-driver",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 24.541280547,
+            "mutated": 23.389133423,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 11,
-      "inputs_hash": "8379c8693317d8dce4edac743e1e897a45a99605",
+      "inputs_hash": "3b7a512bbd01546f31e11285e4cc00a6f56148fa",
       "mutation": "apps-dispatch-postgres.break-health-driver",
       "mutations": [
         "apps-dispatch-postgres.break-health-driver"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219303
+      "platform": "linux",
+      "proven_at_unix": 1798274401,
+      "reuse_digest": "ec86366666c40d40fcdd6f5b28e96571bced4d90",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-7"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-ffi-scale": {
+      "baseline": {
+        "assertions": 3,
+        "elapsed_s": 165.850129389,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 2,
+          "mutated_timed_out": false,
+          "mutation": "apps-ffi-scale.break-an-ffi-symbol",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 165.850129389,
+            "mutated": 92.839880947,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 33,
-      "inputs_hash": "6e5b9e3cdd37dc0102f8ff3fc863212227f0994e",
+      "inputs_hash": "c38da2ada419a994f921a94321a537230d194de1",
       "mutation": "apps-ffi-scale.break-an-ffi-symbol",
       "mutations": [
         "apps-ffi-scale.break-an-ffi-symbol"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "a5924ea5be7219fa871588cd159667e5ef0bef77",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-fieldbook": {
+      "baseline": {
+        "assertions": 8,
+        "elapsed_s": 4.193796971,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 8,
+          "mutated_timed_out": false,
+          "mutation": "apps-fieldbook.diverge-one-backend",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 4.193796971,
+            "mutated": 4.480949972,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 15,
-      "inputs_hash": "f0f512a8a28830d6a4ba588c4abe592df3d0e2a2",
+      "inputs_hash": "f1acda8644fafb42b4c8793cc8c4471873b076d3",
       "mutation": "apps-fieldbook.diverge-one-backend",
       "mutations": [
         "apps-fieldbook.diverge-one-backend"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219276
+      "platform": "linux",
+      "proven_at_unix": 1798273951,
+      "reuse_digest": "2e91703bb87cb81df10625715d1213ed8b863e21",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-6"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-fleet": {
+      "baseline": {
+        "assertions": 8,
+        "elapsed_s": 21.920552799,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 8,
+          "mutated_timed_out": false,
+          "mutation": "apps-fleet.drop-the-production-gate",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 21.920552799,
+            "mutated": 76.70033575,
+            "rebuild": 27.392897449,
+            "revert_rebuild": 26.778846476
+          }
+        }
+      ],
       "inputs_files": 19,
-      "inputs_hash": "185883b95102abd90173996b5923eac3fe942d47",
+      "inputs_hash": "9d89f9ac6b928739e0594f49c1dbf57c09847f13",
       "mutation": "apps-fleet.drop-the-production-gate",
       "mutations": [
         "apps-fleet.drop-the-production-gate"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219303
+      "platform": "linux",
+      "proven_at_unix": 1798274401,
+      "reuse_digest": "0c3cbb3182a2eb747886d95ddb5397b554e05720",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-7"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-ledger": {
+      "baseline": {
+        "assertions": 11,
+        "elapsed_s": 13.908016997,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 11,
+          "mutated_timed_out": false,
+          "mutation": "apps-ledger.drop-the-ordering",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 13.908016997,
+            "mutated": 13.135284144,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 18,
-      "inputs_hash": "84856b0fd6406c74658ec7a32badf3c0352a8ecd",
+      "inputs_hash": "64660abaaf6ae4be13680ca2f62691bc4a644a65",
       "mutation": "apps-ledger.drop-the-ordering",
       "mutations": [
         "apps-ledger.drop-the-ordering"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "42b916e0201fa13c7322d945485ab3e46218d5a9",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-ledger-postgres": {
+      "baseline": {
+        "assertions": 11,
+        "elapsed_s": 15.446087152,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 11,
+          "mutated_timed_out": false,
+          "mutation": "apps-ledger-postgres.break-health-driver",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 15.446087152,
+            "mutated": 14.445020894,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 18,
-      "inputs_hash": "75dcefaae2bd079ed20eca3fb7e4076a8a717b7b",
+      "inputs_hash": "5ff3faaaaac502303e6d5d569a1deb53da9e5009",
       "mutation": "apps-ledger-postgres.break-health-driver",
       "mutations": [
         "apps-ledger-postgres.break-health-driver"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219276
+      "platform": "linux",
+      "proven_at_unix": 1798273951,
+      "reuse_digest": "89ee3f298be39ae6c78eaa7deb06ca2affb3b503",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-6"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "apps-relay": {
+      "baseline": {
+        "assertions": 12,
+        "elapsed_s": 8.032145323,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 12,
+          "mutated_timed_out": false,
+          "mutation": "apps-relay.break-health-identity",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 8.032145323,
+            "mutated": 7.757568178,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 12,
+          "mutated_timed_out": false,
+          "mutation": "apps-relay.disable-rate-limiting",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 8.032145323,
+            "mutated": 7.679888888,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 545,
-      "inputs_hash": "ee594ca7a56c28c4c5d89078e1a44c43a8ebfa8f",
+      "inputs_hash": "7031c389562ef99963081ccfc86087546b34910a",
       "mutation": "apps-relay.break-health-identity",
       "mutations": [
         "apps-relay.break-health-identity",
@@ -263,121 +964,453 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "linux",
+      "proven_at_unix": 1798276601,
+      "reuse_digest": "a2dd60220b2ab5647f4f4fe73fca052a8df867eb",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-5"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "build-growth-linear": {
+      "baseline": {
+        "assertions": 1,
+        "elapsed_s": 200.399379173,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 1,
+          "mutated_timed_out": false,
+          "mutation": "build-growth.one-model-wire-per-arm",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 200.399379173,
+            "mutated": 103.383294965,
+            "rebuild": 59.748422538,
+            "revert_rebuild": 154.47462169
+          }
+        }
+      ],
       "inputs_files": 745,
-      "inputs_hash": "a01237a3ebc064e031e678c686c524cbbd41249b",
+      "inputs_hash": "2476e6ecd4c730a2970fcbc26cfa2409a94d9d3d",
       "mutation": "build-growth.one-model-wire-per-arm",
       "mutations": [
         "build-growth.one-model-wire-per-arm"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "44605e3773927f6eeaa3f87d64729c2a422e8e83",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "build-new-dir-compiles-nothing": {
+      "baseline": {
+        "assertions": 1,
+        "elapsed_s": 198.650329752,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 1,
+          "mutated_timed_out": false,
+          "mutation": "build-new-dir.no-trimpath",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 198.650329752,
+            "mutated": 166.490817358,
+            "rebuild": 63.915703488,
+            "revert_rebuild": 163.855985448
+          }
+        }
+      ],
       "inputs_files": 745,
-      "inputs_hash": "5aa7a854fae49c1e0748bff575d56c56cf9c1ff5",
+      "inputs_hash": "ce7a0b1f959ffebeb023725c43c9320462bf8a48",
       "mutation": "build-new-dir.no-trimpath",
       "mutations": [
         "build-new-dir.no-trimpath"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219303
+      "platform": "linux",
+      "proven_at_unix": 1798274401,
+      "reuse_digest": "7ac0405e6a9869b7afa2ff24dfcaf8444feccdc5",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-7"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "canary": {
+      "baseline": {
+        "assertions": 1,
+        "elapsed_s": 0.033771667,
+        "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24",
+          "mutated_assertions": 1,
+          "mutated_timed_out": false,
+          "mutation": "canary.noop",
+          "observed": "VACUOUS",
+          "phases_s": {
+            "baseline": 0.033771667,
+            "mutated": 0.136583041,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 2,
-      "inputs_hash": "e64310bca10c1aa851ac411b1dc7c81a90ad0a4e",
+      "inputs_hash": "ece4deeed43efb87efbec0fb10c51c1a517c600d",
       "mutation": "canary.noop",
       "mutations": [
         "canary.noop"
       ],
       "observed": "VACUOUS",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "macos",
+      "proven_at_unix": 1798273761,
+      "reuse_digest": "79a87eaa4d660354ecd18a0e557d3665e5f5db32",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-ai-device-native"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "cli-verbs": {
+      "baseline": {
+        "assertions": 14,
+        "elapsed_s": 204.172654679,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 14,
+          "mutated_timed_out": false,
+          "mutation": "cli-verbs.break-an-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 204.172654679,
+            "mutated": 1.130342718,
+            "rebuild": 67.531607158,
+            "revert_rebuild": 0.150685222
+          }
+        }
+      ],
       "inputs_files": 3,
-      "inputs_hash": "e30277d9c88f06d72ca5eb54fd54553d03e707f6",
+      "inputs_hash": "e6da980bb55608812978566de95a9bf199e0d9b1",
       "mutation": "cli-verbs.break-an-expectation",
       "mutations": [
         "cli-verbs.break-an-expectation"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "34f602ba23b570e8da6d2495ab989ea4bab91e52",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "config-matrix": {
-      "inputs_files": 2618,
-      "inputs_hash": "698d74a0bd6b6efa71956471eac0cf57501a9970",
+      "baseline": {
+        "assertions": 91,
+        "elapsed_s": 63.207572526,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 91,
+          "mutated_timed_out": false,
+          "mutation": "config-matrix.invert-operator-env-provenance",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 63.207572526,
+            "mutated": 154.685472177,
+            "rebuild": 0.0,
+            "revert_rebuild": 78.963411812
+          }
+        }
+      ],
+      "inputs_files": 2626,
+      "inputs_hash": "4ec08e21b3105cc73ee52bb33de850d752667d1d",
       "mutation": "config-matrix.invert-operator-env-provenance",
       "mutations": [
         "config-matrix.invert-operator-env-provenance"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "ffcb44b7761976965e95340e8cf7407d97221236",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "config-migrate": {
+      "baseline": {
+        "assertions": 20,
+        "elapsed_s": 0.025385386,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 20,
+          "mutated_timed_out": false,
+          "mutation": "config-migrate.hide-a-real-legacy-key",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.025385386,
+            "mutated": 0.025319531,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 5,
-      "inputs_hash": "805636f55577438a92a02a915bd8dd32f96ec457",
+      "inputs_hash": "79ff4fe3a81db62b147088f56aba0bd26240af51",
       "mutation": "config-migrate.hide-a-real-legacy-key",
       "mutations": [
         "config-migrate.hide-a-real-legacy-key"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "960272155c3b005eae54407d98da32bed2605a76",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "config-migration": {
+      "baseline": {
+        "assertions": 60,
+        "elapsed_s": 0.025281691,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 59,
+          "mutated_timed_out": false,
+          "mutation": "config-migration.drop-a-builder-label",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.025281691,
+            "mutated": 0.025240719,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 5,
-      "inputs_hash": "03314f173e94a2c9d806e0b5b8fc902247ce2616",
+      "inputs_hash": "5c2965f35673e16aab4b2cd38b2c8e2f805f5d71",
       "mutation": "config-migration.drop-a-builder-label",
       "mutations": [
         "config-migration.drop-a-builder-label"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "299e654728531edeec5ad25ee46e2a9f66422a4d",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "config-surface": {
-      "inputs_files": 1907,
-      "inputs_hash": "464508139e6eb4c38421fc51da5d798b7ceebd89",
+      "baseline": {
+        "assertions": 52,
+        "elapsed_s": 0.853772637,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 53,
+          "mutated_timed_out": false,
+          "mutation": "config-surface.seed-a-suffix-nothing-reads",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.853772637,
+            "mutated": 0.175882302,
+            "rebuild": 70.836103918,
+            "revert_rebuild": 70.999121241
+          }
+        }
+      ],
+      "inputs_files": 1915,
+      "inputs_hash": "c3dae00b23807e2624eb8d7886ad0721143ffce1",
       "mutation": "config-surface.seed-a-suffix-nothing-reads",
       "mutations": [
         "config-surface.seed-a-suffix-nothing-reads"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "11d60f34728b2edb73b871217b70295b1df4c520",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "conformance": {
-      "inputs_files": 196,
-      "inputs_hash": "a4fb4ed1432b5a62f4793078848e97c20fce770f",
+      "baseline": {
+        "assertions": 2438,
+        "elapsed_s": 245.243410067,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 2438,
+          "mutated_timed_out": false,
+          "mutation": "conformance.break-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 245.243410067,
+            "mutated": 68.047683872,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 200,
+      "inputs_hash": "788a507fda2ca46caa8f0f0808953f9be7d7edc9",
       "mutation": "conformance.break-expectation",
       "mutations": [
         "conformance.break-expectation"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "fd7d8b383a2514bee93235f86d44c288a986594a",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "console-analytics-queries-are-bounded": {
-      "inputs_files": 1900,
-      "inputs_hash": "ade2a7e6bd72f48568442e5425ee2adc5f5d9a20",
+      "baseline": {
+        "assertions": 20,
+        "elapsed_s": 4.342786767,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 20,
+          "mutated_timed_out": false,
+          "mutation": "console-analytics.unbound-the-revenue-scan",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 4.342786767,
+            "mutated": 44.009857268,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "7da8bb642f32ecb4535fb9693856e344487785bc",
       "mutation": "console-analytics.unbound-the-revenue-scan",
       "mutations": [
         "console-analytics.unbound-the-revenue-scan"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "8b469984ec744f5aafbc5066e38a0b0dae99d3e8",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-1": {
+      "baseline": {
+        "assertions": 215,
+        "elapsed_s": 265.014327929,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 215,
+          "mutated_timed_out": false,
+          "mutation": "corpus-1.wrong-expected-value",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 265.014327929,
+            "mutated": 256.639487684,
+            "rebuild": 32.988187184,
+            "revert_rebuild": 33.734572908
+          }
+        },
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 215,
+          "mutated_timed_out": false,
+          "mutation": "corpus-1.wrong-stdlib-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 265.014327929,
+            "mutated": 259.409795046,
+            "rebuild": 34.459187736,
+            "revert_rebuild": 33.477002765
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "f67f0440c762c8a6d2b1da578bea544b4cb68a9c",
+      "inputs_hash": "8da9901805949107265fdbfcb026875cf338593b",
       "mutation": "corpus-1.wrong-expected-value",
       "mutations": [
         "corpus-1.wrong-expected-value",
@@ -385,11 +1418,53 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219432
+      "platform": "linux",
+      "proven_at_unix": 1798274834,
+      "reuse_digest": "0841eba8c506313a8acd0bf0d8eef48311670737",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-8"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-2": {
+      "baseline": {
+        "assertions": 214,
+        "elapsed_s": 250.334427597,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-2.wrong-expected-value",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 250.334427597,
+            "mutated": 246.643623467,
+            "rebuild": 31.327493523,
+            "revert_rebuild": 31.523732234
+          }
+        },
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-2.wrong-stdlib-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 250.334427597,
+            "mutated": 246.497636509,
+            "rebuild": 31.543329522,
+            "revert_rebuild": 31.280070464
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "1f6cf9154973114defc090739de58e35fb4ad21c",
+      "inputs_hash": "4ca27d675ac3b38f2cbdde4a1f96c2ac812f00fc",
       "mutation": "corpus-2.wrong-expected-value",
       "mutations": [
         "corpus-2.wrong-expected-value",
@@ -397,11 +1472,53 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219432
+      "platform": "linux",
+      "proven_at_unix": 1798274834,
+      "reuse_digest": "81704fd0434c988022fd67a66bf89fbad443a027",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-8"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-3": {
+      "baseline": {
+        "assertions": 214,
+        "elapsed_s": 315.900056689,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-3.wrong-expected-value",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 315.900056689,
+            "mutated": 243.609251762,
+            "rebuild": 31.392557516,
+            "revert_rebuild": 30.816926612
+          }
+        },
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-3.wrong-stdlib-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 315.900056689,
+            "mutated": 242.2968388,
+            "rebuild": 31.247077607,
+            "revert_rebuild": 30.621981067
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "c5e1719a5c4836562bba58b841f703d29f93d647",
+      "inputs_hash": "5b869808e8cf668cfe42a29c4fba45596a26740f",
       "mutation": "corpus-3.wrong-expected-value",
       "mutations": [
         "corpus-3.wrong-expected-value",
@@ -409,11 +1526,53 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220042
+      "platform": "linux",
+      "proven_at_unix": 1798273934,
+      "reuse_digest": "6d18e0b55750fa689521b2ed255f5ff59905c633",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-9"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-4": {
+      "baseline": {
+        "assertions": 214,
+        "elapsed_s": 253.312219771,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-4.wrong-expected-value",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 253.312219771,
+            "mutated": 242.697220484,
+            "rebuild": 31.53370435,
+            "revert_rebuild": 31.203239401
+          }
+        },
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 214,
+          "mutated_timed_out": false,
+          "mutation": "corpus-4.wrong-stdlib-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 253.312219771,
+            "mutated": 244.815293744,
+            "rebuild": 30.621733979,
+            "revert_rebuild": 31.540804586
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "520c2da752a3b796c82b2f5493f68c57586958a8",
+      "inputs_hash": "cb8140d9a3e4e5d1146e8a94d38ca22e50ac4377",
       "mutation": "corpus-4.wrong-expected-value",
       "mutations": [
         "corpus-4.wrong-expected-value",
@@ -421,11 +1580,66 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220042
+      "platform": "linux",
+      "proven_at_unix": 1798273934,
+      "reuse_digest": "1dddc10141b191ad7b0b68c98be5286d381270c5",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-9"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-emit-shape": {
+      "baseline": {
+        "assertions": 46,
+        "elapsed_s": 6.649252623,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 46,
+          "mutated_timed_out": false,
+          "mutation": "corpus-emit-shape.erase-the-signature",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 6.649252623,
+            "mutated": 6.796301537,
+            "rebuild": 27.864963416,
+            "revert_rebuild": 27.466162243
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 46,
+          "mutated_timed_out": false,
+          "mutation": "corpus-emit-shape.assert-the-wrong-field-order",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 6.649252623,
+            "mutated": 6.595636127,
+            "rebuild": 28.021086616,
+            "revert_rebuild": 28.114739085
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 46,
+          "mutated_timed_out": false,
+          "mutation": "corpus-emit-shape.delete-the-probe-use",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 6.649252623,
+            "mutated": 6.775205001,
+            "rebuild": 28.170831973,
+            "revert_rebuild": 28.143285076
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "1fed2f3a4444ed80cbe79ee84615cf6dbcc1a6ba",
+      "inputs_hash": "eec9dd8cb850cd16648f411db084a644e23a57f3",
       "mutation": "corpus-emit-shape.erase-the-signature",
       "mutations": [
         "corpus-emit-shape.erase-the-signature",
@@ -434,33 +1648,146 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "bf52480a2353d8f6da9d4b8cac123f38c226e06c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-isolation": {
+      "baseline": {
+        "assertions": 24,
+        "elapsed_s": 62.187511904,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 24,
+          "mutated_timed_out": false,
+          "mutation": "corpus-isolation.perturb-batch",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 62.187511904,
+            "mutated": 61.830778983,
+            "rebuild": 30.769678045,
+            "revert_rebuild": 31.028524631
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "74f43650dac153f0ac7392cc531f2bbf3071f007",
+      "inputs_hash": "b9e18e408f77eada0487cd92373df5aae52a47d9",
       "mutation": "corpus-isolation.perturb-batch",
       "mutations": [
         "corpus-isolation.perturb-batch"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219276
+      "platform": "linux",
+      "proven_at_unix": 1798273951,
+      "reuse_digest": "6784a52861edf1502234680f0702463cfb8d500a",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-6"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-manifest": {
+      "baseline": {
+        "assertions": 1075,
+        "elapsed_s": 0.025324546,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 1075,
+          "mutated_timed_out": false,
+          "mutation": "corpus-manifest.drift",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.025324546,
+            "mutated": 0.025328913,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "7634d20931c68eb7396855448bdc3f65ad928555",
+      "inputs_hash": "a9d53a764360668c1239c75a8c560c2a10192812",
       "mutation": "corpus-manifest.drift",
       "mutations": [
         "corpus-manifest.drift"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "2edb381d9bccb917c64c3321d948dedfb02fc9b7",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-reject": {
+      "baseline": {
+        "assertions": 414,
+        "elapsed_s": 221.132207797,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 414,
+          "mutated_timed_out": false,
+          "mutation": "corpus-reject.repair-the-defect",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 221.132207797,
+            "mutated": 225.503999884,
+            "rebuild": 29.976616738,
+            "revert_rebuild": 29.216456653
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 414,
+          "mutated_timed_out": false,
+          "mutation": "corpus-reject.declare-the-wrong-code",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 221.132207797,
+            "mutated": 225.260219227,
+            "rebuild": 29.775614044,
+            "revert_rebuild": 30.619768463
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 414,
+          "mutated_timed_out": false,
+          "mutation": "corpus-reject.break-the-twin",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 221.132207797,
+            "mutated": 227.252804516,
+            "rebuild": 30.830314604,
+            "revert_rebuild": 30.570864325
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "4661bfa4f2392fc331bfb3098f4ebbe51258147e",
+      "inputs_hash": "59ba03167060e05f742f905cecca454993a0d8ed",
       "mutation": "corpus-reject.repair-the-defect",
       "mutations": [
         "corpus-reject.repair-the-defect",
@@ -469,132 +1796,493 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "9a743dc34a5d62fc87485aea172a7b5fbe278fec",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-witness": {
+      "baseline": {
+        "assertions": 16,
+        "elapsed_s": 75.87125235,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 16,
+          "mutated_timed_out": false,
+          "mutation": "corpus-witness.compare-against-itself",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 75.87125235,
+            "mutated": 75.542174262,
+            "rebuild": 30.531298563,
+            "revert_rebuild": 30.82819447
+          }
+        }
+      ],
       "inputs_files": 192,
-      "inputs_hash": "ae84bd9e8ca0d29ef8441623ea57ff73d8a7c29e",
+      "inputs_hash": "902c419d36aa0236b7e329a30e268d9818b6204e",
       "mutation": "corpus-witness.compare-against-itself",
       "mutations": [
         "corpus-witness.compare-against-itself"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219276
+      "platform": "linux",
+      "proven_at_unix": 1798273951,
+      "reuse_digest": "751e036c700812db7ebf5438e4f6c11d469ca046",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-6"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "coverage-ledger": {
-      "inputs_files": 6237,
-      "inputs_hash": "0e8239bd64aa1986353fd2d718e247ffacca7360",
+      "baseline": {
+        "assertions": 220,
+        "elapsed_s": 0.802960652,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 220,
+          "mutated_timed_out": false,
+          "mutation": "coverage-ledger.drop-a-sole-owner-import",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.802960652,
+            "mutated": 0.577310624,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 6256,
+      "inputs_hash": "2ed4a8c4fa794bfcaa48a7fb4c10864084aeb463",
       "mutation": "coverage-ledger.drop-a-sole-owner-import",
       "mutations": [
         "coverage-ledger.drop-a-sole-owner-import"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "ef54478ef3414a244a06b27d554b023d1ba71a9a",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "emit-diff": {
-      "inputs_files": 2589,
-      "inputs_hash": "b103e10a257be758f9d060e519a516e9c9863bcc",
+      "baseline": {
+        "assertions": 78,
+        "elapsed_s": 845.763046995,
+        "env": "265710cdd4e3c972434d8054276f426acccc45d1"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "265710cdd4e3c972434d8054276f426acccc45d1",
+          "mutated_assertions": 3,
+          "mutated_timed_out": false,
+          "mutation": "emit-diff.one-more-comment-in-main-go",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 845.763046995,
+            "mutated": 102.300577868,
+            "rebuild": 76.662844693,
+            "revert_rebuild": 162.151638633
+          }
+        }
+      ],
+      "inputs_files": 2597,
+      "inputs_hash": "78aa83c59cb79105e7cd56ba3c2b8ce5b779811b",
       "mutation": "emit-diff.one-more-comment-in-main-go",
       "mutations": [
         "emit-diff.one-more-comment-in-main-go"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220014
+      "platform": "linux",
+      "proven_at_unix": 1798276476,
+      "reuse_digest": "8351fc4d0982e227e65989debd8d3ee9c76613ce",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-emit-diff"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "erasure-path-uses-an-index": {
-      "inputs_files": 1900,
-      "inputs_hash": "b0387c2fb6f83e0d1e8bfe64e4df146658a220b4",
+      "baseline": {
+        "assertions": 5,
+        "elapsed_s": 2.235633949,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 5,
+          "mutated_timed_out": false,
+          "mutation": "erasure-index.drop-the-anonymous-id-index",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.235633949,
+            "mutated": 41.21654437,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "b00157d2a90c76ad6c2788623c020fbead4ac695",
       "mutation": "erasure-index.drop-the-anonymous-id-index",
       "mutations": [
         "erasure-index.drop-the-anonymous-id-index"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "e036394df942ac02ae6d90f8771fef411d9a7a7c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "fmt-clean": {
+      "baseline": {
+        "assertions": 418,
+        "elapsed_s": 4.239449809,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 418,
+          "mutated_timed_out": false,
+          "mutation": "fmt-clean.unformat-a-tracked-file",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 4.239449809,
+            "mutated": 4.264654716,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 759,
-      "inputs_hash": "5521a7c8e7d52c103407648cfe354658fff760a9",
+      "inputs_hash": "16feb70e32de27630822e6063dd734611f4817ec",
       "mutation": "fmt-clean.unformat-a-tracked-file",
       "mutations": [
         "fmt-clean.unformat-a-tracked-file"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "3d2078e516464d1dfe0f9177162c1c62666c379d",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "fuzz-decoder-seeds": {
-      "inputs_files": 1900,
-      "inputs_hash": "64b52587ab4ef5298223e5b1313dae20aea1ede7",
+      "baseline": {
+        "assertions": 23,
+        "elapsed_s": 2.112076165,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 23,
+          "mutated_timed_out": false,
+          "mutation": "fuzz-seeds.build-the-canary-decoder",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.112076165,
+            "mutated": 41.36985931,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "d62337d3000b9c40f881ff0959ade25936b4934c",
       "mutation": "fuzz-seeds.build-the-canary-decoder",
       "mutations": [
         "fuzz-seeds.build-the-canary-decoder"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "89a246810b6fd5a0b4d308823e4e1467f33dadca",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "illtyped": {
+      "baseline": {
+        "assertions": 280,
+        "elapsed_s": 132.602462118,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 280,
+          "mutated_timed_out": false,
+          "mutation": "illtyped.int-is-string",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 132.602462118,
+            "mutated": 131.319829714,
+            "rebuild": 84.727475993,
+            "revert_rebuild": 84.684328078
+          }
+        }
+      ],
       "inputs_files": 4,
-      "inputs_hash": "e6be896cf094245b2e076250091d0e42dd403d3b",
+      "inputs_hash": "21ffc7cc8f4e42f0d1788284e6f90e32529c3472",
       "mutation": "illtyped.int-is-string",
       "mutations": [
         "illtyped.int-is-string"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "5a68a1cea2807415ddcd4949b8b22025867e941a",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "illtyped-deep": {
+      "baseline": {
+        "assertions": 2800,
+        "elapsed_s": 1388.95532976,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 2800,
+          "mutated_timed_out": false,
+          "mutation": "illtyped-deep.int-is-string",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 1388.95532976,
+            "mutated": 1353.252608204,
+            "rebuild": 99.170246226,
+            "revert_rebuild": 97.337033335
+          }
+        }
+      ],
       "inputs_files": 4,
-      "inputs_hash": "17c570520eee834808df2287fdc9f7f61c2d8695",
+      "inputs_hash": "6fe41e64b2e16c54be43cd092dd9bca69a264204",
       "mutation": "illtyped-deep.int-is-string",
       "mutations": [
         "illtyped-deep.int-is-string"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "linux",
+      "proven_at_unix": 1798276601,
+      "reuse_digest": "54ca48e33e2dbfde39581bc2f6cd0741955f013c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-5"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "jobs-complete-failure-is-reported": {
-      "inputs_files": 1900,
-      "inputs_hash": "c7edffbb7602474a8eb8e0648aecfd2df721f729",
+      "baseline": {
+        "assertions": 3,
+        "elapsed_s": 0.628911749,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "jobs-complete.discard-the-store-error",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.628911749,
+            "mutated": 0.603204427,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "20240820552d8563b95d84a307c31d2c5aafded0",
       "mutation": "jobs-complete.discard-the-store-error",
       "mutations": [
         "jobs-complete.discard-the-store-error"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "29964b1eb9985f7b02a84b79fcdfeba4488064d7",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "kernel-members": {
+      "baseline": {
+        "assertions": 116,
+        "elapsed_s": 0.050297486,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 116,
+          "mutated_timed_out": false,
+          "mutation": "kernel-members.drop-a-real-member",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.050297486,
+            "mutated": 0.050313346,
+            "rebuild": 85.940491903,
+            "revert_rebuild": 83.38618208
+          }
+        }
+      ],
       "inputs_files": 151,
-      "inputs_hash": "f2c1c93f740697328d21d849f86bf11a9e4b75c9",
+      "inputs_hash": "7a832d49b46e2e77b9ba72cbfbd0c5d1bf676d11",
       "mutation": "kernel-members.drop-a-real-member",
       "mutations": [
         "kernel-members.drop-a-real-member"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "614f3a7fc326528f9e5c14773ff74c2e2562343c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "kernel-shape": {
-      "inputs_files": 2048,
-      "inputs_hash": "3c1c39b657ca474944b2cf609eda88ae96b9771c",
+      "baseline": {
+        "assertions": 419,
+        "elapsed_s": 33.306365338,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 419,
+          "mutated_timed_out": false,
+          "mutation": "kernel-shape.flip-string-length",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 33.306365338,
+            "mutated": 32.935961642,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 2056,
+      "inputs_hash": "c0790a30aa293b82927111985f65d1765277caea",
       "mutation": "kernel-shape.flip-string-length",
       "mutations": [
         "kernel-shape.flip-string-length"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "c8f9afa982c4c073e6e98355e5572e8eec880596",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "leak-idle": {
+      "baseline": {
+        "assertions": 30,
+        "elapsed_s": 296.079509356,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 30,
+          "mutated_timed_out": false,
+          "mutation": "leak-idle.leak-a-goroutine-per-session",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 296.079509356,
+            "mutated": 243.997931014,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 30,
+          "mutated_timed_out": false,
+          "mutation": "leak-idle.spin-when-idle",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 296.079509356,
+            "mutated": 243.417491618,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 15,
-      "inputs_hash": "96037afb173f566e5f8aa34e1eb0a249cacb1aea",
+      "inputs_hash": "ccc94f100f451b912452d4486231ce4948fb373a",
       "mutation": "leak-idle.leak-a-goroutine-per-session",
       "mutations": [
         "leak-idle.leak-a-goroutine-per-session",
@@ -602,22 +2290,93 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219235
+      "platform": "linux",
+      "proven_at_unix": 1798274960,
+      "reuse_digest": "5630b090f7ea9c1a97704c1ff45de189029a0e78",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-leak"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "live-time-every-mutex-survives-a-panic": {
-      "inputs_files": 1900,
-      "inputs_hash": "4a7a8abe48a3cc6502975d00cf420293a7b14ec7",
+      "baseline": {
+        "assertions": 2,
+        "elapsed_s": 1.635605059,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "time-every.unlock-only-on-the-happy-path",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 1.635605059,
+            "mutated": 40.325843046,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "ff7feb8fa21de3d99d51cc005cd1c46b4c9f5273",
       "mutation": "time-every.unlock-only-on-the-happy-path",
       "mutations": [
         "time-every.unlock-only-on-the-happy-path"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "ef810ae1c86776c1b4dc84f29309dd87276f8687",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "lsp": {
+      "baseline": {
+        "assertions": 52,
+        "elapsed_s": 570.37433166,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 52,
+          "mutated_timed_out": false,
+          "mutation": "lsp.hover-echoes-the-token",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 570.37433166,
+            "mutated": 271.854195955,
+            "rebuild": 0.150681264,
+            "revert_rebuild": 61.121354831
+          }
+        },
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 52,
+          "mutated_timed_out": false,
+          "mutation": "lsp.ffi-hover-drops-the-signature",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 570.37433166,
+            "mutated": 271.816580957,
+            "rebuild": 0.150711745,
+            "revert_rebuild": 60.799307933
+          }
+        }
+      ],
       "inputs_files": 70,
-      "inputs_hash": "d211658502bd291f73a19ce378714bb44b426cd7",
+      "inputs_hash": "d9c676093cf2bcbf388d9fbc94214628a5e2c1c6",
       "mutation": "lsp.hover-echoes-the-token",
       "mutations": [
         "lsp.hover-echoes-the-token",
@@ -625,44 +2384,173 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "b5d26ff02ef607fcfc0c91f19c0b426aa1a26da5",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "oracle": {
+      "baseline": {
+        "assertions": 293,
+        "elapsed_s": 98.137962673,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 293,
+          "mutated_timed_out": false,
+          "mutation": "oracle.flip-add",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 98.137962673,
+            "mutated": 87.812328422,
+            "rebuild": 25.973107813,
+            "revert_rebuild": 25.862986123
+          }
+        }
+      ],
       "inputs_files": 184,
-      "inputs_hash": "3d27d64b78996acc60ea1ee6222a205182cab5d7",
+      "inputs_hash": "a072bbc7e23866ba48566bc1c6796dd9d56574b2",
       "mutation": "oracle.flip-add",
       "mutations": [
         "oracle.flip-add"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "ab1e67c2b7e472807edf425f8dea5193cdf3421b",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "oracle-deep": {
+      "baseline": {
+        "assertions": 3473,
+        "elapsed_s": 293.270110912,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 3473,
+          "mutated_timed_out": false,
+          "mutation": "oracle-deep.flip-add",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 293.270110912,
+            "mutated": 272.297871789,
+            "rebuild": 29.371834585,
+            "revert_rebuild": 28.625321424
+          }
+        }
+      ],
       "inputs_files": 184,
-      "inputs_hash": "37b4dcd9a72531a2f43a10bd61b7f50b7030376f",
+      "inputs_hash": "fbfd9f3e692d720528a94aa3117a658c5a93b26c",
       "mutation": "oracle-deep.flip-add",
       "mutations": [
         "oracle-deep.flip-add"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "linux",
+      "proven_at_unix": 1798276601,
+      "reuse_digest": "673c8d413489cd8185cdf2696e99d7ddf5b16426",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-5"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "periodic-loops-recover-per-cycle": {
-      "inputs_files": 1900,
-      "inputs_hash": "c515b62e5137194ecb9eecc045671d23af606ca4",
+      "baseline": {
+        "assertions": 2,
+        "elapsed_s": 74.141156531,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 2,
+          "mutated_timed_out": false,
+          "mutation": "periodic-loops.recover-at-the-goroutine-top-level",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 74.141156531,
+            "mutated": 33.008796358,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "23853a72761413374044c3729ddeb451e5c3e0d1",
       "mutation": "periodic-loops.recover-at-the-goroutine-top-level",
       "mutations": [
         "periodic-loops.recover-at-the-goroutine-top-level"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "a27e78e079db1cde77b5d754b3f831b13d1893c5",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "reject": {
+      "baseline": {
+        "assertions": 142,
+        "elapsed_s": 64.663322696,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 142,
+          "mutated_timed_out": false,
+          "mutation": "reject.neutralise-axis",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 64.663322696,
+            "mutated": 62.745193225,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 142,
+          "mutated_timed_out": false,
+          "mutation": "reject.tuple-covers",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 64.663322696,
+            "mutated": 62.520246258,
+            "rebuild": 79.716847875,
+            "revert_rebuild": 82.605196186
+          }
+        }
+      ],
       "inputs_files": 5,
-      "inputs_hash": "824acd80985f70d670b3877eba7718d0660d7480",
+      "inputs_hash": "87f8606a2cc29ef1dd74072ab5f8fcf19dbfa9a4",
       "mutation": "reject.neutralise-axis",
       "mutations": [
         "reject.neutralise-axis",
@@ -670,77 +2558,332 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "e43cc103dca0cd8e63a8e4e07fd3c962ad5cc3c9",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "roundtrip": {
+      "baseline": {
+        "assertions": 227,
+        "elapsed_s": 0.075435956,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 227,
+          "mutated_timed_out": false,
+          "mutation": "roundtrip.error-node",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 0.075435956,
+            "mutated": 0.100565864,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 538,
-      "inputs_hash": "cdda6538bdae8e9dab81737cace6eee92ad437b1",
+      "inputs_hash": "acacaf57b15d92846e5e3d27a988c6d1703a90ab",
       "mutation": "roundtrip.error-node",
       "mutations": [
         "roundtrip.error-node"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "bc16399afb01a854c7429fbc749fa9312dc6868d",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "runtime-stack-guards": {
-      "inputs_files": 1902,
-      "inputs_hash": "4b596b5017ff3677a494428b8d37f917e6508d72",
+      "baseline": {
+        "assertions": 4,
+        "elapsed_s": 150.209563397,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 4,
+          "mutated_timed_out": false,
+          "mutation": "runtime-stack-guards.unguarded-view-render",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 150.209563397,
+            "mutated": 50.138393951,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1910,
+      "inputs_hash": "d6022aa92717beab80a759023402b079fdd4bde2",
       "mutation": "runtime-stack-guards.unguarded-view-render",
       "mutations": [
         "runtime-stack-guards.unguarded-view-render"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "717d8e26689187852f04803710d5726d4b527a0f",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "shared-world": {
+      "baseline": {
+        "assertions": 216,
+        "elapsed_s": 401.321280117,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 216,
+          "mutated_timed_out": false,
+          "mutation": "shared-world.inject-divergence",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 401.321280117,
+            "mutated": 392.573621292,
+            "rebuild": 27.725014497,
+            "revert_rebuild": 27.819630992
+          }
+        }
+      ],
       "inputs_files": 827,
-      "inputs_hash": "fa64a665138a10fce85a1dd620458b9e62e212a1",
+      "inputs_hash": "78f1aa63db122fd8945a6f454f5a08ad180a7ca3",
       "mutation": "shared-world.inject-divergence",
       "mutations": [
         "shared-world.inject-divergence"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "f612405fe97250962691d62c094c3f606e06bdce",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "sky-fmt-check": {
+      "baseline": {
+        "assertions": 3,
+        "elapsed_s": 10.198269439,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 2,
+          "mutated_timed_out": false,
+          "mutation": "sky-fmt-check.drift",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 10.198269439,
+            "mutated": 10.99662658,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 5,
-      "inputs_hash": "1ad39f0034e46a302dddfe5e3e8186fcbd516ef2",
+      "inputs_hash": "a5c038b03a6baaf4ef58841270a925327a663e53",
       "mutation": "sky-fmt-check.drift",
       "mutations": [
         "sky-fmt-check.drift"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "fecc84bd6bbcd44aadeb238761f35b65d6dedcc9",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "sky-suites": {
-      "inputs_files": 197,
-      "inputs_hash": "d164cc666638f166575633c841e6e2720c2df09c",
+      "baseline": {
+        "assertions": 1556,
+        "elapsed_s": 197.920396364,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 1556,
+          "mutated_timed_out": false,
+          "mutation": "sky-suites.break-expectation",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 197.920396364,
+            "mutated": 140.809274614,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 201,
+      "inputs_hash": "85a1e336ddf24e6f6b9f5fcd2ae1ce2925c284e3",
       "mutation": "sky-suites.break-expectation",
       "mutations": [
         "sky-suites.break-expectation"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "linux",
+      "proven_at_unix": 1798276601,
+      "reuse_digest": "07db884c00f4fc24083c355875f36d1cbbe765a2",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-5"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "sky-verify": {
-      "inputs_files": 729,
-      "inputs_hash": "e925b3895b832ef32b6d1cbf8c3c309477621f2e",
+      "baseline": {
+        "assertions": 15,
+        "elapsed_s": 227.343692851,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 15,
+          "mutated_timed_out": false,
+          "mutation": "sky-verify.break-a-suite",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 227.343692851,
+            "mutated": 169.063632553,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 733,
+      "inputs_hash": "bcc2698111aa6c8d125f3f3018a8c8e0bc088446",
       "mutation": "sky-verify.break-a-suite",
       "mutations": [
         "sky-verify.break-a-suite"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220611
+      "platform": "linux",
+      "proven_at_unix": 1798274771,
+      "reuse_digest": "74da194114ae1cffb690d12dce9c1495b78acada",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-4"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "spa-diff-fuzz": {
+      "baseline": {
+        "assertions": 48,
+        "elapsed_s": 17.580788135,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 5,
+          "mutated_timed_out": false,
+          "mutation": "spa-diff-fuzz.drop-msgarg-rename",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 17.580788135,
+            "mutated": 0.627379437,
+            "rebuild": 72.533491432,
+            "revert_rebuild": 71.82046855
+          }
+        },
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 5,
+          "mutated_timed_out": false,
+          "mutation": "spa-diff-fuzz.drop-read-field",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 17.580788135,
+            "mutated": 2.664202369,
+            "rebuild": 72.109679954,
+            "revert_rebuild": 72.304748162
+          }
+        },
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 22,
+          "mutated_timed_out": false,
+          "mutation": "spa-diff-fuzz.condition-read-dropped",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 17.580788135,
+            "mutated": 13.39229657,
+            "rebuild": 71.870970103,
+            "revert_rebuild": 72.056985889
+          }
+        },
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 22,
+          "mutated_timed_out": false,
+          "mutation": "spa-diff-fuzz.async-arm-drops-write",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 17.580788135,
+            "mutated": 13.547962113,
+            "rebuild": 72.540872812,
+            "revert_rebuild": 72.284167264
+          }
+        },
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 22,
+          "mutated_timed_out": false,
+          "mutation": "spa-diff-fuzz.async-arm-sends-on-keep",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 17.580788135,
+            "mutated": 13.491879415,
+            "rebuild": 71.423933765,
+            "revert_rebuild": 72.123142216
+          }
+        }
+      ],
       "inputs_files": 20,
-      "inputs_hash": "c7e1bb60bcf0ac8acc2454572cc2a062cedab44a",
+      "inputs_hash": "00376f069c88f247d5c5c6ee7e5af2dc948abfae",
       "mutation": "spa-diff-fuzz.drop-msgarg-rename",
       "mutations": [
         "spa-diff-fuzz.drop-msgarg-rename",
@@ -751,11 +2894,92 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219276
+      "platform": "linux",
+      "proven_at_unix": 1798273951,
+      "reuse_digest": "4b899e93605c38d014398284634784e5eca686fc",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-6"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "spa-forge": {
+      "baseline": {
+        "assertions": 134,
+        "elapsed_s": 111.292985306,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 134,
+          "mutated_timed_out": false,
+          "mutation": "spa-forge.guard-dropped",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 111.292985306,
+            "mutated": 37.430408818,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 66,
+          "mutated_timed_out": false,
+          "mutation": "spa-forge.tag-mac-ignored",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 111.292985306,
+            "mutated": 36.321116238,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 114,
+          "mutated_timed_out": false,
+          "mutation": "spa-forge.witness-ignored",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 111.292985306,
+            "mutated": 42.828034824,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 114,
+          "mutated_timed_out": false,
+          "mutation": "spa-forge.unsent-msg-allowed",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 111.292985306,
+            "mutated": 42.811448967,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 114,
+          "mutated_timed_out": false,
+          "mutation": "spa-forge.literal-set-ignored",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 111.292985306,
+            "mutated": 42.796283426,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 30,
-      "inputs_hash": "4769c378d87e844e8592c76929cfcb0d54815e49",
+      "inputs_hash": "a159010852551bc08835e9e7d128c9d7cdf940a2",
       "mutation": "spa-forge.guard-dropped",
       "mutations": [
         "spa-forge.guard-dropped",
@@ -766,75 +2990,257 @@
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220184
+      "platform": "linux",
+      "proven_at_unix": 1798273766,
+      "reuse_digest": "7a2757a872b317a81f889ea9a3eb7658b68f3d8c",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-2"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "spa-wasm-server-only": {
-      "inputs_files": 1900,
-      "inputs_hash": "2b47f0a57a25a3838daac8a1d1354667f4a10121",
+      "baseline": {
+        "assertions": 54,
+        "elapsed_s": 18.583059487,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 54,
+          "mutated_timed_out": false,
+          "mutation": "spa-wasm-server-only.import-archive-zip-on-the-client",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 18.583059487,
+            "mutated": 40.423624124,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "ced6be465bc18a3ac2647b2bdec748283e4b584a",
       "mutation": "spa-wasm-server-only.import-archive-zip-on-the-client",
       "mutations": [
         "spa-wasm-server-only.import-archive-zip-on-the-client"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220607
+      "platform": "linux",
+      "proven_at_unix": 1798274426,
+      "reuse_digest": "dfaac223ebe7dacb17ddc70b25c942ad9d076426",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-10"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "stdlib-bodies": {
+      "baseline": {
+        "assertions": 147,
+        "elapsed_s": 34.146503322,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 147,
+          "mutated_timed_out": false,
+          "mutation": "stdlib-bodies.record-missing-field",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 34.146503322,
+            "mutated": 33.310716071,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 4,
-      "inputs_hash": "6f225114717a4bb02a7d6e6f36fdda93b80d4891",
+      "inputs_hash": "444e33defd274adc39a778fab8aecb4eab81df49",
       "mutation": "stdlib-bodies.record-missing-field",
       "mutations": [
         "stdlib-bodies.record-missing-field"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "06d6c9f85b153ef76f7d01bedd72518b6b570771",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "store-query-postgres": {
-      "inputs_files": 78,
-      "inputs_hash": "353fda0b0d7605659cdc57e3fc0bc894d77ed040",
+      "baseline": {
+        "assertions": 402,
+        "elapsed_s": 22.154097198,
+        "env": "d324962923d1b13534fcb5930a6487cc76deafe2"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "d324962923d1b13534fcb5930a6487cc76deafe2",
+          "mutated_assertions": 402,
+          "mutated_timed_out": false,
+          "mutation": "store-query-postgres.drop-rows-err",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 22.154097198,
+            "mutated": 28.638835887,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 79,
+      "inputs_hash": "f942771bd3441864af803c01f113f1323bc7e6c2",
       "mutation": "store-query-postgres.drop-rows-err",
       "mutations": [
         "store-query-postgres.drop-rows-err"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219303
+      "platform": "linux",
+      "proven_at_unix": 1798274401,
+      "reuse_digest": "c0835eb72b72fda811db0e6abedfece787896274",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-7"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "strict-runtime-narrowing": {
-      "inputs_files": 1900,
-      "inputs_hash": "4f9ce4ee724d5d93bdb079d2602b0a438c9027ee",
+      "baseline": {
+        "assertions": 10,
+        "elapsed_s": 2.034167983,
+        "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "7ea5eca9378fa1fe5383fcb15f70ea2e0ce7f5bb",
+          "mutated_assertions": 9,
+          "mutated_timed_out": false,
+          "mutation": "strict-narrowing.missing-maybe-field-left-at-zero",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 2.034167983,
+            "mutated": 41.433965105,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "70a530104108eb6659aaede53296061341e9b42d",
       "mutation": "strict-narrowing.missing-maybe-field-left-at-zero",
       "mutations": [
         "strict-narrowing.missing-maybe-field-left-at-zero"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798219897
+      "platform": "linux",
+      "proven_at_unix": 1798273879,
+      "reuse_digest": "4c1cb14083c864b4256c0dcefd56a61b80376eaa",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-1"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "verify-cli": {
+      "baseline": {
+        "assertions": 13,
+        "elapsed_s": 38.189984068,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 13,
+          "mutated_timed_out": false,
+          "mutation": "verify-cli.drop-expected-output",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 38.189984068,
+            "mutated": 33.88691633,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
       "inputs_files": 540,
-      "inputs_hash": "6ef08cba22cae57bb1dbabb020504a483cd89d1c",
+      "inputs_hash": "111617ef03600a19e1486f949aa61164c4d17d3c",
       "mutation": "verify-cli.drop-expected-output",
       "mutations": [
         "verify-cli.drop-expected-output"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798220954
+      "platform": "linux",
+      "proven_at_unix": 1798274022,
+      "reuse_digest": "aea6305553437255db4e8226f27fda7356c8bf1e",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-3"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "xwing-vectors": {
-      "inputs_files": 1900,
-      "inputs_hash": "fdedfb650e1e725b243ef62eb59fe55577520601",
+      "baseline": {
+        "assertions": 33,
+        "elapsed_s": 41.068117322,
+        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+      },
+      "cold": true,
+      "evidence": [
+        {
+          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
+          "mutated_assertions": 0,
+          "mutated_timed_out": false,
+          "mutation": "xwing-vectors.swap-the-combiner-inputs",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 41.068117322,
+            "mutated": 33.633810746,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        }
+      ],
+      "inputs_files": 1908,
+      "inputs_hash": "0d96576c0060c838ace31e63588285bb3bb56d0a",
       "mutation": "xwing-vectors.swap-the-combiner-inputs",
       "mutations": [
         "xwing-vectors.swap-the-combiner-inputs"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "proven_at_unix": 1798221288
+      "platform": "linux",
+      "proven_at_unix": 1798276601,
+      "reuse_digest": "2597e069c9675dcf064db02d5c8e140237850e06",
+      "run": {
+        "attempt": 1,
+        "id": "51917648055",
+        "job": "gate-falsifiers-5"
+      },
+      "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     }
   },
-  "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, older than the declared window, or whose `inputs_hash` no longer matches its proof inputs (`harness --explain-inputs <gate>`), renders UNPROVEN under `--require-proofs` and is re-proven by the next incremental run.",
+  "note": "Written by `xtask harness --verify-falsifiers`. A gate absent here, older than the declared window, or whose `inputs_hash` no longer matches its proof inputs (`harness --explain-inputs <gate>`), renders UNPROVEN under `--require-proofs` and is re-proven by the next incremental run. The release does not read this file: its `suite-verdict` job (`harness --assemble`) checks the proofs the release's own falsifier jobs took, and offers the merged result as a pull request.",
   "window_days": 30
 }
