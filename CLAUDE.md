@@ -319,6 +319,14 @@ the nightly**. That split is correct for a commit. It is **wrong** for a
 merge to `main` or a release: those are the points where *everything we know
 how to test must be green* is the gate.
 
+**Per-commit selection (rust-ci).** A push to `main` (and a dispatch) runs
+every rust-ci job. A pull request runs the jobs its changed paths can affect
+(`scripts/ci/ci-plan.py`, the CI half of `scripts/gates-for-change.sh`'s
+map): documentation only runs the docs checks; code the map knows runs the
+Linux jobs, and the macOS jobs only for an Apple-specific path; **any path the
+map does not know runs everything**. `ci-green` accepts a skipped job only
+when the plan deselected it.
+
 **The lesson (2026-08-20), which is why this rule exists.** A `record_update`
 typed-emit **codegen regression shipped in v0.21.0**. It type-checked, all 60
 examples built, and both live apps deployed cleanly —
@@ -343,16 +351,24 @@ skips only the publishing jobs. It covers:
 
 1. `cargo test --workspace` (every crate, incl. `sky` + `ty`) and the heavy
    `#[ignore]`d real-DB leg.
-2. The whole xtask gate suite at **every tier** — the harness at T1, T2 (the
-   behaviour corpus), T3 and T4, `--verify-falsifiers --all` over every
-   registered gate, and the `suite-verdict` job (`harness --assemble
-   --require-cold`), which passes only when every registered gate was proven
-   able to fail against exactly this checkout's inputs IN THE SAME RUN (one
-   run per change; the release reads no proof from the checked-in ledger,
-   which it writes as an output and a tag run offers as a PR). A tag run and
-   the nightly always run every gate and proof cold; any later reuse of a
-   result needs an exact match of the gate's full input digest (sources,
-   tools, toolchain, runner image) and never applies to them. Then the census (`config-surface`, `denominators`, `coverage-ledger`,
+2. The whole xtask gate suite at **every tier** (T1, T2 the behaviour corpus,
+   T3, T4): every registered gate is proven by a falsifier job
+   (`harness --verify-falsifiers`, packed by measured cost: `xtask ci-shards`),
+   and the proof's baseline IS the gate's verdict (the same `classify`, the
+   exact assertion count), so no gate runs twice. The `suite-verdict` job
+   (`harness --assemble`) passes only when every registered gate has one green
+   baseline and every declared mutation went red, against exactly this
+   checkout's inputs, recorded IN THE SAME RUN (one run per change; the
+   release reads no proof as a precondition, and writes the ledger as an
+   output that a tag run offers as a PR). **Reuse rule:** a dispatched release
+   check passes `--reuse`, which carries a recorded proof only when the gate's
+   full input digest (its proof inputs, the runner image and tools, the
+   toolchain: `reuse_digest`) equals this run's exactly; every other gate is
+   proven in the run. **A tag run and the nightly always run every gate and
+   proof cold** (`--all`, and `--require-cold` in `suite-verdict`): reuse
+   never applies to them. A falsifier's mutated run may stop at its first
+   failed assertion (`SKY_HARNESS_MUTATED=1`); its baseline never does. Then
+   the census (`config-surface`, `denominators`, `coverage-ledger`,
    `config-migration`, all `--check`), plus build-run and coerce-floor.
 3. The **full** `scripts/example-sweep.sh` — build **and run** every example
    on a clean slate (incl. the Std.Db / FFI / Postgres examples), not `sky

@@ -378,10 +378,26 @@ fn every_harness_tier_with_gates_is_invoked_somewhere() {
          the scan is broken, not the repo"
     );
 
+    // A tier also runs when every one of its gates is proven by a falsifier
+    // line: the proof's baseline is the gate's verdict (the release's
+    // `suite-verdict` requires it green with the exact assertion count). The
+    // release proves the pre-release tier (T4) that way and no longer runs it
+    // a second time as a tier line.
+    let proven = falsifier_only_union(&haystack);
+    let registered = registered_gates();
     let dead: Vec<&str> = needed
         .iter()
         .copied()
         .filter(|t| !haystack.contains(&format!("--tier {t}")))
+        .filter(|t| {
+            let tier = t.to_ascii_uppercase();
+            let gates: Vec<&String> = registered
+                .iter()
+                .filter(|(_, g)| *g == tier)
+                .map(|(n, _)| n)
+                .collect();
+            gates.is_empty() || !gates.iter().all(|g| proven.iter().any(|p| p == *g))
+        })
         .collect();
     assert!(
         dead.is_empty(),
@@ -930,29 +946,30 @@ fn the_release_gate_runs_the_full_tier_suite() {
     );
 
     // Each required invocation, with why it is load-bearing at a release.
-    let required: &[(&str, &str)] = &[
-        (
-            "--tier t2",
-            "the T2 behaviour-corpus — `go build`s AND RUNS every combinatorial \
-             fixture. It caught the v0.21.0 `record_update` regression a tier too \
-             late because it was nightly-only",
-        ),
-        (
-            "--tier t3",
-            "the T3 Layer-2 app tier (the ONLY Postgres app coverage). Needs the \
-             `services: postgres` container declared on the gate job",
-        ),
-        (
-            "--verify-falsifiers",
-            "proves each gate's declared mutation STILL reddens it — the proofs \
+    let required: &[(&str, &str)] = &[(
+        "--verify-falsifiers",
+        "proves each gate's declared mutation STILL reddens it — the proofs \
              `suite-verdict` (`harness --assemble`) checks. Ran only in the nightly",
-        ),
-    ];
-    let missing: Vec<String> = required
+    )];
+    let mut missing: Vec<String> = required
         .iter()
         .filter(|(inv, _)| !haystack.contains(inv))
         .map(|(inv, why)| format!("`{inv}` — {why}"))
         .collect();
+    // The T2 behaviour corpus (it caught the v0.21.0 `record_update`
+    // regression a tier too late because it was nightly-only) and the T3
+    // Layer-2 app tier (the only Postgres app coverage) run as the BASELINES
+    // of their falsifier proofs, which are their verdicts: `suite-verdict`
+    // requires each green with its exact assertion count, from this run.
+    let proven = falsifier_only_union(&haystack);
+    for (gate, tier) in registered_gates() {
+        if (tier == "T2" || tier == "T3") && !proven.iter().any(|g| *g == gate) {
+            missing.push(format!(
+                "`{gate}` ({tier}) — no release falsifier job proves it, so its baseline \
+                 (its verdict) runs nowhere"
+            ));
+        }
+    }
 
     // The example-sweep must build AND run. A `--build-only` invocation compiles
     // every example but never executes one, so it would NOT have caught the
@@ -1209,13 +1226,10 @@ fn the_release_workflow_is_the_full_suite() {
         ("cargo test --workspace", "every crate's tests"),
         ("-- --ignored", "the heavy real-DB `#[ignore]`d leg"),
         (
-            "--tier t1",
-            "the T1 harness (conformance, verify-cli, sky-verify, lsp, ...)",
+            "--verify-falsifiers",
+            "the falsifier proofs; each baseline is its gate's verdict, so every \
+             tier (T1-T4) runs here",
         ),
-        ("--tier t2", "the T2 behaviour corpus"),
-        ("--tier t3", "the T3 Postgres app tier"),
-        ("--tier t4", "the T4 pre-release tier"),
-        ("--verify-falsifiers", "the falsifier proofs"),
         ("denominators --check", "census: denominators"),
         ("coverage-ledger --check", "census: coverage ledger"),
         ("config-surface --check", "census: config surface"),
@@ -1320,10 +1334,18 @@ fn the_release_workflow_is_the_full_suite() {
     let mut covered: Vec<String> = Vec::new();
     for r in &runs {
         for line in r.lines().filter(|l| l.contains("--verify-falsifiers")) {
+            // `$FALSIFIER_MODE` is `--all` on a tag and `--reuse` (exact full
+            // input digest) on a dispatched check:
+            // `the_tag_run_proves_every_gate_cold` pins the expression.
             assert!(
-                line.contains("--all"),
-                "a release falsifier run must pass `--all` — it must carry nothing \
-                 from the checked-in ledger: {line}"
+                line.contains("$FALSIFIER_MODE"),
+                "a release falsifier run must pass `$FALSIFIER_MODE` (`--all` on a tag, \
+                 so a tag carries nothing from the checked-in ledger): {line}"
+            );
+            assert!(
+                !line.contains("--reuse") && !line.contains(" --all"),
+                "a release falsifier line must take its mode from `$FALSIFIER_MODE`, not \
+                 spell it: {line}"
             );
             let toks: Vec<&str> = line.split_whitespace().collect();
             if let Some(i) = toks.iter().position(|t| *t == "--only") {
@@ -1406,21 +1428,129 @@ fn the_release_workflow_is_the_full_suite() {
         half_proven.join("\n  ")
     );
 
-    // 5. Every tier runs in shards (`--tier tN --only <list>`): T1 by gate group,
-    //    T2 by corpus shard gate (`corpus-1` … `corpus-4`) plus the rest, T4 by
-    //    platform. A shard list is hand-written, so a gate added to a tier later
-    //    — or a corpus shard gate added to the registry — would run in NO
-    //    release job and the release would look green without it. A
-    //    `--tier tN` line with no `--only` runs every gate of the tier.
-    for tier in ["T1", "T2", "T3", "T4"] {
-        let uncovered = tier_gates_run_nowhere(&registered, &runs, tier);
+    // 5. Every tier's gates run: each is proven by a falsifier job (section 4),
+    //    and the proof's baseline IS the gate's verdict, which `suite-verdict`
+    //    (`harness --assemble`) requires green with the exact assertion count.
+    //    The release no longer runs a gate a second time as a `--tier` line.
+    for (line_no, r) in runs.iter().enumerate() {
+        for line in r.lines() {
+            let t: Vec<&str> = line.split_whitespace().collect();
+            if t.contains(&"harness")
+                && t.contains(&"--tier")
+                && !line.contains("--verify-falsifiers")
+            {
+                panic!(
+                    "release run step {line_no} runs a gate a second time as a tier line \
+                     (`{}`): its falsifier proof's baseline is its verdict",
+                    line.trim()
+                );
+            }
+        }
+    }
+}
+
+/// A tag run proves every gate cold, and only a dispatched release check may
+/// reuse a proof. `FALSIFIER_MODE` is `--all` on a `v*` tag and `--reuse`
+/// otherwise; `ASSEMBLE_COLD` makes `suite-verdict` refuse any proof not taken
+/// cold on a tag. Both are workflow-level, so no job can choose its own.
+#[test]
+fn the_tag_run_proves_every_gate_cold() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
+        .expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let env = doc.get("env").expect("release.yml has a workflow env");
+    assert_eq!(
+        env.get("FALSIFIER_MODE").and_then(|v| v.as_str()),
+        Some("${{ startsWith(github.ref, 'refs/tags/v') && '--all' || '--reuse' }}"),
+        "a tag run must prove every gate with nothing carried"
+    );
+    assert_eq!(
+        env.get("ASSEMBLE_COLD").and_then(|v| v.as_str()),
+        Some("${{ startsWith(github.ref, 'refs/tags/v') && '--require-cold' || '' }}"),
+        "a tag run's verdict must refuse a proof that was not taken cold"
+    );
+    let jobs = doc.get("jobs").and_then(|j| j.as_object()).unwrap();
+    for (name, job) in jobs {
+        if job
+            .get("env")
+            .is_some_and(|e| e.get("FALSIFIER_MODE").is_some() || e.get("ASSEMBLE_COLD").is_some())
+        {
+            panic!("{name} overrides the proof mode; it is workflow-level only");
+        }
+        for step in job
+            .get("steps")
+            .and_then(|s| s.as_array())
+            .into_iter()
+            .flatten()
+        {
+            if step.get("env").is_some_and(|e| {
+                e.get("FALSIFIER_MODE").is_some() || e.get("ASSEMBLE_COLD").is_some()
+            }) {
+                panic!("{name} overrides the proof mode in a step");
+            }
+        }
+    }
+    // The nightly never reuses: every proof it takes is cold.
+    let nightly = std::fs::read_to_string(root.join(".github/workflows/nightly-sweep.yml"))
+        .expect("read nightly-sweep.yml");
+    for line in nightly
+        .lines()
+        .filter(|l| l.contains("cargo run") && l.contains("--verify-falsifiers"))
+    {
         assert!(
-            uncovered.is_empty(),
-            "{tier} gate(s) that no release {tier} job runs: {uncovered:?} — add each to \
-             the `--only` list of one of the gate-* jobs that run `--tier {}`",
-            tier.to_ascii_lowercase()
+            line.contains("--all") && !line.contains("--reuse"),
+            "a nightly falsifier run must be cold: {line}"
         );
     }
+    assert!(
+        !nightly.contains("FALSIFIER_MODE"),
+        "the nightly has no reuse mode"
+    );
+}
+
+/// `--no-final-rebuild` leaves the tree's binaries as the last mutated run
+/// built them (the reverted source keeps a new mtime, so any cargo build
+/// recompiles it). So a job that passes it may run no binary of the tree
+/// after the proof step: only uploads and cache bounds follow.
+#[test]
+fn no_binary_runs_after_a_proof_that_skips_its_final_rebuild() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
+        .expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let jobs = doc.get("jobs").and_then(|j| j.as_object()).unwrap();
+    let mut seen = 0;
+    for (name, job) in jobs {
+        let steps = job
+            .get("steps")
+            .and_then(|s| s.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let Some(at) = steps.iter().position(|s| {
+            s.get("run")
+                .and_then(|r| r.as_str())
+                .is_some_and(|r| r.contains("--no-final-rebuild"))
+        }) else {
+            continue;
+        };
+        seen += 1;
+        for later in &steps[at + 1..] {
+            let uses = later.get("uses").and_then(|u| u.as_str()).unwrap_or("");
+            let run = later.get("run").and_then(|r| r.as_str()).unwrap_or("");
+            let ok = uses.starts_with("actions/upload-artifact@")
+                || run.trim() == "bash scripts/ci/bound-go-cache.sh";
+            assert!(
+                ok,
+                "{name}: a step after the `--no-final-rebuild` proof may run a binary \
+                 the last mutated run built: {later}"
+            );
+        }
+    }
+    assert!(
+        seen >= 5,
+        "found {seen} job(s) with --no-final-rebuild: the parse is wrong"
+    );
 }
 
 /// The release's proof verdict comes from the proofs of the SAME run.
@@ -1546,7 +1676,9 @@ fn the_release_verdict_comes_from_the_proofs_of_the_same_run() {
         .collect();
     match assemble.as_slice() {
         [line] => {
-            for flag in ["--require-cold", "--json", "--merged-out"] {
+            // `$ASSEMBLE_COLD` is `--require-cold` on a tag
+            // (`the_tag_run_proves_every_gate_cold` pins the expression).
+            for flag in ["$ASSEMBLE_COLD", "--json", "--merged-out"] {
                 if !line.contains(flag) {
                     problems.push(format!("suite-verdict's assemble line lacks `{flag}`"));
                 }
@@ -1626,6 +1758,19 @@ fn tier_gates_run_nowhere(
         .map(|(n, _)| n.clone())
         .filter(|n| !covered.iter().any(|c| c == n))
         .collect()
+}
+
+/// The gates every `--verify-falsifiers ... --only <list>` line of `text`
+/// names.
+fn falsifier_only_union(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| l.contains("--verify-falsifiers")) {
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        if let Some(i) = toks.iter().position(|t| *t == "--only") {
+            out.extend(toks[i + 1].split(',').map(str::to_string));
+        }
+    }
+    out
 }
 
 /// `(name, tier)` of every gate in the harness registry, parsed from source so
@@ -1765,10 +1910,18 @@ fn every_corpus_shard_and_every_t2_gate_runs_in_the_release_and_the_nightly() {
         name.starts_with("gate-") && !job_is_disabled(job) && needs.iter().any(|n| n == name)
     };
     let runs = expanded_runs(&doc, gating);
-    let uncovered = tier_gates_run_nowhere(&registered, &runs, "T2");
+    // The release runs each T2 gate as the baseline of its falsifier proof,
+    // which is its verdict (`suite-verdict`), in a job `release:` waits on.
+    let proven = falsifier_only_union(&runs.join("\n"));
+    let uncovered: Vec<&String> = registered
+        .iter()
+        .filter(|(_, t)| t == "T2")
+        .map(|(n, _)| n)
+        .filter(|n| !proven.iter().any(|p| p == *n))
+        .collect();
     assert!(
         uncovered.is_empty(),
-        "T2 gate(s) that no enabled release job in `release: needs:` runs: {uncovered:?}"
+        "T2 gate(s) that no enabled release job in `release: needs:` proves: {uncovered:?}"
     );
     for shard in &shards {
         let proven = runs.iter().flat_map(|r| r.lines()).any(|l| {
@@ -1982,15 +2135,15 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             if job_is_disabled(job) {
                 continue;
             }
-            for step in job
-                .get("steps")
-                .and_then(|s| s.as_array())
-                .into_iter()
-                .flatten()
-            {
-                let run = step.get("run").and_then(|r| r.as_str()).unwrap_or("");
+            // A matrix job's legs are expanded (`--partition slice:${{ matrix.slice }}/N`).
+            let one = serde_json::json!({ "jobs": { name: job } });
+            for run in expanded_runs(&one, |_, _| true) {
                 for line in run.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
-                    if !(line.contains("nextest run") && line.contains("-p sky")) {
+                    // The sky crate's tests: `-p sky`, or the sky test archive
+                    // `build-tests` makes.
+                    if !(line.contains("nextest run")
+                        && (line.contains("-p sky") || line.contains("sky-tests.tar.zst")))
+                    {
                         continue;
                     }
                     let toks: Vec<&str> = line.split_whitespace().collect();
@@ -3441,7 +3594,9 @@ fn the_tier_budget_lists_match_the_job_graph() {
     let mut want_macos = std::collections::BTreeSet::new();
     for (name, job) in jobs {
         let name = name.as_str().to_string();
-        if name == "setup" || name == "ci-green" {
+        // `plan` is the tier's root: every job needs it and the budget
+        // ignores it (`IGNORE_JOBS`), as it ignores the fan-in.
+        if name == "setup" || name == "ci-green" || name == "plan" {
             continue;
         }
         let runs_on = job["runs-on"].as_str().unwrap_or("");
@@ -3541,8 +3696,10 @@ fn every_go_restoring_linux_job_reports_its_cache_state() {
             ));
         }
     }
+    // 17 since the 18 sky test jobs became one 12-leg matrix job (`test-sky`)
+    // running a nextest archive.
     assert!(
-        seen >= 20,
+        seen >= 15,
         "found {seen} go-linux restoring jobs; the parse is wrong"
     );
     let step = doc["jobs"]["ci-green"]["steps"]
@@ -4599,9 +4756,18 @@ const NIGHTLY_ONLY_COMMANDS: &[(&str, &str)] = &[
     ("type -P ", "tool presence probe with an install fallback"),
     (
         "cargo run -p xtask -- harness --verify-falsifiers --all",
-        "the release proves falsifiers in ten jobs split by --only; \
-         `the_release_workflow_is_the_full_suite` requires `--all` and that the \
-         union of the lists is every registered gate",
+        "the release proves falsifiers in the jobs `xtask ci-shards` packs, split \
+         by --only, with `$FALSIFIER_MODE` (`--all` on a tag); \
+         `the_release_workflow_is_the_full_suite` requires it and that the union \
+         of the lists is every registered gate",
+    ),
+    (
+        "cargo run -p xtask -- harness --tier ",
+        "a suite run of a tier's gates. The release runs every registered gate as \
+         the baseline of its falsifier proof, which `suite-verdict` requires green \
+         with the exact assertion count (the baseline IS the verdict, the same \
+         `classify`); `the_release_workflow_is_the_full_suite` requires the union of \
+         the release's falsifier lists to be the registry",
     ),
     (
         "cargo run -p xtask -- leak-gate --profile soak",
@@ -5927,4 +6093,145 @@ fn the_release_build_maps_the_paths_zig_compiles_into_c_debug_info() {
         "build-release-sky.sh must give zig an empty cache, so a start file cached by an \
          earlier build at another path cannot reach the binary"
     );
+}
+
+/// The `job -> group` map of `scripts/ci/ci-plan.py` (its JOB_GROUPS block).
+fn ci_plan_job_groups() -> std::collections::BTreeMap<String, String> {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let text =
+        std::fs::read_to_string(root.join("scripts/ci/ci-plan.py")).expect("read ci-plan.py");
+    let begin = text
+        .find("# JOB_GROUPS: BEGIN")
+        .expect("ci-plan.py has a JOB_GROUPS: BEGIN line");
+    let end = text
+        .find("# JOB_GROUPS: END")
+        .expect("ci-plan.py has a JOB_GROUPS: END line");
+    let mut out = std::collections::BTreeMap::new();
+    for line in text[begin..end].lines() {
+        let t = line.trim().trim_end_matches(',');
+        let Some((k, v)) = t.split_once(':') else {
+            continue;
+        };
+        let (k, v) = (k.trim().trim_matches('"'), v.trim().trim_matches('"'));
+        if k.is_empty() || k.contains(' ') || k.starts_with('#') || k == "JOB_GROUPS = {" {
+            continue;
+        }
+        out.insert(k.to_string(), v.to_string());
+    }
+    assert!(
+        out.len() > 30,
+        "parsed {} job group(s) from ci-plan.py",
+        out.len()
+    );
+    out
+}
+
+/// Every rust-ci job runs under exactly the group `scripts/ci/ci-plan.py`
+/// gives it, so the plan's `deselected` list (the only skips `ci-green`
+/// accepts) names exactly the jobs a pull request leaves out. A job missing
+/// from the map, or with another `if:`, fails here: otherwise a job could be
+/// skipped without the plan knowing, or run on a docs-only change the plan
+/// thinks it left out.
+#[test]
+fn every_rust_ci_job_runs_under_its_planned_group() {
+    let doc = read_workflow("rust-ci.yml");
+    let jobs = doc["jobs"].as_object().expect("jobs");
+    let groups = ci_plan_job_groups();
+    let mut problems = Vec::new();
+    for (name, job) in jobs {
+        let name = name.as_str();
+        if name == "plan" || name == "ci-green" {
+            continue;
+        }
+        let Some(g) = groups.get(name) else {
+            problems.push(format!("{name}: not in ci-plan.py JOB_GROUPS"));
+            continue;
+        };
+        let cond = job.get("if").and_then(|v| v.as_str());
+        let needs: Vec<String> = match &job["needs"] {
+            serde_json::Value::String(s) => vec![s.clone()],
+            serde_json::Value::Array(v) => v
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect(),
+            _ => vec![],
+        };
+        if g == "always" {
+            if cond.is_some() {
+                problems.push(format!("{name}: group `always` but has `if: {cond:?}`"));
+            }
+            continue;
+        }
+        let want = format!("needs.plan.outputs.{g} == 'true'");
+        if cond != Some(want.as_str()) {
+            problems.push(format!(
+                "{name}: `if:` is {cond:?}, the plan gives `{want}`"
+            ));
+        }
+        if !needs.iter().any(|n| n == "plan") {
+            problems.push(format!("{name}: does not `needs: plan`"));
+        }
+    }
+    for name in groups.keys() {
+        if !jobs.contains_key(name) {
+            problems.push(format!(
+                "ci-plan.py names `{name}`, which rust-ci.yml has no job for"
+            ));
+        }
+    }
+    // ci-green waits on the plan, and takes the skips it accepts from it.
+    let cg = &doc["jobs"]["ci-green"];
+    if !cg["needs"]
+        .as_array()
+        .is_some_and(|n| n.iter().any(|x| x == "plan"))
+    {
+        problems.push("ci-green does not need `plan`".into());
+    }
+    let reads = cg["steps"].as_array().into_iter().flatten().any(|s| {
+        s["env"]["DESELECTED"].as_str() == Some("${{ needs.plan.outputs.deselected }}")
+            && s["run"].as_str().is_some_and(|r| r.contains("DESELECTED"))
+    });
+    if !reads {
+        problems.push("ci-green does not read the plan's `deselected` output".into());
+    }
+    // The plan selects everything on main.
+    let plan_run = doc["jobs"]["plan"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !plan_run.contains("scripts/ci/ci-plan.py --event \"$EVENT\"") {
+        problems.push("the plan job does not run scripts/ci/ci-plan.py with the event".into());
+    }
+    assert!(
+        problems.is_empty(),
+        "rust-ci plan groups:\n  {}",
+        problems.join("\n  ")
+    );
+}
+
+/// A job takes a build artefact (the sky test archive, a gate binary) only
+/// from its OWN run. `actions/download-artifact` with `run-id` or
+/// `github-token` reads another run's artifact, which an untrusted run could
+/// have written; no CI workflow does that.
+#[test]
+fn build_artefacts_come_only_from_the_same_run() {
+    for file in ["rust-ci.yml", "release.yml"] {
+        let doc = read_workflow(file);
+        for (name, job) in doc["jobs"].as_object().expect("jobs") {
+            for step in job["steps"].as_array().into_iter().flatten() {
+                let uses = step["uses"].as_str().unwrap_or("");
+                if !uses.starts_with("actions/download-artifact@") {
+                    continue;
+                }
+                let w = &step["with"];
+                assert!(
+                    w.get("run-id").is_none() && w.get("github-token").is_none(),
+                    "{file}: {name} downloads an artifact of ANOTHER run: {step}"
+                );
+            }
+        }
+    }
 }

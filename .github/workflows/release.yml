@@ -21,6 +21,16 @@ env:
   # fails the build if a binary needs a newer symbol version than this.
   # Raise it only on purpose: it drops every distribution below it.
   SKY_GLIBC_FLOOR: '2.35'
+  # HOW EACH GATE IS PROVEN (CLAUDE.md §0.2.1). A tag run proves every gate
+  # cold (`--all`: nothing carried) and `suite-verdict` requires it
+  # (`--require-cold`). A dispatched release check passes `--reuse`: a gate's
+  # recorded proof (the committed ledger, written from main's tag runs) is
+  # reused only when its full input digest (the proof inputs, the runner image
+  # and tools, the toolchain) equals this checkout's exactly; every other gate
+  # is proven in this run. `workflows_parse::the_tag_run_proves_every_gate_cold`
+  # pins both expressions.
+  FALSIFIER_MODE: ${{ startsWith(github.ref, 'refs/tags/v') && '--all' || '--reuse' }}
+  ASSEMBLE_COLD: ${{ startsWith(github.ref, 'refs/tags/v') && '--require-cold' || '' }}
 
 concurrency:
   group: release
@@ -477,7 +487,7 @@ jobs:
 
   gate-core:
     runs-on: ubuntu-latest
-    # Workspace tests EXCEPT the `sky` crate, which runs in gate-core-sky-1..6,
+    # Workspace tests EXCEPT the `sky` crate, which runs in gate-core-sky (12 archive slices),
     # and the `ty` crate, which runs in gate-core-ty (v0.32.5: run 46975970320
     # was cancelled at 25 min in the ty unit tests, whose differentials over
     # the stdlib, the corpora and every example grew with #350; rust-ci.yml
@@ -499,7 +509,7 @@ jobs:
           postgres: 'true'
           neovim: 'true'
 
-      # `--exclude sky`: the sky crate runs in gate-core-sky-1..6 below, sliced
+      # `--exclude sky`: the sky crate runs in gate-core-sky (12 archive slices) below, sliced
       # by test with nextest. Doctests still run here (`cargo test` runs them;
       # nextest does not, and sky is bin-only, so it has none). `--exclude ty`:
       # gate-core-ty below.
@@ -537,41 +547,52 @@ jobs:
           SKY_LIVE_TESTS: require
         run: cargo test -p ty --locked
 
-  # gate-core-sky-1..6 — the `sky` crate's tests, split out of gate-core.
-  # `cargo nextest run -p sky --partition slice:k/6`: slice splits the whole
-  # sorted test list evenly across the six jobs, so a long binary such as
-  # spa_split_flow (81 tests, 25-40 min alone under `cargo test`) is spread
-  # across all of them. Disjoint and total by construction;
-  # tests/workflows_parse.rs checks the six slices are all present. The
-  # `serial-servers` group in rust/.config/nextest.toml still runs the
-  # fixed-port server tests one at a time within each job. The same split the
-  # per-commit `test-sky` jobs use (rust-ci.yml, at 9 slices).
-  #
-  # Why nine, measured (release runs 37545837777, 37594890617, 37713125127,
-  # 37752520304, all at five slices): the nextest execution summed over the
-  # five slices is 67-71 min per run (3997-4253 s); the slowest slice ran
-  # 968 s of tests, and its job took 22.0 min (gate-setup 1.6-4.2 min, test
-  # compile 1m40s-3m07s, then the tests). That is 27% headroom under the
-  # 30-min timeout, and v0.27.8 (run 37752520304) lost it: gate-core-sky-4
-  # spent 15 min in gate-setup's disk-reclaim step on a slow runner, then was
-  # cancelled at 30 min with 11.5 min of tests done (the re-run took 19.2).
-  # At nine slices the tests are ~8 min per slice (4253 s / 9 = 473 s), so
-  # with the ~6-7 min fixed setup + compile a slice job is ~14-16 min. The
-  # per-commit 9-slice test-sky jobs agree: their slowest job was 11.4 and
-  # 13.6 min (rust-ci runs 37711532703, 37750307576). That is >= 40% headroom
-  # under 30 min. Seven slices would put the slowest job at ~18 min, at the
-  # edge of that margin, so nine. Timeout stays 30.
-  #
-  # Why SIX since v0.27.9: the build-speed work made the tests faster. At nine
-  # slices the jobs took 268-429 s each, compile and setup included (release run
-  # 38858732165): about 29 min of tests in all, under 4 min per slice, behind a
-  # ~2.5 min compile that every slice repeats. Nine jobs of mostly fixed cost
-  # held nine of the 40 jobs that can run at once, and the release queued. Six
-  # slices are ~5 min of tests each (~8 min a job), still under a third of the
-  # 30-min timeout.
-  # The heavy `#[ignore]`d legs run in gate-app (`-- --ignored`), unchanged.
-  gate-core-sky-1:
+  # gate-build-tests — the sky crate's test binaries, compiled ONCE into a
+  # nextest archive, which the gate-core-sky legs download (this run's
+  # artifact only, `build_artefacts_come_only_from_the_same_run`). Each of the
+  # six slice jobs used to compile every sky test binary itself (from the
+  # release-profile cache, so the dev-profile dependencies were cold: 15-24 min
+  # per job in release run 51910210111). This job restores the dev-profile
+  # dependency cache rust-ci writes on main (`sky-linux`), restore only.
+  gate-build-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-linux
+          save-if: 'false'
+      - name: Archive the sky crate's tests (nextest)
+        working-directory: rust
+        run: cargo nextest archive -p sky --locked --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
+      - name: Retain the test archive for this run's slices
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sky-tests-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sky-tests.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # gate-core-sky — the sky crate's tests, in 12 nextest slices of the one
+  # archive (`--partition slice:k/12`, every slice once:
+  # `every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`).
+  gate-core-sky:
+    needs: gate-build-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -583,133 +604,23 @@ jobs:
         run: |
           set -euo pipefail
           curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 1/6 (nextest)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:1/6
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-core-sky-2:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
+      # `--extract-to .`: the archive's `target/` lands where the build job
+      # had it (the workspace path is the same on every runner), so the
+      # compile-time `env!("CARGO_BIN_EXE_sky")` path the tests carry (142
+      # uses) names a binary that exists here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          postgres: 'true'
-          install-compiler: 'false'
-      - name: Install cargo-nextest (prebuilt binary)
-        run: |
-          set -euo pipefail
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 2/6 (nextest)
+          name: sky-tests-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archive
+      - name: sky crate tests, slice ${{ matrix.slice }}/12 (nextest archive)
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:2/6
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/12
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
-
-  gate-core-sky-3:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          install-compiler: 'false'
-      - name: Install cargo-nextest (prebuilt binary)
-        run: |
-          set -euo pipefail
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 3/6 (nextest)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:3/6
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-core-sky-4:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          install-compiler: 'false'
-      - name: Install cargo-nextest (prebuilt binary)
-        run: |
-          set -euo pipefail
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 4/6 (nextest)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:4/6
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-core-sky-5:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          install-compiler: 'false'
-      - name: Install cargo-nextest (prebuilt binary)
-        run: |
-          set -euo pipefail
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 5/6 (nextest)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:5/6
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-core-sky-6:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          install-compiler: 'false'
-      - name: Install cargo-nextest (prebuilt binary)
-        run: |
-          set -euo pipefail
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 10 https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-      - name: sky crate tests, slice 6/6 (nextest)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo nextest run -p sky --locked --partition slice:6/6
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-
-
 
   # gate-corpus — the corpus gates, coerce-floor and the live-doc examples,
   # split out of gate-core (see its comment) so both finish inside a ceiling.
@@ -746,6 +657,24 @@ jobs:
       # run at n and 4n (growth ratio <= 6, mallocs per element within a
       # budget, no erased cons on a typed tail, 3 s ceiling). A return to an
       # O(n^2) List/Dict/String path goes red here, on any runner.
+      # Denominator + ledger + config-migration ratchets. These do not test the
+      # compiler; they assert that the coverage + config-migration claims shipped
+      # alongside it are still true and still current. `config-migration --check`
+      # is the legacy→withX migration census (§0.2.1 step 2); it runs in no
+      # per-commit job, so a release is the only place it is gated. They ran in
+      # a falsifier job before `xtask ci-shards` generated those; this job
+      # already builds the release xtask. `ci-shards --check`: the falsifier
+      # jobs are the ones the measured costs and the registry give.
+      - name: Coverage ratchets and the falsifier job plan
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          cargo run --release --locked -q -p xtask -- denominators --check
+          cargo run --release --locked -q -p xtask -- coverage-ledger --check
+          cargo run --release --locked -q -p xtask -- config-migration --check
+          cargo run --release --locked -q -p xtask -- config-surface --check
+          cargo run --release --locked -q -p xtask -- ci-shards --check
+
       - name: Collection perf gate (xtask perf-gate)
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- perf-gate
@@ -776,114 +705,6 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # The T1 shards need postgres + neovim because T1 includes the lsp gate and
-  # the postgres-arm gates. Caches are restore-only (main writes them).
-  # gate-t1-N — the T1 gate harness, SHARDED 4 ways by `--only`. Its 30 gates
-  # run one after another inside one harness, and their budgets sum to ~413 min;
-  # as ONE job it passed a 40-min and then a 75-min ceiling at v0.25.18 (runs
-  # 36111406977 and 36122173135, cancelled with no verdict). The shards run in
-  # parallel. `workflows_parse::the_release_workflow_is_the_full_suite` fails if
-  # a T1 gate is in no shard. The harness prints each gate's verdict as it ends.
-  # Shard 1 holds what were shards 1 and 4 (conformance + verify-cli, 256 s;
-  # the corpus, runtime-safety and census gates, 159 s; release run
-  # 38764879819): two jobs of mostly setup became one of ~9 minutes. v0.33.0
-  # split the runtime-safety gates out again as gate-t1-4, since their budgets
-  # (with runtime-stack-guards) took shard 1 past its job timeout.
-  gate-t1-1:
-    runs-on: ubuntu-latest
-    # The harness runs this job's gates one after another: their summed budget
-    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
-    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # v0.33.0: kernel-shape, strict-runtime-narrowing, fuzz-decoder-seeds and
-    # runtime-stack-guards took the summed budget to 275 min (290 with setup),
-    # so the runtime-safety gates moved to gate-t1-4. What stays budgets
-    # 8,700 s = 145 min; with 15 min of setup the job needs 160.
-    timeout-minutes: 160
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          neovim: 'true'
-      - name: Gate harness (T1 shard 1/4 — conformance, verify-cli, corpus, census)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only conformance,verify-cli,roundtrip,sky-fmt-check,reject,stdlib-bodies,shared-world,corpus-manifest,corpus-reject,corpus-emit-shape,coverage-ledger,config-surface,kernel-members,config-migration,config-migrate
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-t1-2:
-    runs-on: ubuntu-latest
-    # The harness runs this job's gates one after another: their summed budget
-    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
-    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # v0.28.0 adds the Std.Ai T1 gates (ai-train-resume 600 s,
-    # ai-train-exactly-once 600 s, ai-serve-hot-load 300 s, five device and
-    # streaming gates at 120 s) and fmt-clean (120 s): 7,320 s + 15 min = 137.
-    # v0.33.0 P15b adds illtyped (900 s) and spa-forge (1,200 s): 9,420 s
-    # + 15 min = 172. v0.33.0 P16 adds oracle (900 s; 22 s measured on a developer
-    # laptop): 10,320 s + 15 min = 187. v0.33.0 P3c adds xwing-vectors
-    # (180 s): 10,500 s + 15 min = 193.
-    timeout-minutes: 195
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          neovim: 'true'
-      - name: Gate harness (T1 shard 2/4 — sky-verify, sky-suites, lsp, Std.Ai, fmt-clean)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only sky-verify,sky-suites,lsp,ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,spa-wasm-server-only,fmt-clean,illtyped,spa-forge,oracle,xwing-vectors
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-t1-3:
-    runs-on: ubuntu-latest
-    # The harness runs this job's gates one after another: their summed budget
-    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
-    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    timeout-minutes: 135
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          neovim: 'true'
-      - name: Gate harness (T1 shard 3/4 — Layer-2 apps and CLI verbs)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only apps-bundled,cli-verbs,apps-ledger,apps-dispatch,apps-dispatch-destructive,apps-relay,config-matrix,build-growth-linear
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  gate-t1-4:
-    runs-on: ubuntu-latest
-    # The harness runs this job's gates one after another: their summed budget
-    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
-    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # v0.33.0: the runtime-safety gates, moved out of gate-t1-1 when
-    # runtime-stack-guards took it past its timeout. They budget 7,800 s =
-    # 130 min; with 15 min of setup the job needs 145.
-    timeout-minutes: 145
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-          neovim: 'true'
-      - name: Gate harness (T1 shard 4/4 — runtime safety and runtime narrowing)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only strict-runtime-narrowing,runtime-stack-guards,fuzz-decoder-seeds,kernel-shape,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,periodic-loops-recover-per-cycle,live-time-every-mutex-survives-a-panic,jobs-complete-failure-is-reported
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-
   # gate-leak — the memory and CPU leak gate (docs/tooling/leak-gate.md) with
   # more cycles than the per-commit form: the harness gate `leak-idle` (the
   # short profile, T1, with its proof), the `release` profile (8 measured rounds
@@ -901,12 +722,12 @@ jobs:
           postgres: 'true'
       # The falsifier proof runs first, so a red proof stops the job before
       # the longer runs. `suite-verdict` checks the proof it records.
+      # The proof's baseline IS the gate's verdict (`suite-verdict` requires
+      # it green with the exact assertion count), so the gate is not run a
+      # second time on its own.
       - name: Falsifier verification (leak-idle)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only leak-idle
-      - name: Gate harness (T1 — leak-idle, the short leak gate)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t1 --only leak-idle
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --only leak-idle
       - name: 'Gate — leak gate, release profile (more sessions and cycles)'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- leak-gate --profile release
@@ -957,121 +778,21 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # gate-t2-corpus — the behavioural corpus, as its four shard gates
-  # (`corpus-1` … `corpus-4`, each the cases whose index is k mod 4). This is
-  # the tier that caught the v0.21.0 `record_update` codegen regression the
-  # MORNING AFTER the release, because it ran ONLY in the nightly (§0.2.1). It
-  # `go build`s AND RUNS every combinatorial fixture. The whole corpus ran in
-  # 422 s at 530 cases (release run 38922351710), so the four shards share one
-  # runner; a shard gate per job is the step to take if that stops holding.
-  # The OTHER T2 gates run in gate-t2-rest. Its proofs are checked by
-  # `suite-verdict`, against the proofs this run's falsifier jobs took.
-  gate-t2-corpus:
-    runs-on: ubuntu-latest
-    # Four shard budgets of 1200 s (registry.rs). The harness runs this job's
-    # gates one after another: their summed budget plus ~15 min of setup must
-    # fit, or a slow gate ends as a cancelled job instead of a harness verdict
-    # (G-18; `e2e_scripts_are_gated.rs` checks it). 80 + 15 = 95.
-    timeout-minutes: 95
-    env:
-      GO_CACHE_BUDGET_MB: '4096'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-
-      - name: Gate harness (T2 — corpus shards 1-4, build+run every fixture)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-1,corpus-2,corpus-3,corpus-4
-
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  # gate-t2-rest — the remaining T2 gates: spa-diff-fuzz, corpus-isolation,
-  # corpus-witness, apps-fieldbook, build-new-dir-compiles-nothing,
-  # ai-device-partition. Union with gate-t2-corpus = the whole T2 tier. spa-diff-fuzz + apps-fieldbook drive the installed compiler
-  # (sky-out/sky), which the composite installs. Proofs: `suite-verdict`.
-  gate-t2-rest:
-    runs-on: ubuntu-latest
-    # The harness runs this job's gates one after another: their summed budget
-    # plus ~15 min of setup must fit, or a slow gate ends as a cancelled job
-    # instead of a harness verdict (G-18; `e2e_scripts_are_gated.rs` checks it).
-    # 4,800 s of budgets (ai-device-partition 600 s since v0.28.0) + 15 = 95.
-    timeout-minutes: 95
-    env:
-      GO_CACHE_BUDGET_MB: '4096'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-
-      - name: Gate harness (T2 — isolation / witness / spa-diff-fuzz / fieldbook / ai-device-partition)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t2 --only corpus-isolation,corpus-witness,spa-diff-fuzz,apps-fieldbook,build-new-dir-compiles-nothing,ai-device-partition
-
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
-
-  # gate-app — the Layer-2 app tier (T3) + the pre-release tier (T4).
-  # `apps-ledger-postgres` / `apps-dispatch-postgres` (T3) read the DSN below
-  # (the service container declared at job level); the values mirror
-  # nightly-sweep.yml's `harness-t3` job VERBATIM. T4 (`apps-ffi-scale`, the
-  # 76k-symbol FFI benchmark) is the pre-release tier whose whole purpose is to
-  # run exactly here.
+  # gate-app — the heavy `#[ignore]`d real-DB e2e leg of the sky crate. The
+  # T3 (Layer-2 app tier) and T4 gates that used to run here as tier lines are
+  # proven, and their baselines are their verdicts, in the falsifier jobs
+  # (`suite-verdict` requires every registered gate's baseline green with its
+  # exact assertion count, from this run), so they no longer run twice.
   gate-app:
     runs-on: ubuntu-latest
-    # T3 + T4 (the 76k-symbol FFI benchmark) + the heavy `#[ignore]`d real-DB
-    # leg the nightly runs with a 90-min ceiling. 75 keeps ~1.5x over the three.
-    # v0.33.0 P16 adds the T3 gate oracle-deep (135 s on a developer workstation, budget
-    # 2,400 s): 85.
-    timeout-minutes: 85
-    # T3 needs a REAL PostgreSQL. This service mirrors nightly-sweep.yml's
-    # `harness-t3` job VERBATIM (same image, credentials, health-check) so the
-    # DSN the gates read is the one that job already proves works. It is
-    # ADDITIONAL to the runner's PostgreSQL (resolved by the composite): that one
-    # backs the shared-cluster live tests via SKY_POSTGRES_BIN (each spins up its
-    # own cluster in a temp dir); this container backs the T3 DSN on
-    # localhost:5432.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: sky
-          POSTGRES_PASSWORD: sky
-          POSTGRES_DB: sky
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    # The `#[ignore]`d leg: a debug build of the sky tests (~6 min) and the
+    # run (822 s in release run 51837057282). 45 is about 1.6x.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-
-      # T3 — the Layer-2 app tier. Set the DSN on the STEP, not the job, so the
-      # earlier live tests — which stand up their OWN cluster via
-      # SKY_POSTGRES_BIN — are not handed this DSN.
-      - name: Gate harness (T3 — Layer-2 app tier on Postgres)
-        working-directory: rust
-        env:
-          SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-          DATABASE_URL: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: cargo run --release --locked -q -p xtask -- harness --tier t3
-
-      # T4 is the PRE-RELEASE tier — the one whose whole purpose is to run
-      # exactly here. Gate selection is exact tier equality, so the `--tier t1`
-      # line in gate-core cannot reach it. The Std.Ai.Device T4 gates need
-      # browsers, the device engines and a simulator, so they run in
-      # gate-ai-device-web and gate-ai-device-native instead.
-      - name: Gate harness (T4 — pre-release tier)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --only apps-ffi-scale
 
       # `ai_memory_pg_flow` needs the pgvector extension in the PostgreSQL the
       # gate-setup composite resolved (it does not install pgvector). The
@@ -1100,43 +821,25 @@ jobs:
         working-directory: .
         run: bash scripts/ci/bound-go-cache.sh
 
-  # ════════════════════════════════════════════════════════════════════════
-  # gate-falsifiers-1..10 — the falsifier verification. These runs ESTABLISH
-  # that each gate's declared mutation still reddens it, and `suite-verdict`
-  # requires every registered gate proven exactly once BY THIS RUN against this
-  # checkout's inputs (`harness --assemble`). `--all`: nothing is carried from
-  # the checked-in proof ledger, which the release no longer reads. The union of the
-  # `--only` lists is every gate the registry declares, bar the self-tests and
-  # a blocked gate, which have no baseline to falsify; the canary runs in every
-  # group. `workflows_parse::the_release_workflow_is_the_full_suite` checks the
-  # union, and that a gate split by `--mutation` runs every declared mutation.
-  #
-  # PACKING (measured per gate in release run 38764879819, baseline plus
-  # mutations): lsp 461 s, spa-diff-fuzz 382, apps-ffi-scale 346, build-growth
-  # 312, build-new-dir 308, config-matrix 236, conformance 220, corpus-reject
-  # 174, cli-verbs 155, kernel-members 134, apps-fleet 122, the rest under
-  # 110 s; 66 min in all, plus the corpus at 1,256 s. The old groups followed
-  # the tiers and ran 9-25 min; these are packed longest-first into about
-  # 9.5 min of proofs each, within three environment classes:
-  #   1-5  T1 and T4, the runner's PostgreSQL binaries (the apps-* T1 gates
-  #        stand up their own clusters); group 1 adds Neovim for `lsp`.
-  #   6-7  T2 and T3, the PostgreSQL service and its DSN (as gate-app).
-  #   8-9  the T2 behavioural corpus, one job per mutation (`--mutation`). Each
-  #        runs the baseline and one mutated build+run of every case; together
-  #        they are the whole proof, and neither records a partial one.
-  # ════════════════════════════════════════════════════════════════════════
+  # ci-shards: BEGIN (generated by `cargo run -p xtask -- ci-shards --write` from
+  # docs/perf/ci-gate-costs.json and the registry; `ci-shards --check` fails on any hand edit).
+  # 17 jobs, each at most 1200 s of planned proof work unless one gate costs
+  # more. `$FALSIFIER_MODE` is `--all` on a tag (cold) and `--reuse` on a
+  # dispatched release check (a proof is reused only on an exact full input
+  # digest). `--no-final-rebuild`: no step after the proofs runs a binary of the
+  # tree, so the rebuild after the last revert is not needed.
   gate-falsifiers-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Planned 3357 s of proofs (illtyped-deep 3357); 1.5x plus 6 min of setup.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-          neovim: 'true'
-      - name: Falsifier verification (group 1)
+      - name: Falsifier verification (falsifiers-1)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only lsp,erasure-path-uses-an-index,strict-runtime-narrowing,fuzz-decoder-seeds,console-analytics-queries-are-bounded,analytics-prune-errors-are-reported,apps-dispatch-destructive,roundtrip,sky-fmt-check,stdlib-bodies
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only illtyped-deep
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1147,18 +850,16 @@ jobs:
 
   gate-falsifiers-2:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Planned 1345 s of proofs (corpus-reject 1345); 1.5x plus 6 min of setup.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-          # apps-ffi-scale drives a cold `sky install` of the 76k-symbol FFI
-          # surface: restore the FFI module cache the nightly sweep writes.
-          go-cache-family: go-sweep
-      - name: Falsifier verification (group 2)
+      - name: Falsifier verification (falsifiers-2)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only apps-ffi-scale,config-surface,analytics-retention-survives-a-panic,apps-dispatch,corpus-manifest,illtyped,oracle,spa-forge
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-reject
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1169,16 +870,17 @@ jobs:
 
   gate-falsifiers-3:
     runs-on: ubuntu-latest
-    # Measured 2026-12-07 over 6 release runs: max 41 min. 60 keeps ~1.45x, as group 5.
-    timeout-minutes: 60
+    # Planned 1265 s of proofs (lsp 1265); 1.5x plus 6 min of setup.
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      - name: Falsifier verification (group 3)
+          neovim: 'true'
+      - name: Falsifier verification (falsifiers-3)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-growth-linear,runtime-stack-guards,kernel-members,kernel-shape,verify-cli,live-time-every-mutex-survives-a-panic,periodic-loops-recover-per-cycle,jobs-complete-failure-is-reported,config-migration,conformance,reject,coverage-ledger
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only lsp
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1189,16 +891,16 @@ jobs:
 
   gate-falsifiers-4:
     runs-on: ubuntu-latest
-    # Measured 2026-12-07 over 6 release runs: 45.2 min, cut at 45 on 2026-12-07. 66 keeps ~1.45x, as group 5.
-    timeout-minutes: 66
+    # Planned 1186 s of proofs (shared-world 1186); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      - name: Falsifier verification (group 4)
+      - name: Falsifier verification (falsifiers-4)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only config-matrix,cli-verbs,corpus-emit-shape,sky-verify,apps-ledger,apps-bundled,config-migrate,shared-world
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only shared-world
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1206,43 +908,19 @@ jobs:
           path: docs/coverage/falsifier-proofs.json
           if-no-files-found: error
           retention-days: 7
-      # Denominator + ledger + config-migration ratchets. These do not test the
-      # compiler; they assert that the coverage + config-migration claims shipped
-      # alongside it are still true and still current. `config-migration --check`
-      # is the legacy→withX migration census (§0.2.1 step 2); it runs in no
-      # per-commit job, so a release is the only place it is gated.
-      - name: Coverage ratchets
-        working-directory: rust
-        run: |
-          set -euo pipefail
-          cargo run --release --locked -q -p xtask -- denominators --check
-          cargo run --release --locked -q -p xtask -- coverage-ledger --check
-          cargo run --release --locked -q -p xtask -- config-migration --check
-          cargo run --release --locked -q -p xtask -- config-surface --check
 
   gate-falsifiers-5:
     runs-on: ubuntu-latest
-    # Measured 2026-12-03 over 6 release runs: max 37.8 min. 55 keeps ~1.45x.
-    # v0.33.0 P15b adds illtyped (~7 min), spa-forge (~1 min) and
-    # illtyped-deep (~15 min under its mutation, measured on a developer workstation).
-    # v0.33.0 P16 adds oracle (~2 min) and oracle-deep (~5.5 min) under
-    # their mutation.
-    # Release run 47447478191 ran out of its 100 min here: illtyped-deep alone
-    # took 47 min under its mutation, and the group summed to about 108 min.
-    # The group now keeps illtyped-deep, oracle-deep, sky-suites, apps-relay
-    # and xwing-vectors (about 69 min at that run's speed); illtyped, oracle
-    # and spa-forge moved to group 2, conformance, reject and coverage-ledger
-    # to group 3, shared-world to group 4 and corpus-reject to group 10, the
-    # groups with the most room (16 to 29 min in that run). Same setup.
-    timeout-minutes: 100
+    # Planned 1200 s of proofs (corpus-1 908, corpus-emit-shape 281, ai-device-decide 11, config-migrate 0, config-migration 0, corpus-manifest 0, roundtrip 0); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      - name: Falsifier verification (group 5)
+      - name: Falsifier verification (falsifiers-5)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only illtyped-deep,oracle-deep,sky-suites,apps-relay,xwing-vectors
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-1,corpus-emit-shape,ai-device-decide,config-migrate,config-migration,corpus-manifest,roundtrip
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1253,32 +931,16 @@ jobs:
 
   gate-falsifiers-6:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: sky
-          POSTGRES_PASSWORD: sky
-          POSTGRES_DB: sky
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    # Planned 1184 s of proofs (corpus-2 817, config-matrix 367); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      - name: Falsifier verification (group 6 — T2 and T3 on Postgres)
+      - name: Falsifier verification (falsifiers-6)
         working-directory: rust
-        env:
-          SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-          DATABASE_URL: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only spa-diff-fuzz,corpus-witness,corpus-isolation,apps-ledger-postgres,apps-fieldbook
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-2,config-matrix
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1289,7 +951,209 @@ jobs:
 
   gate-falsifiers-7:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Planned 1198 s of proofs (ai-device-partition 802, cli-verbs 365, apps-relay 28, coverage-ledger 3); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-7)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only ai-device-partition,cli-verbs,apps-relay,coverage-ledger
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-8:
+    runs-on: ubuntu-latest
+    # Planned 1187 s of proofs (build-growth-linear 785, apps-ffi-scale 328, spa-wasm-server-only 74); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+          go-cache-family: go-sweep
+      - name: Falsifier verification (falsifiers-8)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only build-growth-linear,apps-ffi-scale,spa-wasm-server-only
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-9:
+    runs-on: ubuntu-latest
+    # Planned 1200 s of proofs (oracle-deep 782, oracle 320, xwing-vectors 98); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-9)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only oracle-deep,oracle,xwing-vectors
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-10:
+    runs-on: ubuntu-latest
+    # Planned 1200 s of proofs (corpus-3 718, conformance 470, fmt-clean 12); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-10)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-3,conformance,fmt-clean
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-11:
+    runs-on: ubuntu-latest
+    # Planned 1199 s of proofs (build-new-dir-compiles-nothing 693, sky-suites 423, apps-dispatch 83); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-11)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only build-new-dir-compiles-nothing,sky-suites,apps-dispatch
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-12:
+    runs-on: ubuntu-latest
+    # Planned 1197 s of proofs (corpus-4 679, spa-forge 420, verify-cli 95, jobs-complete-failure-is-reported 3); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-12)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-4,spa-forge,verify-cli,jobs-complete-failure-is-reported
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-13:
+    runs-on: ubuntu-latest
+    # Planned 1200 s of proofs (illtyped 605, sky-verify 572, apps-bundled 23); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-13)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only illtyped,sky-verify,apps-bundled
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-14:
+    runs-on: ubuntu-latest
+    # Planned 1199 s of proofs (reject 571, runtime-stack-guards 306, kernel-members 281, erasure-path-uses-an-index 41); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-14)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only reject,runtime-stack-guards,kernel-members,erasure-path-uses-an-index
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-15:
+    runs-on: ubuntu-latest
+    # Planned 1198 s of proofs (corpus-witness 214, config-surface 211, corpus-isolation 187, periodic-loops-recover-per-cycle 161, ai-train-resume 147, analytics-prune-errors-are-reported 121, kernel-shape 107, ai-device-no-silent-fallback 50); 1.5x plus 6 min of setup.
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-15)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only corpus-witness,config-surface,corpus-isolation,periodic-loops-recover-per-cycle,ai-train-resume,analytics-prune-errors-are-reported,kernel-shape,ai-device-no-silent-fallback
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-16:
+    runs-on: ubuntu-latest
+    # Planned 774 s of proofs (ai-train-exactly-once 106, analytics-retention-survives-a-panic 104, apps-dispatch-destructive 65, live-time-every-mutex-survives-a-panic 63, stdlib-bodies 63, ai-serve-hot-load 49, ai-stream-pieces 49, ai-device-blob-allowlist 48, ai-device-digest 48, console-analytics-queries-are-bounded 45, fuzz-decoder-seeds 40, strict-runtime-narrowing 40, apps-ledger 35, sky-fmt-check 19); 1.5x plus 6 min of setup.
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          postgres: 'true'
+      - name: Falsifier verification (falsifiers-16)
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only ai-train-exactly-once,analytics-retention-survives-a-panic,apps-dispatch-destructive,live-time-every-mutex-survives-a-panic,stdlib-bodies,ai-serve-hot-load,ai-stream-pieces,ai-device-blob-allowlist,ai-device-digest,console-analytics-queries-are-bounded,fuzz-decoder-seeds,strict-runtime-narrowing,apps-ledger,sky-fmt-check
+      - name: Retain falsifier proof ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
+          path: docs/coverage/falsifier-proofs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-falsifiers-pg-1:
+    runs-on: ubuntu-latest
+    # Planned 1129 s of proofs (spa-diff-fuzz 815, apps-fleet 171, apps-dispatch-postgres 53, store-query-postgres 48, apps-ledger-postgres 33, apps-fieldbook 9); 1.5x plus 6 min of setup.
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16
@@ -1309,12 +1173,12 @@ jobs:
       - uses: ./.github/actions/gate-setup
         with:
           postgres: 'true'
-      - name: Falsifier verification (group 7 — T2 and T3 on Postgres)
+      - name: Falsifier verification (falsifiers-pg-1)
         working-directory: rust
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
           DATABASE_URL: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only build-new-dir-compiles-nothing,apps-fleet,apps-dispatch-postgres,store-query-postgres
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only spa-diff-fuzz,apps-fleet,apps-dispatch-postgres,store-query-postgres,apps-ledger-postgres,apps-fieldbook
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1323,72 +1187,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  gate-falsifiers-8:
-    runs-on: ubuntu-latest
-    # Two corpus shard gates, each a baseline and two mutated runs over a
-    # quarter of the cases: one and a half passes over the corpus in all.
-    # The baseline and both mutations of the whole corpus took 1,256 s in one
-    # job (release run 38764879819). About 1.5x with setup.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-      - name: Falsifier verification (group 8 — the T2 behavioural corpus, shards 1 and 2)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only corpus-1,corpus-2
-      - name: Retain falsifier proof ledger
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
-          path: docs/coverage/falsifier-proofs.json
-          if-no-files-found: error
-          retention-days: 7
-
-  gate-falsifiers-9:
-    runs-on: ubuntu-latest
-    # As group 8, for the other two shards.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-      - name: Falsifier verification (group 9 — the T2 behavioural corpus, shards 3 and 4)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only corpus-3,corpus-4
-      - name: Retain falsifier proof ledger
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
-          path: docs/coverage/falsifier-proofs.json
-          if-no-files-found: error
-          retention-days: 7
-
-  # gate-falsifiers-10 — the Std.Ai gates (v0.28.0) and fmt-clean: the T1
-  # training, serving, device and streaming gates and the T2
-  # ai-device-partition. The runner's PostgreSQL binaries, as groups 1-5. The
-  # device browser and simulator gates are proven in their own jobs.
-  gate-falsifiers-10:
-    runs-on: ubuntu-latest
-    # Measured 2026-12-07 over 6 release runs: max 42 min. 60 keeps ~1.45x, as group 5.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
-        with:
-          postgres: 'true'
-      - name: Falsifier verification (group 10 — Std.Ai and fmt-clean)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-train-resume,ai-train-exactly-once,ai-serve-hot-load,ai-device-decide,ai-device-no-silent-fallback,ai-device-digest,ai-stream-pieces,ai-device-blob-allowlist,ai-device-partition,spa-wasm-server-only,fmt-clean,corpus-reject
-      - name: Retain falsifier proof ledger
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
-          path: docs/coverage/falsifier-proofs.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Bound the Go caches before save
-        if: always()
-        working-directory: .
-        run: bash scripts/ci/bound-go-cache.sh
+  # ci-shards: END
 
   # gate-ai-local — the real managed engine with zero configuration, and a
   # draft model and named LoRA adapters on it (draft_and_named_adapters_on_
@@ -1577,16 +1376,13 @@ jobs:
       - name: Std.Ai.Device browser e2e (Chromium + WebKit, strict CSP, synthetic model)
         timeout-minutes: 25
         run: scripts/ai-device-e2e.sh
-      - name: Gate harness (T4 — the device privacy and strict-policy gates)
-        timeout-minutes: 25
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --only ai-device-privacy,ai-device-csp
-      # The privacy and strict-policy gates' falsifiers need these browsers
-      # and this engine, so they are proven here, not in a gate-falsifiers job.
+      # The privacy and strict-policy gates need these browsers and this
+      # engine, so they are proven here, not in a gate-falsifiers job. The
+      # proof's baseline is each gate's verdict (`suite-verdict`).
       - name: Falsifier verification (the device browser gates)
         timeout-minutes: 60
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-device-privacy,ai-device-csp
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only ai-device-privacy,ai-device-csp
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -1655,18 +1451,13 @@ jobs:
         env:
           SKY_LIVE_TESTS: require
         run: cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 --skip android
-      - name: Gate harness (T4 — the iOS simulator gate)
-        timeout-minutes: 30
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --only ai-device-ios-sim
+      # The proof's baseline is the gate's verdict (`suite-verdict`).
       - name: Falsifier verification (the iOS simulator gate)
         timeout-minutes: 40
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only ai-device-ios-sim
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only ai-device-ios-sim
       - name: Retain falsifier proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -2723,12 +2514,11 @@ jobs:
         working-directory: rust
         timeout-minutes: 45
         run: cargo run --release --locked -q -p xtask -- emit-diff --prepare-base
+      # The proof's baseline is the gate's verdict (`suite-verdict` requires it
+      # green with the exact assertion count): the gate is not run again.
       - name: Falsifier verification (emit-diff)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers --all --only emit-diff
-      - name: Gate harness (T4 - emit-diff, every project's emitted Go equals the base's)
-        working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --tier t4 --only emit-diff
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only emit-diff
       - name: Retain falsifier proof ledger
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -3261,7 +3051,9 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   suite-verdict:
     needs:
-      - gate-leak
+      # ci-shards: the generated falsifier jobs (`xtask ci-shards --check`
+      # fails when one is missing here), then the pinned ones.
+      # ci-shards-needs: BEGIN
       - gate-falsifiers-1
       - gate-falsifiers-2
       - gate-falsifiers-3
@@ -3272,6 +3064,15 @@ jobs:
       - gate-falsifiers-8
       - gate-falsifiers-9
       - gate-falsifiers-10
+      - gate-falsifiers-11
+      - gate-falsifiers-12
+      - gate-falsifiers-13
+      - gate-falsifiers-14
+      - gate-falsifiers-15
+      - gate-falsifiers-16
+      - gate-falsifiers-pg-1
+      # ci-shards-needs: END
+      - gate-leak
       - gate-ai-device-web
       - gate-ai-device-native
       - gate-emit-diff
@@ -3293,7 +3094,10 @@ jobs:
           path: proofs
       - name: Proof verdict (every registered gate proven in this run, against this checkout)
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --assemble ../proofs --require-cold --json ../suite-verdict/verdict.json --merged-out ../suite-verdict/falsifier-proofs.json
+        # `$ASSEMBLE_COLD` is `--require-cold` on a tag (every proof taken in
+        # this run with nothing carried) and empty on a dispatched check, which
+        # also accepts a proof reused on an exact full input digest.
+        run: cargo run --release --locked -q -p xtask -- harness --assemble ../proofs $ASSEMBLE_COLD --json ../suite-verdict/verdict.json --merged-out ../suite-verdict/falsifier-proofs.json
       - name: Regenerate the coverage ledger over the merged proofs (the ratchet must hold)
         run: |
           set -euo pipefail
@@ -3380,22 +3184,10 @@ jobs:
       - suite-verdict
       - gate-core
       - gate-core-ty
-      - gate-core-sky-1
-      - gate-core-sky-2
-      - gate-core-sky-3
-      - gate-core-sky-4
-      - gate-core-sky-5
-      - gate-core-sky-6
+      - gate-build-tests
+      - gate-core-sky
       - gate-corpus
-      - gate-t1-1
-      - gate-t1-2
-      - gate-t1-3
-      - gate-t1-4
-      - gate-leak
-      - gate-buildrun
-      - gate-t2-corpus
-      - gate-t2-rest
-      - gate-app
+      # ci-shards-release-needs: BEGIN
       - gate-falsifiers-1
       - gate-falsifiers-2
       - gate-falsifiers-3
@@ -3406,6 +3198,17 @@ jobs:
       - gate-falsifiers-8
       - gate-falsifiers-9
       - gate-falsifiers-10
+      - gate-falsifiers-11
+      - gate-falsifiers-12
+      - gate-falsifiers-13
+      - gate-falsifiers-14
+      - gate-falsifiers-15
+      - gate-falsifiers-16
+      - gate-falsifiers-pg-1
+      # ci-shards-release-needs: END
+      - gate-leak
+      - gate-buildrun
+      - gate-app
       - gate-ai-local
       - gate-ai-train
       - gate-ai-train-mlx
