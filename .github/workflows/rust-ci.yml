@@ -3409,17 +3409,19 @@ jobs:
   #
   # Expected ~500s here and ~630s there, both setup-independent, against 990s.
   # Predicted from this run's per-step numbers — the next run is the measurement.
+  # v0.34.5: two cost-balanced shards of `cargo test -p project`. The one job
+  # took 21 min 47 s against its 22 min timeout (cancelled once): setup ~80 s,
+  # `cargo build --workspace` 358 s, test compile 272 s, test run 589 s (rust-ci
+  # run 51833268807). The workspace build is not here any more: no project
+  # test runs a built binary, and the three macos-determinism shards build the
+  # workspace on macOS already. scripts/ci/project-test-shard.sh holds the
+  # split: shard 1 runs the three heaviest targets (306 s), shard 2 the lib,
+  # the doc tests and every other target, computed from tests/*.rs (283 s), and
+  # `--check` proves the two partition the targets. Expected ~11 min each, so
+  # the timeout goes DOWN to 18 (1.5x).
   macos-behaviour:
     runs-on: macos-latest
-    # Workspace build + project tests (the rt tests moved to macos-determinism
-    # on ci/speed). The stdlib conformance leg
-    # moved to `macos-conformance` at v0.27.0: with 42 suites the whole job ran
-    # past its 20 min limit (PR run 36641698044, cancelled at 20.5 min inside
-    # conformance; 1045-1074 s when it did finish). Measured without
-    # conformance: build 153-173 s + rt 263-285 s + project 253-297 s + setup
-    # ~60 s ≈ 14 min. Timeout = 1.5x (docs/ci-test-architecture-v2.md §8.2) = 21,
-    # rounded to 22. macOS minutes bill at 10x, so the bound is not generous.
-    timeout-minutes: 22
+    timeout-minutes: 18
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -3449,9 +3451,50 @@ jobs:
           workspaces: rust
           shared-key: sky-macos
           save-if: 'false'
-      - run: cargo build --workspace --locked
-      - name: Gate — project integration tests (go build regressions, 2nd platform)
-        run: cargo test -p project --locked
+      - name: Prove the project test shards partition the targets
+        working-directory: .
+        run: bash scripts/ci/project-test-shard.sh --check
+      - name: Gate — project integration tests, shard 1/2 (go build regressions, 2nd platform)
+        run: bash ../scripts/ci/project-test-shard.sh 1
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  macos-behaviour-2:
+    runs-on: macos-latest
+    timeout-minutes: 18
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-macos-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-macos
+          save-if: 'false'
+      - name: Gate — project integration tests, shard 2/2 (go build regressions, 2nd platform)
+        run: bash ../scripts/ci/project-test-shard.sh 2
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -3960,6 +4003,7 @@ jobs:
       - macos-determinism-3
       - macos-runtime
       - macos-behaviour
+      - macos-behaviour-2
       - macos-conformance
       - ai-local-live
       - ai-train-live
@@ -4028,7 +4072,7 @@ jobs:
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
           SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 test-sky test-sky-2 test-sky-3 test-sky-4 test-sky-5 test-sky-6 test-sky-7 test-sky-8 test-sky-9 test-sky-10 test-sky-11 test-sky-12 test-sky-13 test-sky-14 test-sky-15 test-sky-16 test-sky-17 test-sky-18 runtime-rt licence-gate-linux'
-          MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-conformance ai-train-mlx-live'
+          MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-determinism-3 macos-runtime macos-behaviour macos-behaviour-2 macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
           gh api \
