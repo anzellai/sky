@@ -1,4 +1,4 @@
-# Known limitations (v0.34.x)
+# Known limitations (v0.35.x)
 
 Active limitations users still hit at HEAD. Each entry explains the gap,
 why it exists, and the workaround. Closures across the v0.15 / v0.16 /
@@ -16,9 +16,9 @@ stable (other docs cite them), so a closed item's number is not reused.
 1. **No higher-kinded types.** No `Functor` / `Monad` / `Applicative`
    classes. Sky's type system is Hindley-Milner (intentional). Use
    concrete types and explicit `andThen` / `map` per ADT. A type variable
-   with type arguments (`m a`) warns `[W1019]` in v0.34.5 (its arguments
-   are ignored, so `m Int -> m String` means `m -> m`) and is the error
-   `[E1019]` from v0.35.0. A bind line in a
+   with type arguments (`m a`) is the error `[E1019]` (v0.35.0; the
+   warning `[W1019]` in v0.34.5, when its arguments were ignored, so
+   `m Int -> m String` meant `m -> m`). A bind line in a
    `let` block (`p <- e`, v0.32.0) chains with the `andThen` of the type of
    `e`, chosen when the program compiles: it needs no type class, and one
    block chains one type (`docs/language/syntax.md`, "Bind lines").

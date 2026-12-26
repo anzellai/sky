@@ -133,11 +133,13 @@ func NewStore() *Store {
 // middleware + dispatcher write here; /_sky/metrics + the dashboard
 // read here.
 //
-// Lazy-init via sync.Once so test packages can swap in a custom
-// store before the runtime touches the default.
+// Lazy-init so test packages can swap in a custom store before the
+// runtime touches the default. The pointer is atomic and the slow path
+// holds defaultStoreMu, so ResetDefault can run while a writer (a
+// Sub.every tick, a request) is still calling Default (#485).
 var (
-	defaultStore     *Store
-	defaultStoreOnce sync.Once
+	defaultStore   atomic.Pointer[Store]
+	defaultStoreMu sync.Mutex
 )
 
 // Default returns the process-wide telemetry store. Constructs on
@@ -145,21 +147,31 @@ var (
 // and inject it via the relevant middleware constructor.
 func Default() *Store {
 	stackhi.Guard()
-	defaultStoreOnce.Do(func() {
-		defaultStore = NewStore()
-	})
-	return defaultStore
+	if s := defaultStore.Load(); s != nil {
+		return s
+	}
+	defaultStoreMu.Lock()
+	defer defaultStoreMu.Unlock()
+	if s := defaultStore.Load(); s != nil {
+		return s
+	}
+	s := NewStore()
+	defaultStore.Store(s)
+	return s
 }
 
 // ResetDefault is a test-only helper to drop the global store and
 // force a fresh one on next Default(). Calling from production code
-// is a bug — it loses every counter / log / trace.
+// is a bug — it loses every counter / log / trace. It is safe against
+// a writer that is still running: the writer keeps the store it
+// loaded, and its next Default() builds the fresh one.
 func ResetDefault() {
-	if defaultStore != nil {
-		defaultStore.ClosePersistence()
+	defaultStoreMu.Lock()
+	old := defaultStore.Swap(nil)
+	defaultStoreMu.Unlock()
+	if old != nil {
+		old.ClosePersistence()
 	}
-	defaultStoreOnce = sync.Once{}
-	defaultStore = nil
 }
 
 // canonicaliseLabels turns a map[string]string into a sorted

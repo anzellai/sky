@@ -100,6 +100,13 @@ pub const SNAPSHOTS: &[Snapshot] = &[
         tsv: include_str!("../data/stdlib-exports-v0.34.4.tsv"),
         migration: "docs/migration/v0.34.md#new-stdlib-names",
     },
+    // v0.35.0 adds Elm's `Order` (`LT`, `EQ`, `GT`) and `compare` to
+    // `Sky.Core.Basics` (#456): a name new since v0.34.5 names it.
+    Snapshot {
+        release: "v0.34.5",
+        tsv: include_str!("../data/stdlib-exports-v0.34.5.tsv"),
+        migration: "docs/migration/v0.35.md#new-stdlib-names",
+    },
 ];
 
 /// One parsed snapshot line.

@@ -13,7 +13,9 @@
 > change, old code and new code, as loud, loud at run time or silent:
 > https://github.com/anzellai/sky/tree/main/docs/migration (`v0.27.md`,
 > `v0.28.md`, `v0.29.md`, `v0.30.md`, `v0.31.md`, `v0.32.md`, `v0.33.md`,
-> `v0.34.md`).
+> `v0.34.md`, `v0.35.md`). In v0.35.0 `compare` returns Elm's `Order`
+> (`LT | EQ | GT`, no import) and `List.sortWith` takes an `Order` comparator:
+> `List.sortWith (\a b -> compare a.age b.age) people`.
 > What a version number promises, and which modules are experimental:
 > https://github.com/anzellai/sky/blob/main/docs/policy/stability.md.
 > Numeric instantiation and function application follow the rules in

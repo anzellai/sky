@@ -67,6 +67,7 @@ module Sky.Core.List exposing
     , sortWith
     )
 
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Ffi as Ffi
 
 
@@ -117,14 +118,39 @@ sortBy =
     Ffi.kernel "List_sortBy"
 
 
--- | `sortWith cmp list` — stable sort by a custom comparator. `cmp a b`
--- returns a negative `Int` when `a` precedes `b`, positive when it follows,
--- `0` when equal (same contract as `Basics.compare` rendered to an `Int`).
+-- | `sortWith cmp list` — stable sort by a custom comparator (Elm's
+-- `List.sortWith`). `cmp a b` returns `LT` when `a` precedes `b`, `GT` when
+-- it follows and `EQ` when the two keep their order:
+--
+--     List.sortWith (\a b -> compare a.age b.age) people
+--     List.sortWith (\a b -> compare b.score a.score) players -- descending
+--
+-- Before v0.35.0 the comparator returned an `Int`; such a comparator is now a
+-- type error (`Int` is not `Order`). Write `compare x y` in its place.
 --
 -- Cost: O(n log n); a stable sort into a new list.
-sortWith : (a -> a -> Int) -> List a -> List a
-sortWith =
-    Ffi.kernel "List_sortWith"
+sortWith : (a -> a -> Order) -> List a -> List a
+sortWith cmp list =
+    sortWithInt (\x y -> orderToInt (cmp x y)) list
+
+
+orderToInt : Order -> Int
+orderToInt o =
+    case o of
+
+        LT ->
+            -1
+
+        EQ ->
+            0
+
+        GT ->
+            1
+
+
+sortWithInt : (a -> a -> Int) -> List a -> List a
+sortWithInt =
+    Ffi.kernel "List_sortWithInt"
 
 
 -- | `foldr fn acc list` — right fold: `fn a0 (fn a1 (… (fn aN acc)))`.

@@ -27,14 +27,14 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `weaker` | 0 |
 | corpus units | 177 |
 | stdlib modules (denominator) | 147 |
-| stdlib entries (denominator) | 3618 |
+| stdlib entries (denominator) | 3620 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
-| stdlib modules imported by nothing | 9 | 6.1% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1144 | 31.6% |
+| stdlib modules imported by nothing | 8 | 5.4% |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1145 | 31.6% |
 | symbols unreferenced under the generous rule | 1023 | 28.3% |
 | stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
@@ -57,16 +57,17 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 
 | table | entries |
 |---|---|
-| stdlib modules owned by exactly one `examples/*` | 28 |
-| stdlib modules owned by exactly one unit of any role | 19 |
+| stdlib modules owned by exactly one `examples/*` | 29 |
+| stdlib modules owned by exactly one unit of any role | 20 |
 | sky.toml sections owned by exactly one unit | 3 |
-| **lost if `examples/` retired** — modules | **1** |
+| **lost if `examples/` retired** — modules | **2** |
 | **lost if `examples/` retired** — config sections | **2** |
 
 ### Modules lost if `examples/` is retired
 
 | module | sole owner |
 |---|---|
+| `Sky.Core.Basics` | `examples/00-standard-libs` |
 | `Std.Csp` | `examples/08-notes-app` |
 
 ### Config sections lost if `examples/` is retired
@@ -156,7 +157,7 @@ None.
 | `skylive.session-sse-csrf` | skylive | Asserted | Falsified | stronger |
 | `stdlib.Sky.Config` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.Array` | stdlib | Asserted | Falsified | stronger |
-| `stdlib.Sky.Core.Basics` | stdlib | None | Falsified | stronger |
+| `stdlib.Sky.Core.Basics` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.Bytes` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.Char` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.Crypto` | stdlib | Asserted | Falsified | stronger |

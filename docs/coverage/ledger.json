@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2438,
+      "expected_assertions": 2439,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -804,7 +804,7 @@
       "tier": "T1"
     },
     "reject": {
-      "expected_assertions": 142,
+      "expected_assertions": 144,
       "falsifier_mutation": "reject.neutralise-axis",
       "falsifier_proven": true,
       "summary": "every file in the reject corpus is rejected by the type checker",
@@ -837,7 +837,7 @@
       "tier": "T1"
     },
     "shared-world": {
-      "expected_assertions": 216,
+      "expected_assertions": 218,
       "falsifier_mutation": "shared-world.inject-divergence",
       "falsifier_proven": true,
       "summary": "whole-program vs shared-world: identical verdicts, per item",
@@ -994,10 +994,12 @@
         "[i18n]": "examples/78-i18n-booking"
       },
       "stdlib_modules": {
+        "Sky.Core.Basics": "examples/00-standard-libs",
         "Std.Csp": "examples/08-notes-app"
       }
     },
     "stdlib_modules_examples_only": {
+      "Sky.Core.Basics": "examples/00-standard-libs",
       "Sky.Core.Process": "examples/17-skymon",
       "Sky.Core.Random": "examples/18-job-queue",
       "Sky.Core.Regex": "examples/35-composite-generics",
@@ -1028,6 +1030,12 @@
       "Std.Ui.Transition": "examples/26-ui-showcase"
     },
     "stdlib_modules_repo_wide": {
+      "Sky.Core.Basics": {
+        "path": "examples/00-standard-libs",
+        "units": [
+          "examples/00-standard-libs"
+        ]
+      },
       "Std.Admission": {
         "path": "rust/crates/sky/tests/spa_split_flow.rs",
         "units": [
@@ -1152,7 +1160,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3618,
+    "stdlib_entries": 3620,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -3490,6 +3498,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "examples/00-standard-libs (retained; tests/ suite run by gate `sky-verify`)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "gate `corpus`",
             "class": "Falsified",
             "strength": 4
@@ -3498,9 +3511,15 @@
         "strength": 4
       },
       "cover_today": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Asserted",
+        "evidence": [
+          {
+            "by": "examples/00-standard-libs (built + run by the example sweep; owns a tests/ suite with real assertions)",
+            "class": "Asserted",
+            "strength": 3
+          }
+        ],
+        "strength": 3
       },
       "description": "the Sky.Core.Basics public API",
       "id": "stdlib.Sky.Core.Basics",
@@ -21488,9 +21507,8 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 9,
+      "count": 8,
       "modules": [
-        "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
@@ -21500,7 +21518,7 @@
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 6.1
+      "pct_of_denominator": 5.4
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -21553,10 +21571,11 @@
           ]
         },
         "Sky.Core.Basics": {
-          "count": 7,
+          "count": 8,
           "symbols": [
             "always",
             "clamp",
+            "compare",
             "fst",
             "identity",
             "not",
@@ -21628,12 +21647,6 @@
           "count": 1,
           "symbols": [
             "requiredAt"
-          ]
-        },
-        "Sky.Core.List": {
-          "count": 1,
-          "symbols": [
-            "sortWith"
           ]
         },
         "Sky.Core.Maybe": {
@@ -23189,10 +23202,12 @@
           ]
         },
         "Sky.Core.Basics": {
-          "count": 7,
+          "count": 9,
           "symbols": [
+            "Order",
             "always",
             "clamp",
+            "compare",
             "fst",
             "identity",
             "not",
@@ -23274,12 +23289,6 @@
           "count": 1,
           "symbols": [
             "requiredAt"
-          ]
-        },
-        "Sky.Core.List": {
-          "count": 1,
-          "symbols": [
-            "sortWith"
           ]
         },
         "Sky.Core.Maybe": {
@@ -24931,7 +24940,7 @@
           ]
         }
       },
-      "count": 1144,
+      "count": 1145,
       "pct_of_denominator": 31.6
     }
   },
@@ -25395,9 +25404,9 @@
       "db_drivers": [],
       "gate": null,
       "id": "examples/00-standard-libs",
-      "modules_imported": 19,
+      "modules_imported": 20,
       "path": "examples/00-standard-libs",
-      "refs_generous": 153,
+      "refs_generous": 154,
       "refs_qualified": 148,
       "role": "Example",
       "sky_files": 2,
@@ -27256,10 +27265,10 @@
       "id": "tests/conformance",
       "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1089,
-      "refs_qualified": 1062,
+      "refs_generous": 1090,
+      "refs_qualified": 1063,
       "role": "Conformance",
-      "sky_files": 75,
+      "sky_files": 74,
       "sky_toml_sections": []
     }
   ]

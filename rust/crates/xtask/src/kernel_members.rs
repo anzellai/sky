@@ -70,9 +70,34 @@ fn internal_runtime_bases(module: &str) -> &'static [&'static str] {
         // never `Basics.add`. `toString`/`compare`/etc. that ARE members stay in
         // the tables; only the operator kernels are internal here.
         "Basics" => &[
-            "add", "sub", "mul", "fdiv", "idiv", "pow", "eq", "ord", "neq", "lt", "gt", "lte",
-            "gte", "and", "or", "append", "cons", "apL", "apR", "composeL", "composeR",
+            "add",
+            "sub",
+            "mul",
+            "fdiv",
+            "idiv",
+            "pow",
+            "eq",
+            "ord",
+            "neq",
+            "lt",
+            "gt",
+            "lte",
+            "gte",
+            "and",
+            "or",
+            "append",
+            "cons",
+            "apL",
+            "apR",
+            "composeL",
+            "composeR",
+            // v0.35.0: the Int order behind the Sky-source `compare` (which
+            // returns an `Order`); `Ffi.kernel "Basics_compareInt"`.
+            "compareInt",
         ],
+        // v0.35.0: the Int-comparator sort behind the Sky-source
+        // `List.sortWith` (an `Order` comparator).
+        "List" => &["sortWithInt"],
         // `Dict_map2T` is the typed variant of a `map2` the surface never
         // exposes (no bare `rt.Dict_map2`); it is internal dispatch.
         // `Dict_getProbeT` / `Dict_memberProbeT` are the typed-map twins the

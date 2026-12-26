@@ -3334,10 +3334,12 @@ func anyNaN(a, b any) bool {
 // FFI call returned `any` of either side; the HM checker would
 // normally reject this in pure Sky source. Classified `Comparison-
 // Mismatch` at the top-level recover (Cycle 6 PC).
-// Basics_compare — Sky's Prelude `compare : a -> a -> Int` (LT=-1, EQ=0, GT=1).
-// The any-dispatch shim the emitter targets (`rt.Basics_compare`); reuses the
+// Basics_compareInt — the order of two comparable values as an Int (LT=-1,
+// EQ=0, GT=1). Since v0.35.0 Sky's `compare` is Sky source in
+// `Sky.Core.Basics` and returns an `Order`; it maps this Int
+// (`Ffi.kernel "Basics_compareInt"`). Reuses the
 // shared `cmp` (numbers / strings / chars / tuples / lists lexicographic).
-func Basics_compare(a, b any) any { return cmp(a, b) }
+func Basics_compareInt(a, b any) any { return cmp(a, b) }
 
 // cmp is the ordering `<` / `>` / `compare` use: it PANICS on a pair it cannot
 // order, because a mis-typed comparison reaching here in well-typed Sky is a
@@ -8979,7 +8981,7 @@ func Io_writeString(args ...any) any {
 // Now it shares the ordering dispatch `cmp` already had, so `List.sort`,
 // `List.sortBy`, `<`, `>` and `compare` cannot disagree with each other.
 // SliceStable rather than Slice: equal elements keep their input order, which
-// makes the output deterministic and matches `List_sortBy` / `List_sortWith`.
+// makes the output deterministic and matches `List_sortBy` / `List_sortWithInt`.
 func List_sort(list any) any {
 	StackGuard()
 	items := asList(list)
@@ -9007,12 +9009,12 @@ func List_sortBy(keyFn any, list any) any {
 	return result
 }
 
-// List_sortWith(cmp, xs) — stable sort by a custom comparator (Elm's
-// List.sortWith). `cmp a b : Int` returns < 0 when a precedes b, > 0 when it
-// follows, 0 when equal — the same contract as the kernel's type signature
-// (`(a -> a -> Int) -> List a -> List a`) in Sky.Type.Constrain.Expression.
+// List_sortWithInt(cmp, xs) — stable sort by an Int comparator. `cmp a b :
+// Int` returns < 0 when a precedes b, > 0 when it follows, 0 when equal. Since
+// v0.35.0 Sky's `List.sortWith` takes an `Order` comparator and maps it to
+// this Int contract in Sky source (`Sky.Core.List.sortWith`).
 // SliceStable preserves input order for equal keys (matches List_sortBy).
-func List_sortWith(cmp any, list any) any {
+func List_sortWithInt(cmp any, list any) any {
 	StackGuard()
 	items := asList(list)
 	result := make([]any, len(items))

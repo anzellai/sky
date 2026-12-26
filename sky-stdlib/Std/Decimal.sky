@@ -80,6 +80,7 @@ module Std.Decimal exposing
 -- a type-shape so the constructor has a slot.
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.Error exposing (Error)
 import Sky.Ffi as Ffi
 
@@ -239,8 +240,26 @@ ceil d =
 
 
 -- ─── Comparison ────────────────────────────────────────────────────
-compare : Decimal -> Decimal -> Int
+-- | The order of two decimals by value (`compare 1.10 1.1` is `EQ`), as
+-- `List.sortWith` takes it: `List.sortWith (\a b -> Decimal.compare a.price
+-- b.price) items`. Before v0.35.0 it returned an `Int` (`-1`, `0`, `1`).
+compare : Decimal -> Decimal -> Order
 compare a b =
+    let
+        c = compareInt a b
+    in
+        if c < 0 then
+            LT
+
+        else if c > 0 then
+            GT
+
+        else
+            EQ
+
+
+compareInt : Decimal -> Decimal -> Int
+compareInt a b =
     Ffi.callPure "Decimal_compare" [ a, b ]
 
 

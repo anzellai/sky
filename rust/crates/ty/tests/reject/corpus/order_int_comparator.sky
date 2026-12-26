@@ -1,0 +1,25 @@
+-- gate: reject
+-- defect: an Int comparator passed to `List.sortWith` (written before v0.35.0)
+-- rust: reject [E2001] `List.sortWith` takes a comparator that returns an `Order`
+--
+-- v0.35.0 (#456): `compare` returns Elm's `Order` (`LT | EQ | GT`) and
+-- `List.sortWith` takes `a -> a -> Order`. A comparator that returns an
+-- `Int` is a type error whose hint shows `\a b -> compare a.age b.age`.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.List as List
+import Sky.Core.Error exposing (Error)
+import Std.Log exposing (println)
+
+
+byAge : { a | age : Int } -> { a | age : Int } -> Int
+byAge a b =
+    a.age - b.age
+
+
+main : Task Error ()
+main =
+    println
+        (String.fromInt
+            (List.length (List.sortWith byAge [ { age = 2 }, { age = 1 } ])))

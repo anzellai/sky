@@ -1,13 +1,18 @@
 name: Nix flake update
 
-# Weekly `nix flake update` as a pull request (v0.33.0, P1a). flake.lock pins
-# nixpkgs (the dev shell's Go, Rust and C toolchain, and the packages the Nix
-# build uses); a security fix in nixpkgs reaches Sky only when the lock moves.
-# A PR opened with the workflow token starts no `pull_request` run, so this
-# workflow dispatches rust-ci on the PR branch itself (a workflow_dispatch from
-# the workflow token does start a run; no stored token). The release gate builds both Nix
-# entry points (gate-nix), so a lock that breaks the build cannot merge or
-# ship unnoticed. Nothing is merged automatically.
+# Weekly `nix flake update` pushed to the branch chore/nix-flake-update
+# (v0.33.0, P1a). flake.lock pins nixpkgs (the dev shell's Go, Rust and C
+# toolchain, and the packages the Nix build uses); a security fix in nixpkgs
+# reaches Sky only when the lock moves. The repository does not let Actions
+# open a pull request ("GitHub Actions is not permitted to create or approve
+# pull requests"), so the job pushes the branch, dispatches rust-ci on it (a
+# workflow_dispatch from the workflow token does start a run; no stored
+# token) and prints the compare link in the job summary. A maintainer opens
+# the pull request: `gh pr create --head chore/nix-flake-update --base main
+# --title "chore(nix): weekly flake.lock update" --body "The weekly nix flake
+# update."`. The release gate builds both Nix entry points (gate-nix), so a
+# lock that breaks the build cannot merge or ship unnoticed. Nothing is merged
+# automatically.
 
 on:
   schedule:
@@ -28,7 +33,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      pull-requests: write
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -38,21 +42,24 @@ jobs:
           set -euo pipefail
           nix flake update
           git diff --stat -- flake.lock
-      - id: pr
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          branch: chore/nix-flake-update
-          delete-branch: true
-          commit-message: 'chore(nix): update flake.lock'
-          title: 'chore(nix): weekly flake.lock update'
-          body: |
-            The weekly `nix flake update` (.github/workflows/nix-flake-update.yml).
-
-            Per-commit CI (rust-ci, dispatched on this branch) checks this PR. The release gate builds both Nix entry
-            points (gate-nix) before any tag.
-          add-paths: flake.lock
-      - name: Run per-commit CI on the PR branch
-        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+      - name: Push the lock branch and run per-commit CI on it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run rust-ci.yml --repo "$GITHUB_REPOSITORY" --ref chore/nix-flake-update
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- flake.lock; then
+            echo "flake.lock is current: nothing to update." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c chore/nix-flake-update
+          git add flake.lock
+          git commit -q -m "chore(nix): update flake.lock"
+          # A bot branch rewritten by each run (never main).
+          git push --force origin HEAD:refs/heads/chore/nix-flake-update
+          gh workflow run rust-ci.yml --repo "$GITHUB_REPOSITORY" --ref chore/nix-flake-update
+          {
+            echo "Pushed \`chore/nix-flake-update\` and dispatched rust-ci on it."
+            echo "Open the pull request: https://github.com/$GITHUB_REPOSITORY/compare/main...chore/nix-flake-update"
+          } >> "$GITHUB_STEP_SUMMARY"

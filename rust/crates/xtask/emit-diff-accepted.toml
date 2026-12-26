@@ -6494,9 +6494,9 @@ reason = "#229 an annotated polymorphic def is a Go generic and a direct call in
 base_tag = "v0.32.4"
 project = "examples/00-standard-libs"
 file = "sky-out/main.go"
-old_sha256 = "9528b9393db3169a787a65eb2c1a14108053f7c28af0ff514ca57fc2ce88994f"
-new_sha256 = "d0c46b2e3fdec3390032558e6c55cdb251d259ece27d15a4c2900806fa3e1968"
-reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602"
+old_sha256 = "cef051e571f8cdc1846716edb56ce6df7c390fce1c73c43e0cdc0a5cd4b04125"
+new_sha256 = "959e05f990b4431c7ac65ed8ff84b481171a8eb0a2840468362a3102d8298968"
+reason = "#229 an annotated polymorphic def is a Go generic and a direct call instantiates it (doc 14 R12, lever 5.5): the header gains type parameters, a call names its type arguments, and a narrowing the erased slot needed goes; rust/crates/project/tests/generic_def_typed_emit.rs, coerce-floor 13748 -> 13602; re-pinned in v0.35.0: the suite's Decimal.compare test reads an Order (#456, tests/conformance/tests/OrderingConformanceTest.sky)"
 
 # 00-standard-libs: old func Sky_Test_ok(v_0 rt.SkyResult[any, any]) Sky_Test_TestResult {...
 #     new func Sky_Test_ok[T1 any, T2 any](v_0 rt.SkyResult[T1, T2]) Sky_Test_TestResult {...

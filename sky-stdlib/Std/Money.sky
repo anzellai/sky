@@ -89,6 +89,7 @@ module Std.Money exposing
     )
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.List as List
 import Sky.Core.String as String
@@ -726,11 +727,11 @@ allocate parts m =
 
 
 -- ─── Comparison ───────────────────────────────────────────────────
--- | The order of two amounts in one currency: `-1`, `0` or `1`. Two
--- currencies have no order: an `Err` naming both. To sort Money values in
--- one currency, sort by `amount` (`List.sortWith (\a b -> Decimal.compare
--- (Money.amount a) (Money.amount b))`).
-compare : Money -> Money -> Result Error Int
+-- | The order of two amounts in one currency: `LT`, `EQ` or `GT` (an `Int`
+-- before v0.35.0). Two currencies have no order: an `Err` naming both. To
+-- sort Money values in one currency, sort by `amount` (`List.sortWith (\a b
+-- -> Decimal.compare (Money.amount a) (Money.amount b))`).
+compare : Money -> Money -> Result Error Order
 compare a b =
     if eqCurrency (currency a) (currency b) then
         Ok (Dec.compare (amount a) (amount b))

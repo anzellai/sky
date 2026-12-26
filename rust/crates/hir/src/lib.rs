@@ -174,13 +174,13 @@ mod tests {
     /// every pattern position (a `case` arm, a `let` destructure, a lambda and
     /// a function parameter, a bind line). It used to resolve to nothing in
     /// silence, and only the exhaustiveness check (`[E3001]`) caught the
-    /// `case` arm. A near miss names the constructor it is close to, and
-    /// `LT` / `EQ` / `GT` say that Sky orders with an `Int`.
+    /// `case` arm. A near miss names the constructor it is close to, and a
+    /// name close to none gets no guess.
     #[test]
     fn unknown_pattern_constructor_is_a_name_error_in_every_position() {
         let src = "module Main exposing (main)\n\n\
                    type Wrap = Wrap Int\n\n\
-                   order n =\n    case n of\n        LT ->\n            1\n\n        _ ->\n            0\n\n\
+                   order n =\n    case n of\n        Below ->\n            1\n\n        _ ->\n            0\n\n\
                    param (Wrapp x) =\n    x\n\n\
                    lam =\n    \\(Wrop y) -> y\n\n\
                    destructure w =\n    let\n        (Wrup z) =\n            w\n    in\n    z\n\n\
@@ -195,13 +195,13 @@ mod tests {
             .filter(|d| d.code.0 == "E1001")
             .map(|d| d.message.as_str())
             .collect();
-        for name in ["LT", "Wrapp", "Wrop", "Wrup", "Wrep"] {
+        for name in ["Below", "Wrapp", "Wrop", "Wrup", "Wrep"] {
             let d = errs
                 .iter()
                 .find(|m| m.contains(&format!("Undefined name: {name}.")))
                 .unwrap_or_else(|| panic!("no [E1001] for `{name}`: {:?}", r.diagnostics));
-            if name == "LT" {
-                assert!(d.contains("no `Order` type"), "{d}");
+            if name == "Below" {
+                assert!(!d.contains("did you mean"), "{d}");
             } else {
                 assert!(d.contains("did you mean `Wrap`?"), "{d}");
             }
@@ -267,13 +267,14 @@ mod tests {
     #[test]
     fn correct_prelude_program_same_shape_still_resolves() {
         // The sibling positive: the SAME program shape with a real `Basics`
-        // export (`identity`) and enumerated kernel functions (`compare`, added
-        // by the ported `KERNEL_FUNCTIONS` table) resolves clean — the fix binds
+        // export (`identity`) and enumerated kernel functions (`modBy`, from
+        // the ported `KERNEL_FUNCTIONS` table) resolves clean — the fix binds
         // exactly the module's known functions, so nothing legitimate regresses.
+        // (`compare` is Sky source in `Sky.Core.Basics` since v0.35.0.)
         let src = "module Main exposing (main)\n\
                    import Sky.Core.Prelude exposing (..)\n\
                    import Std.Log exposing (println)\n\n\
-                   main =\n    println (String.fromInt (compare 1 2))\n";
+                   main =\n    println (String.fromInt (modBy 3 7))\n";
         let db = db_with(&[("Main", src)]);
         let m = db.module_by_name("Main").unwrap();
         let r = resolve(&db, m);

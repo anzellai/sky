@@ -2195,20 +2195,20 @@ pub static GATES: &[Gate] = &[
         summary: "the kernel-member tables + .sky exposing are a faithful superset of the runtime",
         // The mutation is the exact defect the gate exists to catch: a real
         // runtime-backed member dropped from `KERNEL_FUNCTIONS`. `RealMembers`
-        // still carries `sortWith` (from `List.sky` + the lower KERNEL_TABLE +
-        // `rt.List_sortWith`), so `KERNEL_FUNCTIONS[List] == RealMembers` breaks —
+        // still carries `sortBy` (from `List.sky` + the lower KERNEL_TABLE +
+        // `rt.List_sortBy`), so `KERNEL_FUNCTIONS[List] == RealMembers` breaks —
         // and had this shipped, the qualified-member reject would have wrongly
-        // refused `List.sortWith`. `KERNEL_FUNCTIONS` is compiled into xtask, so
+        // refused `List.sortBy`. `KERNEL_FUNCTIONS` is compiled into xtask, so
         // the harness's `rebuild_xtask` (falsify.rs) is what makes the mutation
         // observable — it is designed to rebuild before re-running the gate.
         mutations: Mutations::new(&[Mutation {
             id: "kernel-members.drop-a-real-member",
-            description: "delete `sortWith` from KERNEL_FUNCTIONS[List]; the tables \
+            description: "delete `sortBy` from KERNEL_FUNCTIONS[List]; the tables \
                           then under-cover the runtime and the superset assertion \
                           must go red",
             kind: MutationKind::ReplaceOnce {
                 path: "rust/crates/hir/src/kernel.rs",
-                from: "            \"sortWith\",\n",
+                from: "            \"sortBy\",\n",
                 to: "",
             },
         }]),

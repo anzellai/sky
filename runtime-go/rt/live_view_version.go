@@ -343,7 +343,12 @@ func (app *liveApp) applyEverySubsDiff(sess *liveSession, leaves []subT) {
 	done := sess.done
 	for i, reg := range start {
 		interval := time.Duration(startMs[i]) * time.Millisecond
-		go app.runTimeEveryReg(sess, reg, interval, reg.cancel, done)
+		app.everyWG.Add(1)
+		go func() {
+			defer recoverGoroutine("Sub.every timer")
+			defer app.everyWG.Done()
+			app.runTimeEveryReg(sess, reg, interval, reg.cancel, done)
+		}()
 	}
 }
 

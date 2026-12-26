@@ -54,6 +54,7 @@ func TestLiveFragmentEventReachesTheOnFragmentSub(t *testing.T) {
 		return Sub_batch([]any{Sub_every(60000, "Tick"), Sub_onFragment(func(f any) any { return "got:" + f.(string) })})
 	})
 	rr := postFragment(t, app, "sid-frag", "section-2")
+	stopEveryOnCleanup(t, app, "sid-frag")
 	if rr.Code != 200 {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
 	}
