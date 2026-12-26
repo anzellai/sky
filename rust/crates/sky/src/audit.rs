@@ -288,7 +288,7 @@ pub fn ensure_govulncheck() -> Result<PathBuf, String> {
                 "could not download {module} (`go mod download` failed: {}). `sky audit` needs \
                  network access once to install govulncheck, so nothing was checked. Run with \
                  --offline to report the app as not checked",
-                last_line(&out.stderr)
+                download_failure(&out.stdout, &out.stderr)
             ))
         }
     }
@@ -314,6 +314,25 @@ pub fn ensure_govulncheck() -> Result<PathBuf, String> {
     std::fs::write(&stamp, GOVULNCHECK_SUM)
         .map_err(|e| format!("write {}: {e}", stamp.display()))?;
     Ok(bin)
+}
+
+/// Why a `go mod download -json` failed. Go writes the cause to stdout, as
+/// the `Error` field of the module's JSON, and often nothing to stderr (#498),
+/// so the JSON comes first and stderr is the fallback.
+fn download_failure(stdout: &[u8], stderr: &[u8]) -> String {
+    let from_json = serde_json::Deserializer::from_slice(stdout)
+        .into_iter::<serde_json::Value>()
+        .filter_map(Result::ok)
+        .find_map(|v| {
+            v.get("Error")
+                .and_then(|e| e.as_str())
+                .map(|e| e.trim().to_string())
+                .filter(|e| !e.is_empty())
+        });
+    match from_json {
+        Some(e) => e,
+        None => last_line(stderr),
+    }
 }
 
 fn last_line(b: &[u8]) -> String {
@@ -1636,6 +1655,26 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #498: `go mod download -json` writes its failure to stdout as the
+    /// `Error` field and nothing to stderr. The message names that cause, not
+    /// "no output"; stderr is the fallback when the JSON has no `Error`.
+    #[test]
+    fn a_go_mod_download_failure_names_the_json_error() {
+        let stdout = br#"{"Path":"golang.org/x/vuln","Version":"v1.10.0","Error":"golang.org/x/vuln@v1.10.0: module lookup disabled by GOPROXY=off"}"#;
+        assert_eq!(
+            download_failure(stdout, b""),
+            "golang.org/x/vuln@v1.10.0: module lookup disabled by GOPROXY=off"
+        );
+        let pretty =
+            b"{\n\t\"Path\": \"golang.org/x/vuln\",\n\t\"Error\": \"dial tcp: i/o timeout\"\n}\n";
+        assert_eq!(download_failure(pretty, b""), "dial tcp: i/o timeout");
+        assert_eq!(
+            download_failure(b"", b"go: first\ngo: the cause\n"),
+            "go: the cause"
+        );
+        assert_eq!(download_failure(b"not json", b""), "no output");
+    }
 
     fn flags(a: &[&str]) -> Result<Flags, String> {
         parse_flags(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
