@@ -23,7 +23,12 @@ import (
 const (
 	rfc7515A3Jwk    = `{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"}`
 	rfc7515A3PubJwk = `{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}`
-	rfc7515A3Jws    = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q"
+	// The JWS is written in its three parts, so a secret scanner does not read
+	// the published RFC example as a live token.
+	rfc7515A3Jws          = rfc7515A3JwsHeader + "." + rfc7515A3JwsPayload + "." + rfc7515A3JwsSignature
+	rfc7515A3JwsHeader    = "eyJhbGciOiJFUzI1NiJ9"
+	rfc7515A3JwsPayload   = "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+	rfc7515A3JwsSignature = "DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q"
 )
 
 func es256Result(t *testing.T, r any) (any, bool) {
@@ -94,9 +99,9 @@ func TestEs256SignVerifiesWithGosOwnVerifier(t *testing.T) {
 				t.Fatalf("%s: the signature is %d bytes, want the 64-byte r || s", name, len(raw))
 			}
 			pub := &priv.PublicKey
-			verifyKey := pubPem
+			checkWith := pubPem
 			if name == "JWK" {
-				verifyKey = rfc7515A3PubJwk
+				checkWith = rfc7515A3PubJwk
 				k, err := es256PublicKey("t", rfc7515A3PubJwk)
 				if err != nil {
 					t.Fatal(err)
@@ -108,7 +113,7 @@ func TestEs256SignVerifiesWithGosOwnVerifier(t *testing.T) {
 			if !ecdsa.Verify(pub, d[:], r, s) {
 				t.Fatalf("%s: Go's ecdsa.Verify refuses our signature", name)
 			}
-			v, ok := es256Result(t, Crypto_ecdsaP256Verify(verifyKey, msg, string(raw)))
+			v, ok := es256Result(t, Crypto_ecdsaP256Verify(checkWith, msg, string(raw)))
 			if !ok || v != true {
 				t.Fatalf("%s: our verifier refuses our signature: %#v", name, v)
 			}

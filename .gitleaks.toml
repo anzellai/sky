@@ -188,3 +188,9 @@ description = "a test credential in a test, not a real secret (the TLS report te
 condition = "AND"
 paths = ['''^runtime-go/rt/data_tls_test\.go$''']
 commits = ["e70a4be9e2160d42ad1c4c7db0369147368dd968", "9c165618eae1c5f9746ea5017e44e21c6e55f6d6"]
+
+[[allowlists]]
+description = "the RFC 7515 appendix A.3 ES256 example JWS and its public JWK, published test vectors (#376); the tree writes the JWS in parts since the next commit, reviewed by hand on 2026-12-26"
+condition = "AND"
+paths = ['''^runtime-go/rt/crypto_es256_test\.go$''']
+commits = ["47caaa5230b631c28b2fbd967d9efe41e05e12bf"]
