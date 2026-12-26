@@ -60,12 +60,12 @@ type Page
 
 type alias Model =
     { page : Page
-    , history : List String       -- prior completed replies
-    , prompt : String              -- current input (controlled — but see note below)
-    , reply : String               -- text accumulated from the active stream
-    , activeStream : Maybe StreamId  -- Nothing when idle
-    , chunkCount : Int             -- chunks received this stream — debug surface
-    , notice : String              -- last error or status hint
+    , history : List String -- prior completed replies
+    , prompt : String -- current input (controlled — but see note below)
+    , reply : String -- text accumulated from the active stream
+    , activeStream : Maybe StreamId -- Nothing when idle
+    , chunkCount : Int -- chunks received this stream — debug surface
+    , notice : String -- last error or status hint
     }
 
 type Msg
@@ -109,6 +109,7 @@ subscriptions model =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+
         SendPrompt form ->
             let
                 trimmed = String.trim form.prompt
@@ -135,7 +136,7 @@ update msg model =
                               , reply = ""
                               , chunkCount = 0
                               , notice = "Streaming reply..."
-                              , activeStream = Nothing  -- cleared until Opened lands
+                              , activeStream = Nothing -- cleared until Opened lands
                           }
                         , Cmd.perform (HttpStream.open req) StreamOpened
                         )
@@ -167,9 +168,10 @@ update msg model =
             -- subscriptions eval drops the Sub.
             let
                 finished = model.reply
-                history2 = List.append model.history [finished]
+                history2 = List.append model.history [ finished ]
                 closeCmd =
                     case model.activeStream of
+
                         Just sid ->
                             Cmd.perform (HttpStream.close sid) StreamClosed
 
@@ -190,6 +192,7 @@ update msg model =
             let
                 closeCmd =
                     case model.activeStream of
+
                         Just sid ->
                             Cmd.perform (HttpStream.close sid) StreamClosed
 

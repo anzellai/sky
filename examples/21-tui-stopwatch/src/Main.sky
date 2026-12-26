@@ -39,7 +39,7 @@ import Std.Sub as Sub
 -- ═══════════════════════════════════════════════════════════════════
 type alias Model =
     { running : Bool
-    , elapsedMs : Int  -- accumulated milliseconds
+    , elapsedMs : Int -- accumulated milliseconds
     , accumulatedMs : Int -- elapsed before the current run
     , startedAt : Int -- the time of the current run's first tick (0: none yet)
     }

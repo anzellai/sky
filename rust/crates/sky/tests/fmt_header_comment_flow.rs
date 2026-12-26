@@ -1,5 +1,6 @@
 //! `sky fmt` with a comment the printer cannot place in the module header or
-//! the imports: the header region is kept as written and `sky fmt` warns,
+//! the imports (a comment inside a multi-line exposing list; a trailing
+//! comment on the `module` or an `import` line is placed since v0.34.5): the header region is kept as written and `sky fmt` warns,
 //! naming its first line and the comment's line. Every declaration below is
 //! formatted, and `sky fmt --check` fails while one of them is unformatted.
 
@@ -60,23 +61,40 @@ fn case(tag: &str, header: &str, warning: &str) {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A trailing comment on the `module` or an `import` line stays at the end
+/// of its line, the whole file is formatted, and nothing is kept (#251).
+fn formatted_case(tag: &str, header: &str) {
+    let dir = scratch(tag);
+    std::fs::write(dir.join("Main.sky"), format!("{header}{BODY}")).unwrap();
+    let write = fmt(&dir, &["fmt", "Main.sky"]);
+    let stderr = String::from_utf8_lossy(&write.stderr);
+    assert!(write.status.success(), "{stderr}");
+    assert!(!stderr.contains("kept as written"), "{stderr}");
+    let out = std::fs::read_to_string(dir.join("Main.sky")).unwrap();
+    assert!(out.starts_with(header.trim_end()), "{out}");
+    assert!(out.contains("f x =\n    x + 2\n"), "{out}");
+    let again = fmt(&dir, &["fmt", "--check", "Main.sky"]);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_trailing_comment_on_the_module_line() {
-    case(
+    formatted_case(
         "module",
         "module Main exposing (main) -- hdr\n\nimport Std.Log exposing (println)\n\n",
-        "Main.sky:1: the module header and imports are kept as written, because formatting \
-         would move the comment at the end of line 1. Move that comment to its own line above",
     );
 }
 
 #[test]
 fn a_trailing_comment_on_an_import_line() {
-    case(
+    formatted_case(
         "import",
         "module Main exposing (main)\n\nimport Std.Log exposing (println) -- prelude\nimport Sky.Core.List as List\n\n",
-        "Main.sky:1: the module header and imports are kept as written, because formatting \
-         would move the comment at the end of line 3.",
     );
 }
 

@@ -761,8 +761,8 @@ type Span
     | BoldSpan String
     | ItalicSpan String
     | CodeSpan String
-    | LinkSpan String String    -- text, url
-    | ImageSpan String String   -- alt, url
+    | LinkSpan String String -- text, url
+    | ImageSpan String String -- alt, url
 
 
 parseSpans : String -> List Span
