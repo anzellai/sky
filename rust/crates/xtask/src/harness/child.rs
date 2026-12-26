@@ -90,6 +90,25 @@ pub fn run_gate_in_child(
     budget: Duration,
     result_path: &Path,
 ) -> ChildRun {
+    run_gate_in_child_as(exe, repo_root, gate, generation, budget, result_path, false)
+}
+
+/// [`run_gate_in_child`], saying whether this is a falsifier's MUTATED run.
+///
+/// A mutated run gets `SKY_HARNESS_MUTATED=1` ([`super::MUTATED_ENV`]), so a
+/// long body may stop at its first failed assertion: the run only has to show
+/// the gate goes red. Every other run has the variable REMOVED, whatever the
+/// caller's environment holds, so a baseline or a suite run always checks
+/// every case and reports the exact count.
+pub fn run_gate_in_child_as(
+    exe: &Path,
+    repo_root: &Path,
+    gate: &str,
+    generation: u64,
+    budget: Duration,
+    result_path: &Path,
+    mutated: bool,
+) -> ChildRun {
     let started = Instant::now();
 
     // A stale file from an earlier generation must never be mistaken for this
@@ -121,6 +140,11 @@ pub fn run_gate_in_child(
         //    because nothing parses it.
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
+    if mutated {
+        cmd.env(super::MUTATED_ENV, "1");
+    } else {
+        cmd.env_remove(super::MUTATED_ENV);
+    }
 
     // The whole point. `process_group(0)` makes the child a process-group
     // leader (its pgid == its pid), so every process it spawns — and every
@@ -315,6 +339,53 @@ mod tests {
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// Only a MUTATED run sees `SKY_HARNESS_MUTATED=1`. A baseline has the
+    /// variable removed even when the caller's environment sets it, so a
+    /// baseline always checks every case.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_mutated_run_is_told_it_is_mutated() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmpdir("mutenv");
+        let exe = dir.join("fake-xtask");
+        let marker = dir.join("seen");
+        std::fs::write(
+            &exe,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"${{{}:-unset}}\" > '{}'\n",
+                crate::harness::MUTATED_ENV,
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let seen = |mutated: bool| {
+            let _ = run_gate_in_child_as(
+                &exe,
+                &dir,
+                "g",
+                1,
+                Duration::from_secs(20),
+                &dir.join("r.json"),
+                mutated,
+            );
+            std::fs::read_to_string(&marker).unwrap()
+        };
+        assert_eq!(seen(true), "1");
+        assert_eq!(seen(false), "unset");
+        // The plain entry point is never a mutated run.
+        let _ = run_gate_in_child(
+            &exe,
+            &dir,
+            "g",
+            2,
+            Duration::from_secs(20),
+            &dir.join("r2.json"),
+        );
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "unset");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
