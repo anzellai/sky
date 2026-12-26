@@ -194,3 +194,9 @@ description = "the RFC 7515 appendix A.3 ES256 example JWS and its public JWK, p
 condition = "AND"
 paths = ['''^runtime-go/rt/crypto_es256_test\.go$''']
 commits = ["47caaa5230b631c28b2fbd967d9efe41e05e12bf"]
+
+[[allowlists]]
+description = "a falsifier-proof ledger field `reuse_key` holding a hash of the gate inputs, environment and toolchain, not a secret (renamed `reuse_digest` since); reviewed by hand on 2026-12-26"
+condition = "AND"
+paths = ['''^docs/coverage/falsifier-proofs\.json$''']
+commits = ["921acf033e200758d63dbb9faf992d4edd9cc947"]
