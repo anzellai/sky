@@ -117,24 +117,29 @@ jobs:
   # `if:` lines to the script's JOB_GROUPS.
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       docs: ${{ steps.plan.outputs.docs }}
       linux: ${{ steps.plan.outputs.linux }}
       macos: ${{ steps.plan.outputs.macos }}
       deselected: ${{ steps.plan.outputs.deselected }}
     steps:
+      # A pull request checks out its MERGE commit; its first parent is the
+      # base branch's head, so `HEAD^1...HEAD` is exactly what the pull
+      # request changes, and depth 2 holds both. A full clone (`fetch-depth:
+      # 0`) took over 5 min once and the job was cancelled at its timeout
+      # (rust-ci run 52018942863). When the parent cannot be read, the plan
+      # selects every job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The merge base must be reachable for `git diff base...head`.
-          fetch-depth: 0
+          fetch-depth: 2
       - id: plan
         working-directory: .
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 -I -B scripts/ci/ci-plan.py --event "$EVENT" --base "$BASE" --head "$HEAD" --github-output "$GITHUB_OUTPUT"
+        run: |
+          base="$(git rev-parse -q --verify 'HEAD^1' || true)"
+          python3 -I -B scripts/ci/ci-plan.py --event "$EVENT" --base "${base:-unknown}" --head HEAD --github-output "$GITHUB_OUTPUT"
 
   # ── setup: build ONCE, prime the shared cargo cache for every Linux job ─────
   # Before this job existed, six jobs each ran their own `cargo build
