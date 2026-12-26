@@ -3298,7 +3298,7 @@ jobs:
         run: |
           set -euo pipefail
           cp suite-verdict/falsifier-proofs.json docs/coverage/falsifier-proofs.json
-          (cd rust && cargo run --release --locked -q -p xtask -- coverage-ledger)
+          cargo run --manifest-path rust/Cargo.toml --release --locked -q -p xtask -- coverage-ledger
           cp docs/coverage/ledger.json docs/coverage/ledger.md suite-verdict/
       - name: Retain the merged proof ledger
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
