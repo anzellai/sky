@@ -523,26 +523,123 @@ fn type_app_parts(app: &SyntaxNode) -> Option<(String, Vec<SyntaxNode>)> {
     Some((name, args.to_vec()))
 }
 
-/// Every capitalised name in a type (`List (Maybe Row)` → List, Maybe, Row).
-fn upper_names(ty: &SyntaxNode) -> Vec<String> {
-    ty.descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::UpperIdent)
-        .map(|t| t.text().to_string())
+/// The type references in a type, as written (`List (Maybe Mail.Row)` →
+/// List, Maybe, Mail.Row).
+fn type_refs(ty: &SyntaxNode) -> Vec<String> {
+    ty.descendants()
+        .filter(|n| matches!(n.kind(), SyntaxKind::TypeCon | SyntaxKind::TypeQual))
+        .map(|n| {
+            n.text()
+                .to_string()
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect()
+        })
         .collect()
 }
 
+/// A type declaration: the module it is in and its name.
+type TypeKey = (usize, String);
+
+/// The modules of the project, for resolving a type reference to the module
+/// that declares it.
+struct Modules {
+    /// Per module: the type names it declares.
+    declares: Vec<BTreeSet<String>>,
+    /// Per module: its imports of project modules, as (module index, the
+    /// qualifiers it may be written with: its full name and its alias).
+    imports: Vec<Vec<(usize, Vec<String>)>>,
+}
+
+impl Modules {
+    fn new(roots: &[SyntaxNode]) -> Self {
+        let files: Vec<Option<ast::SourceFile>> = roots
+            .iter()
+            .map(|r| ast::SourceFile::cast(r.clone()))
+            .collect();
+        let names: Vec<Option<String>> = files
+            .iter()
+            .map(|f| {
+                f.as_ref()?
+                    .module_header()?
+                    .name()
+                    .map(|n| n.syntax().text().to_string().trim().to_string())
+            })
+            .collect();
+        let declares = files
+            .iter()
+            .map(|f| {
+                f.iter()
+                    .flat_map(|f| f.decls())
+                    .filter_map(|d| match d {
+                        ast::Decl::Alias(a) => a.name().map(|n| n.text().to_string()),
+                        ast::Decl::Union(u) => u.name().map(|n| n.text().to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        let imports = files
+            .iter()
+            .map(|f| {
+                f.iter()
+                    .flat_map(|f| f.imports())
+                    .filter_map(|imp| {
+                        let full = imp.name()?.syntax().text().to_string();
+                        let full = full.trim().to_string();
+                        let target = names.iter().position(|n| n.as_deref() == Some(&full))?;
+                        let mut quals = vec![full];
+                        if let Some(a) = imp.alias() {
+                            quals.push(a.text().to_string());
+                        }
+                        Some((target, quals))
+                    })
+                    .collect()
+            })
+            .collect();
+        Modules { declares, imports }
+    }
+
+    /// The declaration a reference written in module `mi` names: `Row` is
+    /// the module's own `Row`, else an imported module's; `Mail.Row` is the
+    /// `Row` of the module imported as `Mail`.
+    fn resolve(&self, mi: usize, r: &str) -> Vec<TypeKey> {
+        match r.rsplit_once('.') {
+            Some((qual, name)) => self.imports[mi]
+                .iter()
+                .filter(|(t, quals)| {
+                    quals.iter().any(|q| q == qual) && self.declares[*t].contains(name)
+                })
+                .map(|(t, _)| (*t, name.to_string()))
+                .collect(),
+            None if self.declares[mi].contains(r) => vec![(mi, r.to_string())],
+            None => self.imports[mi]
+                .iter()
+                .filter(|(t, _)| self.declares[*t].contains(r))
+                .map(|(t, _)| (*t, r.to_string()))
+                .collect(),
+        }
+    }
+}
+
 /// The type declarations of `roots` whose values cannot hold a `Secret`, by
-/// name, with the position each is in. Seeds: the `Msg` union and the
-/// `Model` alias (also as named by `update`'s annotation), the argument of a
-/// `Codec` / `Store` / `Table` type and of `Codec.object`. Each seed's
-/// declaration passes its position on to the types it names.
-fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Position> {
+/// module and name, with the position each is in. Seeds: the `Msg` union and
+/// the `Model` alias (also as named by `update`'s annotation), the argument
+/// of a `Codec` / `Store` / `Table` type and of `Codec.object`. Each seed's
+/// declaration passes its position on to the types it names, resolved in the
+/// declaring module.
+fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Position> {
     use std::collections::BTreeMap;
-    // name → the type nodes its declarations hold.
-    let mut decls: BTreeMap<String, Vec<SyntaxNode>> = BTreeMap::new();
-    let mut seeds: Vec<(String, Position)> = Vec::new();
-    for root in roots {
+    let modules = Modules::new(roots);
+    // declaration → the type nodes it holds.
+    let mut decls: BTreeMap<TypeKey, Vec<SyntaxNode>> = BTreeMap::new();
+    let mut seeds: Vec<(TypeKey, Position)> = Vec::new();
+    let seed = |seeds: &mut Vec<(TypeKey, Position)>, mi: usize, r: &str, p: Position| {
+        for k in modules.resolve(mi, r) {
+            seeds.push((k, p));
+        }
+    };
+    for (mi, root) in roots.iter().enumerate() {
         let Some(sf) = ast::SourceFile::cast(root.clone()) else {
             continue;
         };
@@ -553,19 +650,19 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Positi
                         continue;
                     };
                     if n.text() == "Model" {
-                        seeds.push((n.text().to_string(), Position::Model));
+                        seeds.push(((mi, n.text().to_string()), Position::Model));
                     }
                     decls
-                        .entry(n.text().to_string())
+                        .entry((mi, n.text().to_string()))
                         .or_default()
                         .push(t.syntax().clone());
                 }
                 ast::Decl::Union(u) => {
                     let Some(n) = u.name() else { continue };
                     if n.text() == "Msg" {
-                        seeds.push((n.text().to_string(), Position::Msg));
+                        seeds.push(((mi, n.text().to_string()), Position::Msg));
                     }
-                    let e = decls.entry(n.text().to_string()).or_default();
+                    let e = decls.entry((mi, n.text().to_string())).or_default();
                     for v in u.variants() {
                         e.extend(
                             v.syntax()
@@ -581,10 +678,9 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Positi
                     if n.text() == "update" {
                         let args = fun_args(t.syntax());
                         for (i, pos) in [(0, Position::Msg), (1, Position::Model)] {
-                            if let Some(c) =
-                                args.get(i).and_then(|a| last_upper(&a.text().to_string()))
-                            {
-                                seeds.push((c, pos));
+                            let Some(arg) = args.get(i) else { continue };
+                            if let Some(head) = type_refs(arg).into_iter().next() {
+                                seed(&mut seeds, mi, &head, pos);
                             }
                         }
                     }
@@ -599,8 +695,8 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Positi
             if let Some((head, args)) = type_app_parts(&app) {
                 if CODEC_HEADS.contains(&head.as_str()) {
                     for a in &args {
-                        for n in upper_names(a) {
-                            seeds.push((n, Position::CodecRow));
+                        for r in type_refs(a) {
+                            seed(&mut seeds, mi, &r, Position::CodecRow);
                         }
                     }
                 }
@@ -612,8 +708,14 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Positi
                 continue;
             };
             if unparen(f.syntax()).text().to_string().trim() == "Codec.object" {
-                if let Some(c) = last_upper(&arg.syntax().text().to_string()) {
-                    seeds.push((c, Position::CodecRow));
+                let r: String = unparen(arg.syntax())
+                    .text()
+                    .to_string()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                if last_upper(&r).is_some() {
+                    seed(&mut seeds, mi, &r, Position::CodecRow);
                 }
             }
         }
@@ -624,28 +726,31 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<String, Positi
         Position::Model => 1,
         Position::Msg => 2,
     });
-    let mut out: BTreeMap<String, Position> = BTreeMap::new();
-    for (seed, pos) in seeds {
-        let mut stack = vec![seed];
-        while let Some(n) = stack.pop() {
-            if out.contains_key(&n) || !decls.contains_key(&n) {
+    let mut out: BTreeMap<TypeKey, Position> = BTreeMap::new();
+    for (start, pos) in seeds {
+        let mut stack = vec![start];
+        while let Some(k) = stack.pop() {
+            if out.contains_key(&k) || !decls.contains_key(&k) {
                 continue;
             }
-            out.insert(n.clone(), pos);
-            for t in &decls[&n] {
-                stack.extend(upper_names(t));
+            out.insert(k.clone(), pos);
+            for t in &decls[&k] {
+                for r in type_refs(t) {
+                    stack.extend(modules.resolve(k.0, &r));
+                }
             }
         }
     }
     out
 }
 
-/// The position of a record field, when a `Secret` cannot sit there: an
-/// enclosing `Codec` / `Store` / `Table` type, else the top-level type
-/// declaration it is written in.
+/// The position of a record field of module `mi`, when a `Secret` cannot
+/// sit there: an enclosing `Codec` / `Store` / `Table` type, else the
+/// top-level type declaration it is written in.
 fn field_position(
+    mi: usize,
     field: &SyntaxNode,
-    wire: &std::collections::BTreeMap<String, Position>,
+    wire: &std::collections::BTreeMap<TypeKey, Position>,
 ) -> Option<Position> {
     for a in field.ancestors() {
         match a.kind() {
@@ -656,11 +761,11 @@ fn field_position(
             }
             SyntaxKind::AliasDecl => {
                 let n = ast::AliasDecl::cast(a)?.name()?;
-                return wire.get(n.text()).copied();
+                return wire.get(&(mi, n.text().to_string())).copied();
             }
             SyntaxKind::UnionDecl => {
                 let n = ast::UnionDecl::cast(a)?.name()?;
-                return wire.get(n.text()).copied();
+                return wire.get(&(mi, n.text().to_string())).copied();
             }
             _ => {}
         }
@@ -795,7 +900,7 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             };
             if let Some(shown) = stringish(&ty) {
                 if is_credential_name(&name) {
-                    let position = field_position(&f, &wire);
+                    let position = field_position(mi, &f, &wire);
                     // A Msg payload is what the page sends, like a form
                     // record: the build refuses a `Secret` there, so the
                     // server arm that receives it wraps it (#497).

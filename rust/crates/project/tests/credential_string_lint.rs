@@ -378,3 +378,90 @@ update msg model =
         "a Msg payload is exempt: {w:#?}"
     );
 }
+
+/// #497: a type is placed by its module-qualified name. Two modules each
+/// define a type named `Info`: one a Msg holds (exempt), one a `Codec`
+/// describes (the codec-row message). Each gets its own group.
+#[test]
+fn same_named_types_in_two_modules_are_placed_by_module() {
+    let uniq = format!(
+        "sky-credlint-qual-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(uniq);
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        dir.join("sky.toml"),
+        "name = \"cred-lint\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Wire.sky"),
+        r#"module Wire exposing (Info)
+
+
+type alias Info =
+    { linkToken : String }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Rows.sky"),
+        r#"module Rows exposing (Info, codec)
+
+import Std.Codec as Codec exposing (Codec)
+
+
+type alias Info =
+    { id : String
+    , rowToken : String
+    }
+
+
+codec : Codec Info
+codec =
+    Codec.auto { id = "", rowToken = "" }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Main.sky"),
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Codec as Codec exposing (Codec)
+import Std.Log exposing (println)
+import Rows
+import Wire
+
+
+type Msg
+    = Got Wire.Info
+
+
+rows : Codec Rows.Info
+rows =
+    Rows.codec
+
+
+main =
+    println "ok"
+"#,
+    )
+    .unwrap();
+    let warnings =
+        emit_example_warnings(&repo_root(), &dir).unwrap_or_else(|e| panic!("emit failed: {e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let w: Vec<String> = warnings
+        .into_iter()
+        .filter(|w| w.starts_with("[E2021]"))
+        .collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`rowToken : String`"), "{w:#?}");
+    assert!(w[0].contains("a type a Codec describes"), "{w:#?}");
+}
