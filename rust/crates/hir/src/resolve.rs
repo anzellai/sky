@@ -5004,17 +5004,9 @@ impl<'a> Resolver<'a> {
     /// `[E1001]` for an unqualified pattern head `name` that no constructor in
     /// scope answers. The hint names the closest constructor in scope (edit
     /// distance 1 for a name of up to 3 letters, else 2; ties broken by the
-    /// smaller name, so the hint does not depend on map order). `LT` / `EQ` /
-    /// `GT` get their own hint: Sky orders with an `Int`, not an `Order` type.
+    /// smaller name, so the hint does not depend on map order).
     fn report_unknown_pattern_ctor(&mut self, name: &str, span: Option<Span>) {
-        let detail = if matches!(name, "LT" | "EQ" | "GT") {
-            Some(
-                "constructor is not defined: Sky has no `Order` type. `compare` and \
-                 `List.sortWith` use an `Int` (below 0, 0, above 0): test it with \
-                 `if`"
-                    .to_string(),
-            )
-        } else {
+        let detail = {
             let limit = if name.chars().count() <= 3 { 1 } else { 2 };
             let mut best: Option<(usize, &str)> = None;
             for cand in self.ctors.keys() {
