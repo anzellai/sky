@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -74,25 +75,44 @@ func tuiWatchJobControl(msgCh chan<- any, quitCh <-chan struct{}) {
 // stops with SIGSTOP; the other members of the group stop on the SIGTSTP.
 // The kernel discards SIGTSTP for an orphaned group but never SIGSTOP, which
 // is why the orphan check comes first: a SIGSTOP there would never end.
+//
+// Our own SIGTSTP must never reach the watcher (#476). Dropping it with
+// signal.Reset was a race: kill(0, SIGTSTP) can leave the signal pending on
+// another thread, the SIGSTOP stops the process before that thread runs
+// its handler, and after `fg` the handler can run once the watcher's catch
+// is back, so the app read its own SIGTSTP as one from outside and stopped
+// a second time. Now the SIGTSTP goes to a channel of its own while the
+// process stops, and the SIGSTOP waits until that SIGTSTP has arrived
+// there: nothing of it is left to arrive after the continue.
 func tuiStopSelf() bool {
 	tuiJobMu.Lock()
 	ch := tuiTstpCh
 	tuiJobMu.Unlock()
-	// Our own SIGTSTP to the group must not reach the watcher (a second
-	// suspend); put the catch back once we run again.
+	if tuiGroupOrphaned() {
+		return false
+	}
+	own := make(chan os.Signal, 1)
 	signal.Reset(syscall.SIGTSTP)
+	signal.Notify(own, syscall.SIGTSTP)
 	defer func() {
+		signal.Stop(own)
 		if ch != nil {
 			signal.Notify(ch, syscall.SIGTSTP)
 		}
 	}()
-	if tuiGroupOrphaned() {
-		return false
-	}
 	_ = syscall.Kill(0, syscall.SIGTSTP)
+	// The handler is installed and SIGTSTP is not blocked, so the signal
+	// arrives; the bound only guards against a kernel that drops it.
+	select {
+	case <-own:
+	case <-time.After(tuiOwnTstpWait):
+	}
 	_ = syscall.Kill(os.Getpid(), syscall.SIGSTOP)
 	return true
 }
+
+// tuiOwnTstpWait bounds the wait for our own SIGTSTP before the SIGSTOP.
+const tuiOwnTstpWait = 2 * time.Second
 
 // tuiGroupOrphaned says whether this process group is orphaned (POSIX): no
 // member has a parent in another group of the same session, so no job
