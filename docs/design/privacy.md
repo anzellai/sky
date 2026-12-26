@@ -1,0 +1,216 @@
+# Std.Privacy: personal data that cannot leak by accident
+
+Status: design, not built. Roadmap issue: see the v1 milestone ("Std.Privacy").
+
+## Goal
+
+An app marks its personal data once. Sky then makes sure that every value made
+from that data is handled by a rule when it leaves the program: written to a
+log, sent to telemetry, put in an export, sent to a model or to another
+service. The app keeps using the values as plain `String`s. The rules are
+defaults set with builders, and a single call can override them on purpose.
+
+Three requirements drive the design:
+
+1. **Little change to app code.** No new wrapper type. `user.email` stays a
+   `String`, every signature stays the same.
+2. **No silent leak through hand-built strings.** `"signup " ++ user.email`
+   must be covered, not only values that pass through a codec.
+3. **Storage keeps the real value.** Most of the time the database must hold
+   the value itself, so the default for storage is to write it unchanged.
+
+## 1. Classify fields once
+
+```elm
+privacy =
+    Privacy.policy
+        |> Privacy.classify "User.email" Privacy.Email
+        |> Privacy.classify "User.phone" Privacy.Phone
+        |> Privacy.classify "Order.address" Privacy.Address
+        |> Privacy.classify "Ticket.notes" Privacy.FreeText
+
+app =
+    App.app { init = init, update = update, view = view, subscriptions = subscriptions }
+        |> App.withPrivacy privacy
+```
+
+- A name is `Type.field`. The build checks it against the record types, like a
+  `Store` column name. A wrong name is a compile error.
+- The policy is read at build time (a top-level value built from literals, like
+  `App.withAppUrl`), because the compiler uses it.
+- Classes: `Email`, `Phone`, `Address`, `Name`, `BirthDate`, `NationalId`,
+  `IpAddress`, `Location`, `Financial`, `Health`, `FreeText`, and
+  `Custom "name"`.
+- `sky privacy scan` proposes the first list from field names (`email`,
+  `phone`, `dob`, `address`, `ip`, `notes`). The developer accepts or refuses
+  each entry. It writes nothing without that answer.
+
+## 2. Purposes: where data leaves the program
+
+Every stdlib function that moves data out of the process belongs to one
+purpose. The stdlib marks it, so app code does not.
+
+| Purpose | Sinks |
+|---|---|
+| `Storage` | `Std.Db`, `Std.Db.Store`, `File` writes, `Std.Durable` journals, session state |
+| `Display` | the signed-in user's own page (Sky.Live view, Sky.Spa model) |
+| `Logs` | `Std.Log`, error text, classified panics, crash reports |
+| `Telemetry` | OTel spans and attributes, metrics labels |
+| `Audit` | `Std.Audit` events |
+| `Analytics` | `Std.Analytics` sinks |
+| `Ai` | `Std.Ai` prompts, tool arguments, `Std.Ai.Dataset`, traces |
+| `Export` | `Csv`, `Std.Office.Xlsx` / `Docx`, `sky db export`, `App.api` file downloads |
+| `ThirdParty` | outbound `Http`, `WebSocket`, `Email` to another party, Go FFI calls |
+| `Console` | the Sky Console data browser |
+
+## 3. Actions and the default for each purpose
+
+Actions: `Allow` (the real value), `Redact` (`[email]`), `Mask`
+(`a••@example.com`), `Pseudonym` (keyed HMAC-SHA256 with a `Secret`: the same
+person gives the same value, so joins and counts still work), `Generalise`
+(postcode to its district, a birth date to its year, an IP to its /24),
+`Encrypt` (`Crypto.xchachaSeal` with a `Secret` key), `Drop` (the value or
+column is left out), `Deny` (a build error, see section 6).
+
+Built-in defaults, chosen so that a new app is safe and storage is unchanged:
+
+| Purpose | Default |
+|---|---|
+| `Storage` | `Allow` |
+| `Display` | `Allow` |
+| `Logs` | `Redact` |
+| `Telemetry` | `Redact` |
+| `Audit` | `Mask` |
+| `Analytics` | `Pseudonym` |
+| `Ai` | `Pseudonym` |
+| `Export` | `Mask` |
+| `Console` | `Mask` (an operator can reveal one value; each reveal is an audit event) |
+| `ThirdParty` | `Deny` |
+
+The app changes a default with builders. The most specific rule wins:
+
+```elm
+privacy =
+    Privacy.policy
+        |> Privacy.classify "User.email" Privacy.Email
+        |> Privacy.on Privacy.Analytics Privacy.Drop                  -- purpose default
+        |> Privacy.onClass Privacy.Health Privacy.Storage Privacy.Encrypt   -- class + purpose
+        |> Privacy.onField "User.email" Privacy.Export Privacy.Allow   -- field + purpose
+        |> Privacy.withPseudonymKey (Secret.fromEnv "PRIVACY_PSEUDONYM_KEY")
+```
+
+Order of precedence, highest first:
+
+1. a call-site override (section 4);
+2. `onField` (one field, one purpose);
+3. `onClass` (one class, one purpose);
+4. `on` (one purpose);
+5. the built-in default above.
+
+Weakening a default is code only, as for every other Sky security setting. An
+environment variable may only make a rule stricter
+(`SKY_PRIVACY_<PURPOSE>=redact`).
+
+## 4. Overriding a rule at one call
+
+A function that really needs the real values says so at the call, with a
+reason:
+
+```elm
+monthEndExport : List Customer -> Task Error String
+monthEndExport customers =
+    Csv.encode customerColumns customers
+        |> Privacy.override Privacy.Export Privacy.Allow "finance month-end reconciliation"
+```
+
+- `Privacy.override purpose action reason task` runs the task with that action
+  for that purpose, inside the task only.
+- The reason must be a literal or a top-level `String` constant, so a reviewer
+  can read it.
+- Each run writes an `Std.Audit` event (`privacy.override`, the purpose, the
+  action, the reason, the call site, the actor when there is one).
+- `sky doc --evidence privacy` lists every override with its file, line and
+  reason.
+- A policy can lock a purpose so that no call may weaken it:
+  `Privacy.lock Privacy.ThirdParty`. An override of a locked purpose is a
+  compile error.
+- `Privacy.reveal reason value` gives the real value of one expression for any
+  purpose. It is easy to grep, audited and listed, like `Secret.reveal`.
+
+## 5. How the compiler follows the data
+
+A codec mark alone covers only the paths that use the codec. To cover
+`"signup " ++ user.email`, a helper that returns part of an email, or a record
+that holds one, the compiler tracks a label:
+
+- Reading a classified field gives a value with that class label.
+- A label goes through every operation that keeps information: `++`,
+  `String.*`, `List.map`, record and tuple construction, `case` branches, your
+  own functions. A function's labels are inferred like its type, so no
+  annotation is needed and no signature changes.
+- At a sink, the compiler applies the action. For a string made with `++`, only
+  the labelled parts change: `Log.info ("signup " ++ user.email)` writes
+  `signup [email]`. For a value from an opaque function, the whole value takes
+  the action.
+- Functions that remove the information (`String.length`, `==` used as a
+  condition) do not carry the label into their result.
+
+This work is in the type checker. It starts with the architecture review the
+repo requires for a `ty` change (`docs/rust-rewrite/13-change-verification-and-edge-cases.md`).
+
+## 6. Deny
+
+When a flow reaches a purpose whose action is `Deny`, the build stops:
+
+```
+[E2030] Personal data flows to a third party
+  User.email reaches Http.post at src/Billing.sky:42 (purpose ThirdParty, action Deny).
+  Fix: send a pseudonym (Privacy.override ThirdParty Pseudonym "…"),
+  or allow it for this field: Privacy.onField "User.email" ThirdParty Allow.
+```
+
+In the first phase this is the warning `[W2030]`. It becomes the error in a
+minor release, with a migration note.
+
+## 7. A second layer at run time
+
+The `Logs`, `Telemetry`, `Ai` and `Export` paths also run the
+`Std.Ai.Dataset.Scrub` patterns (emails, card numbers with Luhn, IBAN with mod
+97, phone numbers, US SSN, UK NINO). That catches personal data that was never
+classified, for example text a user typed into a search box. `FreeText` fields
+are always scanned.
+
+## 8. Evidence for ISO 27001, ISO 27701 and SOC 2
+
+- `sky doc --evidence privacy` writes the data inventory from the code: each
+  classified field, its class, each purpose it reaches, the action there, and
+  every override. This is the GDPR Article 30 record of processing, and it
+  cannot go out of date.
+- `sky audit --privacy` is the CI gate: it fails on a field that looks like
+  personal data and has no class, on a `Deny` flow, and on an override of a
+  locked purpose.
+- Controls it supports: ISO 27001 A.5.34 (privacy and protection of PII) and
+  A.8.11 (data masking), ISO 27701, SOC 2 C1 and the privacy criteria, GDPR
+  Article 25 (data protection by design and by default).
+
+Sky gives the controls and the evidence. Certification still needs the
+organisation's processes and an auditor.
+
+## 9. What stays outside
+
+- Go code past an FFI call. FFI is `ThirdParty`, so the default is `Deny`.
+- Data written before adoption. `sky privacy backfill` can encrypt or
+  pseudonymise a column once, with the change written as a migration.
+- Side channels such as a value's length or timing.
+- Under GDPR a pseudonym is still personal data. Only `Redact`, `Generalise`
+  and `Drop` make a value anonymous.
+
+## 10. Delivery
+
+1. **Phase 1 (patch):** `Std.Privacy` (policy, classes, purposes, actions,
+   override, lock, reveal), the actions on structured paths (records passed to
+   `Std.Log`, the Console, exports, `Std.Ai`, `Std.Analytics`, audit), the
+   run-time scanners, `sky privacy scan`, `sky doc --evidence privacy`.
+2. **Phase 2 (minor):** the compiler label inference and sink rewriting,
+   `[W2030]`, `sky audit --privacy`.
+3. **Phase 3 (minor):** `Deny` becomes `[E2030]`, with a migration note.
