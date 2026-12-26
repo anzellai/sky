@@ -735,7 +735,7 @@
       "tier": "T1"
     },
     "kernel-shape": {
-      "expected_assertions": 415,
+      "expected_assertions": 419,
       "falsifier_mutation": "kernel-shape.flip-string-length",
       "falsifier_proven": true,
       "summary": "every stdlib kernel returns the shape its Sky annotation says, and each typed twin's Go result is the annotation's Go type",
