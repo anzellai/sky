@@ -5140,6 +5140,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Sky (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -5187,6 +5192,11 @@
           },
           {
             "by": "tests/Auth — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Sky — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -9052,6 +9062,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Sky (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/Std (gate `sky-suites`)",
             "class": "Falsified",
             "strength": 4
@@ -9151,6 +9166,11 @@
             "by": "examples/74-ai-cloud (built + run by the example sweep; owns a tests/ suite with real assertions)",
             "class": "Asserted",
             "strength": 3
+          },
+          {
+            "by": "tests/Sky — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
           },
           {
             "by": "tests/Std — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
@@ -21686,10 +21706,9 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 8,
+          "count": 7,
           "symbols": [
             "cwd",
-            "executable",
             "getArg",
             "getcwd",
             "getenvBool",
@@ -23137,7 +23156,7 @@
           ]
         }
       },
-      "count": 1024,
+      "count": 1023,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -23344,10 +23363,9 @@
           ]
         },
         "Sky.Core.System": {
-          "count": 8,
+          "count": 7,
           "symbols": [
             "cwd",
-            "executable",
             "getArg",
             "getcwd",
             "getenvBool",
@@ -24913,7 +24931,7 @@
           ]
         }
       },
-      "count": 1145,
+      "count": 1144,
       "pct_of_denominator": 31.6
     }
   },
@@ -27212,12 +27230,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Sky",
-      "modules_imported": 12,
+      "modules_imported": 14,
       "path": "tests/Sky",
-      "refs_generous": 59,
-      "refs_qualified": 57,
+      "refs_generous": 62,
+      "refs_qualified": 60,
       "role": "SkySuite",
-      "sky_files": 7,
+      "sky_files": 8,
       "sky_toml_sections": []
     },
     {
