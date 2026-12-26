@@ -3893,13 +3893,20 @@ fn write_out(
     console_needed: bool,
 ) -> std::io::Result<()> {
     std::fs::create_dir_all(out_dir)?;
-    std::fs::write(out_dir.join("main.go"), source)?;
+    // Replaced in one step, never rewritten in place: another command on the
+    // same project may be running `go build` over these files (`copy_rt_file`).
+    replace_file(&out_dir.join("main.go"), source.as_bytes(), None)?;
     // go.mod / go.sum from the runtime module (module `sky-app`).
     let rt_src = repo_root.join("runtime-go");
-    crate::go_floor::copy_runtime_go_mod(&rt_src.join("go.mod"), &out_dir.join("go.mod"))?;
+    let go_mod = std::fs::read_to_string(rt_src.join("go.mod"))?;
+    replace_file(
+        &out_dir.join("go.mod"),
+        crate::go_floor::app_go_mod(&go_mod).as_bytes(),
+        None,
+    )?;
     let sum = rt_src.join("go.sum");
     if sum.exists() {
-        std::fs::copy(sum, out_dir.join("go.sum"))?;
+        copy_rt_file(&sum, &out_dir.join("go.sum"))?;
     }
     // materialise a pruned copy of runtime-go/rt (tests stripped).
     let rt_dst = out_dir.join("rt");
@@ -4155,12 +4162,63 @@ fn materialise_rt(src: &Path, dst: &Path, console_needed: bool) -> std::io::Resu
         } else if name_s.ends_with("_test.go") {
             continue;
         } else if is_rt_source(&name_s) {
-            std::fs::copy(&path, dst.join(&name_s))?;
+            copy_rt_file(&path, &dst.join(&name_s))?;
             produced.insert(name_s);
         }
     }
     prune_stale_rt(dst, &produced)?;
     Ok(())
+}
+
+/// Copy one materialised runtime file so that a reader never sees it half
+/// written. Two commands on one project at once (`sky check` and `sky build`,
+/// a watcher and a build) both materialise `sky-out/rt/`. `std::fs::copy`
+/// truncates the target and then writes it, so the other command's
+/// `go build` could read an empty `rt/ws_cfg_core.go` ("expected 'package',
+/// found 'EOF'"; `go_phase_handover::two_builds_of_one_project_at_once_both_succeed`,
+/// rust-ci run 52000425109). Now a target that already holds these bytes is
+/// left alone, and any other is written to a hidden temporary beside it and
+/// renamed over it, which replaces it in one step. Go skips a file whose name
+/// starts with `.`, and the temporary's name is not a Go source, so
+/// `prune_stale_rt` never removes another command's temporary.
+pub(crate) fn copy_rt_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let bytes = std::fs::read(src)?;
+    replace_file(
+        dst,
+        &bytes,
+        std::fs::metadata(src).ok().map(|m| m.permissions()),
+    )
+}
+
+/// Write `bytes` to `dst` so that a concurrent reader sees the old file or the
+/// new one, never a part of either ([`copy_rt_file`]); leave `dst` alone when
+/// it already holds them. `sky-out/main.go`, `go.mod` and `go.sum` are
+/// written this way too, for the same two-commands-at-once reason.
+pub(crate) fn replace_file(
+    dst: &Path,
+    bytes: &[u8],
+    perms: Option<std::fs::Permissions>,
+) -> std::io::Result<()> {
+    if std::fs::read(dst).ok().as_deref() == Some(bytes) {
+        return Ok(());
+    }
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = dst.with_file_name(format!(
+        ".{name}.sky-tmp-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&tmp, bytes)?;
+    if let Some(p) = perms {
+        let _ = std::fs::set_permissions(&tmp, p);
+    }
+    std::fs::rename(&tmp, dst).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// Copy an embedded-asset tree whole (every file, any extension), pruning
@@ -4179,7 +4237,7 @@ fn materialise_assets(src: &Path, dst: &Path) -> std::io::Result<()> {
         if path.is_dir() {
             materialise_assets(&path, &dst.join(&name_s))?;
         } else {
-            std::fs::copy(&path, dst.join(&name_s))?;
+            copy_rt_file(&path, &dst.join(&name_s))?;
         }
         produced.insert(name_s);
     }
@@ -4235,6 +4293,69 @@ fn prune_stale_rt(
 /// every app (`missing function body`), so both kinds are copied and pruned.
 pub(crate) fn is_rt_source(name: &str) -> bool {
     name.ends_with(".go") || name.ends_with(".s")
+}
+
+#[cfg(test)]
+mod copy_rt_file_tests {
+    use super::copy_rt_file;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "sky-copy-rt-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A changed file is REPLACED (a new inode), never rewritten in place: a
+    /// reader that opened the old file reads it whole, and no reader can open
+    /// a truncated one. An unchanged file is not touched. No temporary is
+    /// left behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_runtime_file_is_replaced_in_one_step_and_an_equal_one_is_left_alone() {
+        use std::io::Read;
+        use std::os::unix::fs::MetadataExt;
+        let d = scratch("replace");
+        let (src, dst) = (d.join("src.go"), d.join("out.go"));
+        std::fs::write(&src, "package rt\n// new\n").unwrap();
+        std::fs::write(&dst, "package rt\n// old\n").unwrap();
+        let mut held = std::fs::File::open(&dst).unwrap();
+        let before = std::fs::metadata(&dst).unwrap().ino();
+        copy_rt_file(&src, &dst).unwrap();
+        let after = std::fs::metadata(&dst).unwrap().ino();
+        assert_ne!(
+            before, after,
+            "the file must be replaced, not rewritten in place"
+        );
+        let mut old = String::new();
+        held.read_to_string(&mut old).unwrap();
+        assert_eq!(
+            old, "package rt\n// old\n",
+            "an open reader keeps the whole old file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            "package rt\n// new\n"
+        );
+        copy_rt_file(&src, &dst).unwrap();
+        assert_eq!(
+            std::fs::metadata(&dst).unwrap().ino(),
+            after,
+            "equal bytes: untouched"
+        );
+        let names: Vec<String> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.iter().all(|n| !n.contains("sky-tmp")), "{names:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 // ---- module loading (mirrors xtask/infer_gate) ---------------------------
