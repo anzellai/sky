@@ -776,25 +776,6 @@
 #   --only=<project>` on each of 00-standard-libs, 08-notes-app, 12-skyvote,
 #   17-skymon, 24-tui-kitchen-sink, 36-composite-server, 52-blog-analytics,
 #   apps/ledger and apps/relay; the other seven are unchanged.
-# ── Recorded transition, 2026-12-26 — v0.34.5 Jwt ES256 (#376) ──
-#   Cause (2): stdlib source added code. `Sky.Core.Jwt` gained the ES256 arms
-#   of `encode` and `decode` (`verifyChecked`), so every project that reaches
-#   `Jwt.decode` emits 3 more narrow tokens (the `ES256Pub` payload read, R6;
-#   the `Crypto.ecdsaP256Verify` kernel return and its Bool, R5) and one that
-#   also reaches `Jwt.encode` emits 2 more (the `Crypto.ecdsaP256Sign` kernel
-#   return through `Result.map`, R5). The same per-call kernel-ABI narrowing
-#   the existing RS256 arms pay (`Crypto.rsaSha256Sign` / `Verify` have no
-#   typed twin either); nothing that was typed became less typed, adapter and
-#   dispatch stay 0. Closing it is the doc 14 §5.3 typed-kernel-return lever
-#   for the Crypto family as a whole. Located by diffing the main.go of
-#   00-standard-libs built by v0.34.4 and by this tree (every new token sits
-#   in the Jwt ES256 arms); counts from rust-ci run 51881914515:
-#   00-standard-libs 96 -> 101, 36-composite-server 139 -> 144, apps/relay
-#   110 -> 115 (encode + decode); 70-ai-synthetic 318 -> 321, 71-ai-registry
-#   674 -> 677, 72-ai-support-desk 510 -> 513, 73-ai-train 1022 -> 1025,
-#   74-ai-cloud 1111 -> 1114, 75-ai-everywhere 700 -> 703, sky-bundled/ai
-#   515 -> 518, sky-bundled/ai-cloud 414 -> 417, sky-bundled/ai-train
-#   960 -> 963 (decode).
 00-standard-libs	adapter=0	dispatch=0	narrow=101
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=4
