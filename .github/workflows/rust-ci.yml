@@ -3195,7 +3195,8 @@ jobs:
           echo "plan deselected: ${DESELECTED:-none}"
           bad=$(echo "$NEEDS_JSON" | jq -r --arg d " ${DESELECTED} " 'to_entries[]
             | select(.value.result != "success")
-            | select((.value.result == "skipped" and ($d | contains(" " + .key + " "))) | not)
+            | .key as $k
+            | select((.value.result == "skipped" and ($d | contains(" " + $k + " "))) | not)
             | .key')
           if [ -n "$bad" ]; then
             echo "::error::ci-green: upstream job(s) did not succeed:" >&2

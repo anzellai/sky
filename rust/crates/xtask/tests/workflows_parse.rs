@@ -6322,3 +6322,50 @@ fn the_ios_engine_cache_is_written_on_main_and_read_by_the_same_key() {
         }
     }
 }
+
+/// `ci-green`'s verdict step, run on synthetic upstream results: a skip the
+/// plan deselected passes, a skip it did not deselect fails, a failure fails.
+/// The first version read `.key` inside `$d | contains(...)` and errored on
+/// every pull request that skipped a job (docs probe run 51937659647).
+#[test]
+fn ci_green_accepts_only_the_skips_the_plan_deselected() {
+    let doc = read_workflow("rust-ci.yml");
+    let run = doc["jobs"]["ci-green"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["name"].as_str() == Some("Assert every upstream job succeeded"))
+        .and_then(|s| s["run"].as_str())
+        .expect("ci-green's verdict step")
+        .to_string();
+    if std::process::Command::new("jq")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        panic!("jq is not installed; ci-green's verdict needs it (brew install jq / apt-get install jq)");
+    }
+    let verdict = |needs: &str, deselected: &str| -> bool {
+        std::process::Command::new("bash")
+            .arg("-c")
+            .arg(&run)
+            .env("NEEDS_JSON", needs)
+            .env("DESELECTED", deselected)
+            .output()
+            .expect("run bash")
+            .status
+            .success()
+    };
+    let ok = r#"{"plan":{"result":"success"},"test-sky":{"result":"success"},"macos-runtime":{"result":"skipped"}}"#;
+    assert!(verdict(ok, "macos-runtime"), "a deselected skip passes");
+    assert!(!verdict(ok, ""), "a skip the plan did not deselect fails");
+    assert!(
+        !verdict(ok, "macos-runtime-2"),
+        "a near name is not a match"
+    );
+    let bad = r#"{"plan":{"result":"success"},"test-sky":{"result":"failure"}}"#;
+    assert!(
+        !verdict(bad, "test-sky"),
+        "a failure fails even when deselected"
+    );
+}
