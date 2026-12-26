@@ -31,9 +31,9 @@ A tag at the end of a field line classifies that field:
 
 ```elm
 type alias User =
-    { name : String -- @privacy name
-    , email : String -- @privacy email
-    , phone : Maybe String -- @privacy phone
+    { name : String -- @privacy person.name
+    , email : String -- @privacy contact.email
+    , phone : Maybe String -- @privacy contact.phone
     , plan : String
     }
 ```
@@ -42,7 +42,7 @@ A tag on the line above a type classifies every value of that type, wherever
 it is used (a field, a list, a `Dict` value, a Msg argument):
 
 ```elm
--- @privacy address
+-- @privacy contact.address
 type alias Address =
     { line1 : String, city : String, postcode : String }
 ```
@@ -59,12 +59,28 @@ The tag is part of the program, not free text, so the compiler checks it:
 - A field whose name looks like personal data (`email`, `phone`, `dob`,
   `address`, `ip`, `notes`) and has no tag gets a warning. `-- @privacy none`
   states on purpose that it is not personal data and stops the warning.
-- `sky privacy scan` proposes the tags from field names and writes them only
-  after the developer accepts each one.
+- `sky audit --privacy` lists the untagged fields that look like personal
+  data, with the tag it suggests for each. The developer adds the tags. No
+  command writes them into the source.
 
-Classes: `email`, `phone`, `address`, `name`, `birthdate`, `nationalid`, `ip`,
-`location`, `financial`, `health`, `freetext`, `none`, and a custom class
-declared in the policy (`Privacy.customClass "loyaltyid"`).
+Classes are a closed, dotted list in the style of the Fides taxonomy, so a
+rule can name a whole group (`contact`) or one class (`contact.email`):
+
+| Group | Classes |
+|---|---|
+| `person` | `person.name`, `person.birthdate`, `person.gender` |
+| `contact` | `contact.email`, `contact.phone`, `contact.address`, `contact.postcode` |
+| `identifier` | `identifier.national`, `identifier.passport`, `identifier.account` |
+| `network` | `network.ip`, `network.device` |
+| `location` | `location.precise`, `location.approximate` |
+| `financial` | `financial.card`, `financial.bank`, `financial.income` |
+| `special` | `special.health`, `special.biometric`, `special.religion`, `special.politics` (GDPR Article 9) |
+| `free_text` | `free_text` (text a person typed, always scanned, see section 7) |
+| `none` | `none` (says on purpose that a field is not personal data) |
+
+A project adds its own class in the policy (`Privacy.customClass
+"custom.loyaltyid"`). Custom classes start with `custom.`, so they never clash
+with a class a later Sky release adds.
 
 A type the app cannot edit (from a Go binding, a generated module or the
 stdlib) is classified in the policy by its fully qualified name, the one form
@@ -106,8 +122,11 @@ purpose. The stdlib marks it, so app code does not.
 ## 3. Actions and the default for each purpose
 
 Actions: `Allow` (the real value), `Redact` (`[email]`), `Mask`
-(`a••@example.com`), `Pseudonym` (keyed HMAC-SHA256 with a `Secret`: the same
-person gives the same value, so joins and counts still work), `Generalise`
+(`a••@example.com`), `Pseudonym` (HMAC-SHA256 with a `Secret` key, one key
+for each purpose: the same person gives the same value inside one purpose, so
+joins and counts still work, but values from two purposes cannot be joined.
+Never a plain hash, which anyone can reverse by hashing known emails, see EDPB
+Guidelines 01/2025 footnote 23), `Generalise`
 (postcode to its district, a birth date to its year, an IP to its /24),
 `Encrypt` (`Crypto.xchachaSeal` with a `Secret` key), `Drop` (the value or
 column is left out), `Deny` (a build error, see section 6).
@@ -134,14 +153,15 @@ privacy =
     Privacy.policy
         |> Privacy.on Privacy.Analytics Privacy.Drop                       -- purpose default
         |> Privacy.onClass Privacy.Health Privacy.Storage Privacy.Encrypt  -- class + purpose
-        |> Privacy.withPseudonymKey (Secret.fromEnv "PRIVACY_PSEUDONYM_KEY")
+        |> Privacy.withPseudonymKey Privacy.Analytics (Secret.fromEnv "PRIVACY_ANALYTICS_KEY")
+        |> Privacy.withPseudonymKey Privacy.Ai (Secret.fromEnv "PRIVACY_AI_KEY")
 ```
 
 A rule for one field goes in its tag, after the class, so it also moves with
 the field:
 
 ```elm
-    , email : String -- @privacy email export=allow
+    , email : String -- @privacy contact.email export=allow
 ```
 
 Order of precedence, highest first:
@@ -211,7 +231,7 @@ When a flow reaches a purpose whose action is `Deny`, the build stops:
 [E2030] Personal data flows to a third party
   User.email reaches Http.post at src/Billing.sky:42 (purpose ThirdParty, action Deny).
   Fix: send a pseudonym (Privacy.override ThirdParty Pseudonym "…"),
-  or allow it for this field: -- @privacy email thirdparty=allow
+  or allow it for this field: -- @privacy contact.email thirdparty=allow
 ```
 
 In the first phase this is the warning `[W2030]`. It becomes the error in a
@@ -227,13 +247,25 @@ are always scanned.
 
 ## 8. Evidence for ISO 27001, ISO 27701 and SOC 2
 
-- `sky doc --evidence privacy` writes the data inventory from the code: each
-  classified field, its class, each purpose it reaches, the action there, and
-  every override. This is the GDPR Article 30 record of processing, and it
-  cannot go out of date.
-- `sky audit --privacy` is the CI gate: it fails on a field that looks like
-  personal data and has no class, on a `Deny` flow, and on an override of a
-  locked purpose.
+The classification lives only in the source. The evidence is generated from
+it and is never edited by hand, because a separately kept list drifts from
+the code (the Fides manifest generator was removed in 2.94.0 for this reason,
+and Databricks built a separate system to find new, unlabelled columns).
+
+- `sky doc --evidence privacy` writes the files: the field inventory by fully
+  qualified path, a coverage map (the action for each purpose and class), the
+  list of overrides with their file, line and reason, and a draft GDPR
+  Article 30 record of processing.
+- The draft record has a section only a person can write: the purposes in
+  business terms, the legal basis, the recipients and the retention. The code
+  cannot know these. The gate checks that the section is present and dated.
+- The files are committed. CI generates them again and fails on a difference,
+  as `sky db check` does, so they cannot go out of date.
+- `sky audit --privacy` is the CI gate: it fails on a tag with an unknown
+  class, on a `Deny` flow, on an override of a locked purpose and on stale
+  evidence files. It lists untagged fields that look like personal data.
+  There is no separate `sky privacy` command: a kind of output is a flag of
+  `sky doc`, and a gate is a flag of `sky audit`.
 - Controls it supports: ISO 27001 A.5.34 (privacy and protection of PII) and
   A.8.11 (data masking), ISO 27701, SOC 2 C1 and the privacy criteria, GDPR
   Article 25 (data protection by design and by default).
@@ -244,18 +276,24 @@ organisation's processes and an auditor.
 ## 9. What stays outside
 
 - Go code past an FFI call. FFI is `ThirdParty`, so the default is `Deny`.
-- Data written before adoption. `sky privacy backfill` can encrypt or
-  pseudonymise a column once, with the change written as a migration.
+- Data written before adoption. A generated migration
+  (`sky db migrate --gen` after an `Encrypt` storage rule) can encrypt or
+  pseudonymise a column once.
 - Side channels such as a value's length or timing.
-- Under GDPR a pseudonym is still personal data. Only `Redact`, `Generalise`
-  and `Drop` make a value anonymous.
+- Under GDPR a pseudonym is still personal data for whoever holds the key
+  (CJEU C-413/23 P, EDPS v SRB, 4 September 2025). Only `Redact`,
+  `Generalise` and `Drop` can make a value anonymous. The generated record
+  never calls masked or pseudonymised output anonymous.
+- Pseudonym keys need a rotation plan (EDPB Guidelines 01/2025, para 91). A
+  new key changes every pseudonym of that purpose, so a rotation is a planned
+  migration, not a silent change.
 
 ## 10. Delivery
 
 1. **Phase 1 (patch):** `Std.Privacy` (policy, classes, purposes, actions,
    override, lock, reveal), the actions on structured paths (records passed to
    `Std.Log`, the Console, exports, `Std.Ai`, `Std.Analytics`, audit), the
-   run-time scanners, `sky privacy scan`, `sky doc --evidence privacy`.
+   run-time scanners, `sky doc --evidence privacy`.
 2. **Phase 2 (minor):** the compiler label inference and sink rewriting,
    `[W2030]`, `sky audit --privacy`.
 3. **Phase 3 (minor):** `Deny` becomes `[E2030]`, with a migration note.
