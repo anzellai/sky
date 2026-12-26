@@ -52,7 +52,7 @@ type alias Post =
 type alias Comment =
     { id : Int
     , postId : Int
-    , parentId : Int-- 0 = top-level (root) comment under the post
+    , parentId : Int -- 0 = top-level (root) comment under the post
     , author : String
     , body : String
     , votes : Int
@@ -75,7 +75,7 @@ type alias Model =
     , loginPass : String
     , loginError : String
     , composeBody : String
-    , replyTo : Int-- parentId for the next compose; 0 = top-level
+    , replyTo : Int -- parentId for the next compose; 0 = top-level
     , nextCommentId : Int
     }
 

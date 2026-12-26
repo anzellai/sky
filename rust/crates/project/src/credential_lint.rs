@@ -24,6 +24,12 @@
 //! * `csrfToken` / `xsrfToken` (a value the page carries by design) and the
 //!   pagination cursors (`pageToken`, `nextToken`, `continuationToken`) are
 //!   not credentials.
+//! * A top-level parameter named only `token` is a lexer or parser token, not
+//!   a credential, when its function's body compares it (`==`, `/=`) with a
+//!   string or char literal of at most 8 characters, or cases on it with such
+//!   a literal pattern (`token == "#"`, `case token of "let" -> …`). A real
+//!   credential is never that short, so `token == "dev-token-1234567"` still
+//!   warns, and so does a more specific name (`accessToken`) (#469).
 //! * A `Ui.form` submit record is exempt: its fields must be `String`
 //!   (`[E2010]`), so the warning would have no fix there. A record is a form
 //!   record when it is the payload of a constructor some module passes to
@@ -163,6 +169,109 @@ pub(crate) fn is_credential_name(name: &str) -> bool {
         return false;
     }
     true
+}
+
+/// The longest literal that still reads as a lexical token (`"exposing"`).
+const LEXICAL_LITERAL_MAX: usize = 8;
+
+/// A string or char literal of at most [`LEXICAL_LITERAL_MAX`] characters,
+/// parentheses ignored.
+fn is_short_literal(node: &SyntaxNode) -> bool {
+    let mut n = node.clone();
+    while n.kind() == SyntaxKind::ParenExpr || n.kind() == SyntaxKind::PatParen {
+        match n.children().next() {
+            Some(c) => n = c,
+            None => return false,
+        }
+    }
+    if !matches!(
+        n.kind(),
+        SyntaxKind::Literal | SyntaxKind::PatString | SyntaxKind::PatChar
+    ) {
+        return false;
+    }
+    let toks: Vec<_> = n
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !t.kind().is_trivia())
+        .collect();
+    let [t] = toks.as_slice() else { return false };
+    if !matches!(t.kind(), SyntaxKind::String | SyntaxKind::Char) {
+        return false;
+    }
+    let text = t.text();
+    let inner = text
+        .strip_prefix(['"', '\''])
+        .and_then(|x| x.strip_suffix(['"', '\'']))
+        .unwrap_or(text);
+    inner.chars().count() <= LEXICAL_LITERAL_MAX
+}
+
+/// The expression is a bare reference to `name` (parentheses ignored).
+fn is_ref_to(node: &SyntaxNode, name: &str) -> bool {
+    let mut n = node.clone();
+    while n.kind() == SyntaxKind::ParenExpr {
+        match n.children().next() {
+            Some(c) => n = c,
+            None => return false,
+        }
+    }
+    n.kind() == SyntaxKind::RefExpr && n.text().to_string().trim() == name
+}
+
+/// #469: the body reads the parameter `name` as a lexical token. It compares
+/// it with a short literal, or cases on it with a short literal pattern.
+fn read_as_lexical_token(body: &SyntaxNode, name: &str) -> bool {
+    for n in body.descendants() {
+        match n.kind() {
+            SyntaxKind::BinExpr => {
+                // Each `==` / `/=` with its operand on either side. A chain
+                // may be flat, so pair each operator with its neighbours.
+                let mut prev: Option<SyntaxNode> = None;
+                let mut pending_eq = false;
+                for e in n.children_with_tokens() {
+                    if let Some(t) = e.as_token() {
+                        if t.kind() == SyntaxKind::Op {
+                            pending_eq = matches!(t.text(), "==" | "/=");
+                        }
+                    }
+                    if let Some(c) = e.into_node() {
+                        if pending_eq {
+                            if let Some(p) = &prev {
+                                if (is_ref_to(p, name) && is_short_literal(&c))
+                                    || (is_short_literal(p) && is_ref_to(&c, name))
+                                {
+                                    return true;
+                                }
+                            }
+                            pending_eq = false;
+                        }
+                        prev = Some(c);
+                    }
+                }
+            }
+            SyntaxKind::CaseExpr => {
+                let Some(case) = ast::CaseExpr::cast(n.clone()) else {
+                    continue;
+                };
+                let Some(subject) = case.subject() else {
+                    continue;
+                };
+                if !is_ref_to(subject.syntax(), name) {
+                    continue;
+                }
+                if case
+                    .arms()
+                    .filter_map(|a| a.pattern())
+                    .any(|p| is_short_literal(p.syntax()))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The type as written, when it is `String` or `Maybe String` (parentheses
@@ -360,7 +469,11 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
                     continue;
                 };
                 if let Some(shown) = stringish(a) {
-                    if is_credential_name(&pname) {
+                    let lexical = words(&pname) == ["token"]
+                        && def
+                            .body()
+                            .is_some_and(|b| read_as_lexical_token(b.syntax(), &pname));
+                    if is_credential_name(&pname) && !lexical {
                         let r = v.syntax().text_range();
                         found.push(Finding {
                             decl: format!("{pname} : {shown}"),

@@ -4,6 +4,10 @@ module LetTailLoopConformanceTest exposing (main, tests)
 -- in a `let` whose every self-call is a saturated call in tail position is a
 -- loop, as a top-level one is. Each case runs millions of steps, which ended
 -- in RecursionLimit before v0.34.4 (one Go frame per step).
+--
+-- Functions of one `let` that call each other only in tail position (mutual
+-- tail recursion) are one loop too (v0.34.5, #467): before, each call between
+-- them was a Go call, and a walk of millions of steps ended in RecursionLimit.
 
 import Sky.Core.List as List
 import Sky.Core.Prelude exposing (..)
@@ -115,6 +119,81 @@ outerLoop k acc =
             outerLoop (k - 1) (go steps acc)
 
 
+-- Two let functions that call each other in tail position. No annotation:
+-- the numbers are generic.
+isEven n =
+    let
+        even k =
+            if k == 0 then
+                True
+
+            else
+                odd (k - 1)
+        odd k =
+            if k == 0 then
+                False
+
+            else
+                even (k - 1)
+    in
+        even n
+
+
+-- Three members with different parameters, a case in tail position, a
+-- self-call and an accumulator.
+cycle : Int -> Int
+cycle n =
+    let
+        a : Int -> Int -> Int
+        a i acc =
+            if i <= 0 then
+                acc
+
+            else
+                b (i - 1) (acc + 1) "b"
+        b : Int -> Int -> String -> Int
+        b i acc label =
+            case label of
+
+                "b" ->
+                    c (i - 1) (acc + 2)
+
+                _ ->
+                    b i acc "b"
+        c : Int -> Int -> Int
+        c i acc =
+            if i <= 0 then
+                acc
+
+            else
+                a (i - 1) (acc + n - n)
+    in
+        a n 0
+
+
+-- A member that reads a variable of the enclosing function, and closures
+-- made in the loop that keep the values of their own step.
+mutualClosures : Int -> List Int
+mutualClosures n =
+    let
+        ping : Int -> List (Int -> Int) -> List (Int -> Int)
+        ping i fs =
+            if i <= 0 then
+                fs
+
+            else
+                pong (i - 1) ((\k -> k + i) :: fs)
+        pong : Int -> List (Int -> Int) -> List (Int -> Int)
+        pong i fs =
+            if i <= 0 then
+                fs
+
+            else
+                ping (i - 1) ((\k -> k + i * n) :: fs)
+    in
+        List.map (\h -> h 0) (ping 4 [])
+
+
 tests : List Test
 tests =
     [ Test.test
@@ -135,6 +214,18 @@ tests =
     , Test.test
           "a local tail loop inside a top-level tail loop"
           (\_ -> Test.equal 20000000 (outerLoop 2 0))
+    , Test.test
+          "mutual tail calls between let functions run 10000000 steps"
+          (\_ -> Test.equal True (isEven steps))
+    , Test.test
+          "an odd count through mutual let tail calls"
+          (\_ -> Test.equal False (isEven (steps + 1)))
+    , Test.test
+          "three let functions in a tail-call cycle with a case"
+          (\_ -> Test.equal 10000002 (cycle steps))
+    , Test.test
+          "closures made in a mutual let loop keep their own step"
+          (\_ -> Test.equal [ 10, 2, 30, 4 ] (mutualClosures 10))
     ]
 
 

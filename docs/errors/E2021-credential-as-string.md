@@ -45,6 +45,13 @@ It does not warn on:
   `apiKeyValue`, `secretHex`).
 - `csrfToken` / `xsrfToken` and the pagination cursors (`pageToken`,
   `nextPageToken`, `continuationToken`).
+- A top-level parameter named only `token` that the function reads as a lexer
+  or parser token (v0.34.5): its body compares it (`==`, `/=`) with a string or
+  char literal of at most 8 characters, or cases on it with such a literal
+  pattern. `isHash token = token == "#"` and `case token of "let" -> …` do not
+  warn. A real credential is never that short, so `token == "dev-token-1234567"`
+  still warns, and so do `"Bearer " ++ token` and a more specific name such as
+  `accessToken`. Record fields stay strict: a field named `token` warns.
 - A `Ui.form` submit record. Its fields must be `String` (`[E2010]`), so the
   record is the payload of the constructor passed to `onSubmit`
   (`Ui.onSubmit DoSignIn`, with `DoSignIn SignInForm` or

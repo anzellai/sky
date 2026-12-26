@@ -103,7 +103,9 @@ Core syntax you must get right:
   add that branch or a `_ ->`).
   A let-bound function is polymorphic, like a top-level one (let-generalisation
   under the value restriction, `docs/language/types.md`). Local functions of one
-  `let` may call each other (mutual recursion), in any source order.
+  `let` may call each other (mutual recursion), in any source order. Tail calls
+  among them are one loop (v0.34.5), so a deep walk between them does not hit
+  `RecursionLimit`; top-level mutual tail calls still use one Go frame each.
   Numeric polymorphism selects Int or Float before arithmetic runs. Partial
   application evaluates supplied arguments once. Captured values stay fixed
   across a caller's tail-recursive iterations.
@@ -137,7 +139,9 @@ Core syntax you must get right:
   v0.31.0. `Codec.dict` with a scalar key (String, Int, Float, Bool, Char, enum) writes a JSON
   object, byte for byte what `Codec.auto` writes, and still reads the older
   `[key, value]` pairs array.
-- No custom operators, no `where` clauses (use `let`), no higher-kinded types (HM only).
+- No custom operators, no `where` clauses (use `let`), no higher-kinded types (HM only):
+  a type variable with arguments (`f : m Int -> m String`) warns `[W1019]` (its
+  arguments are ignored) and is the error `[E1019]` from v0.35.0.
 
 **Collection costs (v0.29.0) — every `List` / `Dict` / `Set` / `Array` /
 `String` function states its cost in a `-- Cost:` line (`sky doc`).** `x :: xs`
