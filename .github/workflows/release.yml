@@ -1432,17 +1432,35 @@ jobs:
           workspaces: rust
           shared-key: sky-macos
           save-if: 'false'
-      - name: Build sky and the iOS engine from the pinned source
-        timeout-minutes: 40
+      # The engine for exactly these build sources, from the cache the
+      # nightly's ios-engine-cache job writes on main (restore only; the key
+      # is the content of the build script and the pins it reads). On a miss,
+      # this run builds it from the pinned source, as it always did.
+      - name: Restore the iOS engine built from these sources (written on main only)
+        id: ios-engine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/engines
+          key: ios-engine-v1-${{ hashFiles('scripts/ai/device/**', 'rust/crates/sky/src/ai_device.rs') }}
+      - name: Build sky
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          command -v brotli >/dev/null || brew install brotli
+          ./scripts/build.sh
+      - name: Build the iOS engine from the pinned source (cache miss only)
+        if: steps.ios-engine.outputs.cache-hit != 'true'
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           brew install ninja
-          command -v brotli >/dev/null || brew install brotli
-          ./scripts/build.sh
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/llama.tar.gz" https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11200.tar.gz
           echo "77d9d947e1dbdbe3eccc95ae10fa5d6abf48dc3395a84673f67d59b6364b6a94  $RUNNER_TEMP/llama.tar.gz" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/src" && tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/src"
           ./scripts/ai/device/build-device-bundles.sh ios --llama-src "$RUNNER_TEMP/src/llama.cpp-b11200" --out "$RUNNER_TEMP/engines"
+      - name: Install the iOS engine
+        run: |
+          set -euo pipefail
           ./sky-out/sky ai provision --device ios --from "$RUNNER_TEMP/engines"
           ./sky-out/sky ai provision
       - name: iOS simulator and desktop:mac on-device runs

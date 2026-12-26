@@ -6235,3 +6235,71 @@ fn build_artefacts_come_only_from_the_same_run() {
         }
     }
 }
+
+/// The iOS device engine is cached under a CONTENT key: written only by the
+/// nightly on main (`ios-engine-cache`), restored (never saved) by the
+/// release's gate-ai-device-native, which builds it itself on a miss. The two
+/// keys must be the same text, or the release never hits and the cache is
+/// dead weight; and the key must name the build script, or a changed script
+/// would be tested with an engine built by the old one.
+#[test]
+fn the_ios_engine_cache_is_written_on_main_and_read_by_the_same_key() {
+    let key_of = |doc: &serde_json::Value, job: &str, uses_prefix: &str| -> Vec<String> {
+        doc["jobs"][job]["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| {
+                s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with(uses_prefix))
+            })
+            .filter_map(|s| s["with"]["key"].as_str().map(str::to_string))
+            .filter(|k| k.starts_with("ios-engine-"))
+            .collect()
+    };
+    let nightly = read_workflow("nightly-sweep.yml");
+    let release = read_workflow("release.yml");
+    let written = key_of(&nightly, "ios-engine-cache", "actions/cache/save@");
+    let read = key_of(&release, "gate-ai-device-native", "actions/cache/restore@");
+    assert_eq!(
+        written.len(),
+        1,
+        "the nightly writes the engine once: {written:?}"
+    );
+    assert_eq!(
+        read, written,
+        "the release reads the key the nightly writes"
+    );
+    assert!(
+        written[0].contains("scripts/ai/device/**"),
+        "the key names the build script"
+    );
+    let save_if = nightly["jobs"]["ios-engine-cache"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| {
+            s["uses"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("actions/cache/save@"))
+        })
+        .and_then(|s| s["if"].as_str())
+        .unwrap_or("");
+    assert!(
+        save_if.contains("github.ref == 'refs/heads/main'"),
+        "saved on main only: {save_if}"
+    );
+    for (name, job) in release["jobs"].as_object().unwrap() {
+        for s in job["steps"].as_array().into_iter().flatten() {
+            let u = s["uses"].as_str().unwrap_or("");
+            assert!(
+                !(u.starts_with("actions/cache/save@")
+                    && s["with"]["key"]
+                        .as_str()
+                        .is_some_and(|k| k.starts_with("ios-engine-"))),
+                "release job {name} writes the iOS engine cache"
+            );
+        }
+    }
+}
