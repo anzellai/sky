@@ -18,24 +18,32 @@
 # 2.19, backend 2.19, frontend 2.11, linear 2.18); with the trust code of the
 # backend turned off the backend was 89 / 114 MB at N = 160 / 320, so the
 # backend trust code is 6 / 14 MB of it.
-parent 24 53065708
-parent 160 55930881
-parent 320 58696070
-split 24 1563166
-split 160 7655360
-split 320 14908240
-backend 24 72445148
-backend 160 100659556
-backend 320 134285231
-frontend 24 63674432
-frontend 160 80890223
-frontend 320 100007751
-distinct-parent 24 53081946
-distinct-parent 160 56048313
-distinct-parent 320 58857814
-pointfree-parent 24 53079158
-pointfree-parent 160 56065301
-pointfree-parent 320 58890962
-tuple-parent 24 53085719
-tuple-parent 160 56113954
-tuple-parent 320 59013055
+# v0.35.0: re-blessed from the CI measurement (run 51936614865, Linux). main
+# at v0.34.5 measured frontend N = 320 at 104.9 MB against a ceiling of
+# 105.0 MB (the v0.33.0 figure plus 5%): the rise since v0.33.0 came in the
+# v0.33.x to v0.34.5 stdlib and checker changes. v0.35.0 adds Elm's `Order`
+# and `compare` (Sky source in Sky.Core.Basics) and `List.sortWith` in Sky
+# source: measured side by side on one host, it adds 0.08 MB to the parent
+# phase and 0.18 MB to frontend N = 320, which took it 0.06 MB over the
+# ceiling. Every growth ratio stays linear.
+parent 24 53988089
+parent 160 56839694
+parent 320 59615061
+split 24 1742271
+split 160 7852526
+split 320 15115512
+backend 24 73571270
+backend 160 101665353
+backend 320 135529316
+frontend 24 64717153
+frontend 160 82985341
+frontend 320 105067448
+distinct-parent 24 54004327
+distinct-parent 160 56957126
+distinct-parent 320 59776805
+pointfree-parent 24 54001539
+pointfree-parent 160 56974114
+pointfree-parent 320 59809953
+tuple-parent 24 54008100
+tuple-parent 160 57022767
+tuple-parent 320 59932046

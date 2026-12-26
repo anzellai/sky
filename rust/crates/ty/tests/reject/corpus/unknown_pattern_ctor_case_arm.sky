@@ -1,8 +1,9 @@
 -- gate: reject
--- defect: a `case` arm whose head names no constructor (`LT`, as in Elm)
--- rust: reject [E1001] the pattern head `LT` is an undefined name
+-- defect: a `case` arm whose head names no constructor (`Below`)
+-- rust: reject [E1001] the pattern head `Below` is an undefined name
 --
--- Sky has no `Order` type: `compare` returns an `Int`. Before v0.33.0 an
+-- `compare` returns an `Order` (`LT | EQ | GT`, v0.35.0), and these arms
+-- name constructors no module declares. Before v0.33.0 an
 -- unqualified pattern head that named no constructor resolved to nothing in
 -- silence, and the program was refused only by the exhaustiveness check
 -- (`[E3001]`), whose message spoke of missing branches, not of the name.
@@ -19,13 +20,13 @@ describe : Int -> String
 describe n =
     case compare n 0 of
 
-        LT ->
+        Below ->
             "negative"
 
-        EQ ->
+        Level ->
             "zero"
 
-        GT ->
+        Above ->
             "positive"
 
 

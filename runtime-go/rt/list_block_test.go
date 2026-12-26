@@ -286,7 +286,7 @@ func TestRuntimeNeverChangesAListArgument(t *testing.T) {
 	snapshot := slices.Clone(older)
 	_ = List_sort(desc)
 	_ = List_sortBy(func(x any) any { return -AsInt(x) }, desc)
-	_ = List_sortWith(func(a any) any {
+	_ = List_sortWithInt(func(a any) any {
 		return func(b any) any { return AsInt(b) - AsInt(a) }
 	}, desc)
 	_ = List_reverseT(desc)

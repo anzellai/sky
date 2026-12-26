@@ -74,8 +74,8 @@ func TestCompare_DerivedOrderOnUnions(t *testing.T) {
 		if got := cmpOf(t, c.a, c.b); got != c.want {
 			t.Errorf("compare %#v %#v = %d, want %d", c.a, c.b, got, c.want)
 		}
-		if got := Basics_compare(c.a, c.b); got != c.want {
-			t.Errorf("Basics_compare %#v %#v = %v, want %d", c.a, c.b, got, c.want)
+		if got := Basics_compareInt(c.a, c.b); got != c.want {
+			t.Errorf("Basics_compareInt %#v %#v = %v, want %d", c.a, c.b, got, c.want)
 		}
 		// compare agrees with ==.
 		if (c.want == 0) != (Eq(c.a, c.b) == true) {

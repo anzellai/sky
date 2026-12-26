@@ -448,7 +448,7 @@ func TestSubEvery_AllTimersRunAcrossDispatches(t *testing.T) {
 		sid: "s", model: 0, handlers: map[string]any{},
 		sseCh: make(chan sseFrame, 64), cancelSub: make(chan struct{}), done: make(chan struct{}),
 	}
-	defer sess.markDone()
+	t.Cleanup(func() { stopTimeEveryForTest(t, app, sess) })
 	sess.mu.Lock()
 	app.setupSubscriptions(sess)
 	sess.mu.Unlock()
@@ -490,7 +490,7 @@ func TestSSEConnect_ReestablishesSubscriptionsOfRestoredSession(t *testing.T) {
 		sseCh: make(chan sseFrame, 64), cancelSub: make(chan struct{}), done: make(chan struct{}),
 	}
 	store.Set("sid-r", sess)
-	defer sess.markDone()
+	t.Cleanup(func() { stopTimeEveryForTest(t, app, sess) })
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/_sky/sse?tab=t1", nil).WithContext(ctx)
 	req.Header.Set("Cookie", "sky_sid=sid-r")

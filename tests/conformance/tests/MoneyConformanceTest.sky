@@ -242,8 +242,8 @@ tests =
         (\_ -> Test.equal (Ok "50.00 USD") (Money.sub (Money.fromMajor Money.USD 100) (Money.fromMajor Money.USD 50) |> Result.map Money.formatWithCode))
     , Test.test "compare USD EUR -> Err"
         (\_ -> mismatchNames "USD" "EUR" (Money.compare (Money.fromMajor Money.USD 1) (Money.fromMajor Money.EUR 2)))
-    , Test.test "compare in one currency -> Ok -1"
-        (\_ -> Test.equal (Ok -1) (Money.compare (Money.fromMajor Money.USD 1) (Money.fromMajor Money.USD 2)))
+    , Test.test "compare in one currency -> Ok LT"
+        (\_ -> Test.equal (Ok LT) (Money.compare (Money.fromMajor Money.USD 1) (Money.fromMajor Money.USD 2)))
     , Test.test "lt / lte / gt / gte across two currencies -> Err each"
         (\_ ->
             Test.equal

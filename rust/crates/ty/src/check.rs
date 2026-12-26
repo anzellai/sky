@@ -719,6 +719,49 @@ fn regex_literals(body: &Body, sky: &dyn hir::SkyDb) -> Vec<(ExprId, String)> {
     out
 }
 
+/// The comparators that return `Order` since v0.35.0 (an `Int` before):
+/// `(module, name)` of each Sky definition.
+const ORDER_FUNCTIONS: &[(&str, &str)] = &[
+    ("Sky.Core.Basics", "compare"),
+    ("Sky.Core.List", "sortWith"),
+    ("Std.Decimal", "compare"),
+    ("Std.Money", "compare"),
+];
+
+/// When a type error sets `Order` against an `Int` in a def that calls one of
+/// [`ORDER_FUNCTIONS`], the code was written before v0.35.0, when `compare`
+/// returned an `Int` and `List.sortWith` took an `Int` comparator. Show the
+/// one-line fix (rendered as `Try: …`).
+fn order_migration_hint(message: &str, body: &Body, sky: &dyn hir::SkyDb) -> Option<String> {
+    if !(message.contains("`Order`")
+        && (message.contains("`Int`") || message.contains("not a number")))
+    {
+        return None;
+    }
+    let calls_one = body.exprs.iter().any(|(_, x)| match x {
+        Expr::Var(Res::Def(d)) => sky.def_loc(*d).is_some_and(|l| {
+            ORDER_FUNCTIONS
+                .iter()
+                .any(|(m, n)| l.name.as_str() == *n && sky.module_name(l.module) == *m)
+        }),
+        _ => false,
+    });
+    if !calls_one {
+        return None;
+    }
+    Some(
+        "since v0.35.0 `compare`, `Decimal.compare` and `Money.compare` return an `Order` \
+         (`LT`, `EQ` or `GT`), not an `Int`, and `List.sortWith` takes a comparator that \
+         returns one. Return `compare` from the comparator: \
+         `List.sortWith (\\a b -> compare a.age b.age) people` (swap `a` and `b` to sort \
+         descending). A comparator that computes an Int `d`: \
+         `if d < 0 then LT else if d > 0 then GT else EQ`. Code that read the Int of \
+         `compare` matches `LT` / `EQ` / `GT` instead. \
+         See docs/migration/v0.35.md#compare-and-listsortwith-use-order"
+            .to_string(),
+    )
+}
+
 /// When `Regex.contains` / `find` / … is given a `String` where a `Regex` is
 /// now required, the caller wrote the pre-v0.29 form that took the pattern
 /// itself. Name the migration (rendered as `Try: …`).
@@ -1642,6 +1685,7 @@ fn check_modules_with_world_reporting(
                         })
                         .unwrap_or_default(),
                     suggestion: builder_cfg_migration_hint(&err.message)
+                        .or_else(|| order_migration_hint(&err.message, body, sky))
                         .or_else(|| secret_migration_hint(&err.message))
                         .or_else(|| regex_migration_hint(&err.message))
                         .or_else(|| ffi_format3_hint(&err.message, body, sky))

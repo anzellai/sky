@@ -109,11 +109,11 @@ tests =
 
       -- ── Comparison ignores trailing zeros (numeric, not lexical) ──
     , Test.test "1.10 compares equal to 1.1 (numeric)"
-        (\_ -> Test.equal 0 (Decimal.compare (d "1.10") (d "1.1")))
+        (\_ -> Test.equal EQ (Decimal.compare (d "1.10") (d "1.1")))
     , Test.test "eq 1.10 1.1 == True"
         (\_ -> Test.equal True (Decimal.eq (d "1.10") (d "1.1")))
-    , Test.test "compare 1 vs 2 == -1"
-        (\_ -> Test.equal -1 (Decimal.compare (d "1") (d "2")))
+    , Test.test "compare 1 vs 2 == LT"
+        (\_ -> Test.equal LT (Decimal.compare (d "1") (d "2")))
 
       -- ── Percent helpers (percentOf pct of_ ; addPercent pct base) ──
     , Test.test "percentOf 10 200 == 20 (10% of 200)"

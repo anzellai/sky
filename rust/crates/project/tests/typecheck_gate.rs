@@ -435,7 +435,8 @@ fn driver_inline_run_uses_the_project_dir_as_cwd() {
 /// as valid HIR kernel names (so they type-checked) but had no codegen mapping
 /// (`min`/`max` absent; `compare` → non-existent `rt.Basics_compare`), so a
 /// well-typed `min 3 5` passed `sky check` then failed `go build` [E4005] — a
-/// check≡build violation for documented primitives.
+/// check≡build violation for documented primitives. (Since v0.35.0 `compare`
+/// is Sky source returning an `Order`.)
 #[test]
 fn driver_prelude_min_max_compare_build_and_run() {
     let repo = repo_root();
@@ -444,7 +445,7 @@ fn driver_prelude_min_max_compare_build_and_run() {
         "module Main exposing (main)\n\n\
          import Sky.Core.Prelude exposing (..)\n\
          import Std.Log exposing (println)\n\n\
-         main =\n    let\n        _ = println (String.fromInt (min 3 5))\n        _ = println (String.fromInt (max 3 5))\n    in\n    println (String.fromInt (compare 5 3))\n",
+         main =\n    let\n        _ = println (String.fromInt (min 3 5))\n        _ = println (String.fromInt (max 3 5))\n    in\n    case compare 5 3 of\n        GT ->\n            println \"GT\"\n\n        _ ->\n            println \"not GT\"\n",
     );
     let out = project.join("sky-out-test");
     let opts = BuildOptions {
@@ -465,8 +466,8 @@ fn driver_prelude_min_max_compare_build_and_run() {
             .unwrap_or_default()
             .lines()
             .collect::<Vec<_>>(),
-        vec!["3", "5", "1"],
-        "min 3 5=3, max 3 5=5, compare 5 3=1; stdout: {:?}",
+        vec!["3", "5", "GT"],
+        "min 3 5=3, max 3 5=5, compare 5 3=GT; stdout: {:?}",
         report.run_stdout
     );
     let _ = std::fs::remove_dir_all(&project);

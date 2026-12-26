@@ -7,6 +7,7 @@ module Main exposing (main, tests)
 -- every assertion passes.
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.String as String
 import Sky.Core.List as List
 import Sky.Core.Dict as Dict
@@ -921,8 +922,7 @@ decimalSuite =
                       (Dec.toString (Dec.round 2 (decOrZero "1.235"))))
         , Test.test
               "compare"
-              (\_ ->
-                  Test.equal (-1) (Dec.compare (Dec.fromInt 1) (Dec.fromInt 2)))
+              (\_ -> Test.equal LT (Dec.compare (Dec.fromInt 1) (Dec.fromInt 2)))
         , Test.test
               "fromMinor 2dp"
               (\_ -> Test.equal "123.45" (Dec.toString (Dec.fromMinor 2 12345)))

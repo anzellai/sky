@@ -1,0 +1,21 @@
+-- gate: reject
+-- defect: a type variable applied to type arguments (a higher-kinded type)
+-- rust: reject [E1019] `m Int` applies the type variable `m` to type arguments
+--
+-- Sky has no higher-kinded types. v0.34.5 warned ([W1019]) and ignored the
+-- arguments, so `m Int -> m String` meant `m -> m`. v0.35.0 refuses it.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Error exposing (Error)
+import Std.Log exposing (println)
+
+
+conv : m Int -> m String
+conv x =
+    x
+
+
+main : Task Error ()
+main =
+    println (conv "ok")

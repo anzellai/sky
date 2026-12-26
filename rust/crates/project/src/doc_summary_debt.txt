@@ -309,7 +309,6 @@ sky-stdlib/Std/Decimal.sky: abs
 sky-stdlib/Std/Decimal.sky: add
 sky-stdlib/Std/Decimal.sky: addPercent
 sky-stdlib/Std/Decimal.sky: ceil
-sky-stdlib/Std/Decimal.sky: compare
 sky-stdlib/Std/Decimal.sky: div
 sky-stdlib/Std/Decimal.sky: floor
 sky-stdlib/Std/Decimal.sky: fromInt

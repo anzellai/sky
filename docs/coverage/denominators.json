@@ -9,11 +9,11 @@
   "removals_accounted": 95,
   "stdlib": {
     "_source": "api/symbols.json, via project::render_doc_site_export (the `sky doc --export` code path)",
-    "entries": 3618,
+    "entries": 3620,
     "explicit_exposing": {
-      "entries": 3440,
+      "entries": 3442,
       "modules": 144,
-      "unfiltered_entries": 5500
+      "unfiltered_entries": 5506
     },
     "exposing_all": {
       "_note": "modules whose header is `exposing (..)`: no public-API curation exists, so their filtered count IS their unfiltered count — every top-level declaration, including helpers never intended as API. Migrating these to explicit `exposing` lists is a tracked task.",
@@ -26,23 +26,23 @@
       "modules": 3
     },
     "modules": 147,
-    "types": 487,
+    "types": 488,
     "unfiltered": {
       "_note": "every top-level declaration, ignoring `exposing` lists. NEVER average these with the filtered counts — they answer a different question.",
-      "entries": 5678,
-      "hidden_by_exposing": 2060,
-      "types": 661,
-      "values": 5017
+      "entries": 5684,
+      "hidden_by_exposing": 2064,
+      "types": 662,
+      "values": 5022
     },
-    "values": 3131
+    "values": 3132
   },
   "tests": {
     "_note": "a CASE is one `Test.test` leaf. An ASSERTION is one call to Test.{equal,notEqual,ok,err,expectErrorKind,isTrue,isFalse,fail}. `Test.pass` is VACUOUS and excluded from `assertions`; `assertion_calls_incl_pass` is the looser reading, reported so the two are never confused.",
     "conformance": {
-      "assertion_calls_incl_pass": 2317,
-      "assertions": 2311,
+      "assertion_calls_incl_pass": 2318,
+      "assertions": 2312,
       "by_assertion_fn": {
-        "equal": 1872,
+        "equal": 1873,
         "err": 134,
         "expectErrorKind": 62,
         "fail": 44,
@@ -51,7 +51,7 @@
         "notEqual": 24,
         "ok": 16
       },
-      "cases": 2397,
+      "cases": 2398,
       "vacuous_pass": 6
     },
     "examples": {

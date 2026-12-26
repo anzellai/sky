@@ -157,14 +157,16 @@ fn phantom_member_io_readbytes_rejected_e1001() {
 // ─────────────────────────────────────────────────────────────────────────────
 // The positive counterpart — `List.sortWith` is a REAL member: it must NOT be
 // rejected (ambient), and via `exposing` it resolves to the `.sky` Def with a
-// PRECISE type `(a -> a -> Int) -> List a -> List a`.
+// PRECISE type `(a -> a -> Order) -> List a -> List a` (an `Int` comparator
+// before v0.35.0).
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[test]
 fn sortwith_ambient_qualified_accepts() {
-    // Ambient (no import) → Res::Kernel, lenient — but MUST NOT be rejected.
+    // Ambient (no import) → the home's `.sky` Def (v0.35.0), MUST NOT be
+    // rejected.
     let codes = error_codes(&ambient(
-        "println (String.fromInt (List.length (List.sortWith (\\a b -> a - b) [ 3, 1, 2 ])))",
+        "println (String.fromInt (List.length (List.sortWith (\\a b -> compare a b) [ 3, 1, 2 ])))",
     ));
     assert!(
         !codes.iter().any(|c| c == "E1001"),
@@ -182,16 +184,16 @@ fn sortwith_via_exposing_accepts_and_is_precisely_typed() {
         import Sky.Core.List exposing (sortWith)\n\
         import Std.Log exposing (println)\n\
         main =\n\
-        \x20   println (String.fromInt (List.length (sortWith (\\a b -> a - b) [ 3, 1, 2 ])))\n";
+        \x20   println (String.fromInt (List.length (sortWith (\\a b -> compare a b) [ 3, 1, 2 ])))\n";
     assert_eq!(
         type_errors(ok),
         0,
         "well-typed `sortWith` via exposing must be accepted"
     );
 
-    // … and a comparator that returns a String (not Int) must be REJECTED —
-    // proving the `.sky` signature's `-> Int` codomain is load-bearing (a
-    // fresh_flex kernel ref would have accepted this).
+    // … and a comparator that returns a String or an Int (not an Order) must
+    // be REJECTED — proving the `.sky` signature's `-> Order` codomain is
+    // load-bearing (a fresh_flex kernel ref would have accepted this).
     let bad = "module Main exposing (main)\n\
         import Sky.Core.Prelude exposing (..)\n\
         import Sky.Core.String as String\n\
@@ -202,6 +204,12 @@ fn sortwith_via_exposing_accepts_and_is_precisely_typed() {
     assert!(
         type_errors(bad) > 0,
         "a String-returning comparator must be rejected by sortWith's precise `.sky` type"
+    );
+    let int_cmp = bad.replace("\"x\"", "a - b");
+    assert!(int_cmp.contains("a - b"), "{int_cmp}");
+    assert!(
+        type_errors(&int_cmp) > 0,
+        "an Int comparator (before v0.35.0) must be rejected by sortWith's `-> Order` type"
     );
 }
 
