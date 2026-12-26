@@ -1,0 +1,47 @@
+# CI timings
+
+Measured wall and job times of the per-commit workflow (`rust-ci.yml`) and the
+release check (`release.yml`), before and after the CI speed-up of
+`ci/fast-pipeline`. Every number comes from the GitHub Actions jobs API of the
+run named next to it (`started_at`, `completed_at`). "Wall" is from the run's
+first job created to its last job completed, so it includes the time jobs
+waited for a free runner. "Span" leaves out the macOS jobs, which wait on
+their own pool of at most 5 runners.
+
+The account runs about 40 jobs at once, at most 5 of them on macOS (free
+runners, no paid capacity). When several runs share them, jobs queue. Several
+of the runs below shared the runners with each other and with other branches'
+runs, which this table says each time.
+
+## Before (v0.34.5)
+
+| Run | What | Wall | Job-minutes | Slowest job |
+|---|---|---|---|---|
+| [51910210111](https://github.com/anzellai/sky/actions/runs/51910210111) | release check, dispatched | 68.2 min | 1269 (82 jobs) | gate-falsifiers-5, 51.2 min |
+| [51918673397](https://github.com/anzellai/sky/actions/runs/51918673397) | rust-ci, PR | 73.3 min (contended) | 473 (59 jobs) | ai-train-mlx-live, 16.0 min |
+| [51833268807](https://github.com/anzellai/sky/actions/runs/51833268807) | rust-ci | 31 min | 572 (58 jobs) | macos-behaviour, 21.6 min |
+
+## After (ci/fast-pipeline)
+
+| Run | What | Wall | Linux span | Job-minutes | Notes |
+|---|---|---|---|---|---|
+| [51936441066](https://github.com/anzellai/sky/actions/runs/51936441066) | rust-ci, PR #484 (workflow change: every job) | 58.1 min | 16.9 min | 387 (55 jobs; Linux 303) | the macOS jobs queued behind the release run below; ai-train-mlx-live started at minute 32 |
+| [51942960322](https://github.com/anzellai/sky/actions/runs/51942960322) | rust-ci, docs-only PR (probe #488) | 13.7 min | 13.7 min | 8 jobs ran | behaviour-docs 5.0 min; about 6 min of the wall was queueing (a release run was in flight) |
+| [51937659647](https://github.com/anzellai/sky/actions/runs/51937659647) | rust-ci, docs-only PR (probe #487), before the docs steps were split | 28.7 min | | | behaviour-docs ran whole (10 min); `ci-green` failed on a jq bug, fixed in 6d63ef647 |
+| [51942963735](https://github.com/anzellai/sky/actions/runs/51942963735) | rust-ci, stdlib-only PR (probe #489) | 38.2 min (contended) | 38.2 min | 320 (47 jobs, macOS skipped) | jobs started as late as minute 24: the release run below and another branch's rust-ci held the runners; slowest job test-rest 12.6 min |
+| [51937605338](https://github.com/anzellai/sky/actions/runs/51937605338) | release check, dispatched, cold (no proof reused) | 77.9 min (contended) | | 1032 (90 jobs; 985 without verify-ci-green's 46.5 min wait) | illtyped-deep's job 14.6 min (was 51.2); proof work 15,175 s (was 21,607 s); every gate PROVEN in-run (`suite-verdict` PASS) |
+
+## The floor on free runners
+
+A run cannot be shorter than its job-minutes over the runners it gets at
+once. The release check is now about 985 job-minutes of work: over about 35
+Linux runners that is about 26 minutes, cold, with nothing else running. The
+macOS lane (5 runners) holds about 80 minutes of jobs in the release, so it
+needs at least about 16 minutes. The per-commit Linux jobs are about 303
+job-minutes, about 9 minutes over 35 runners; their critical path (the test
+archive, then a test slice) is about 13 minutes, so a full rust-ci run with
+the runners free ends in about 14 to 17 minutes, as run 51936441066's Linux
+span shows.
+
+When a release check and a pull request run share the runners, both are
+slower: the measured runs above were all taken that way.
