@@ -275,8 +275,10 @@ can rot it. Both are now caught, at two depths:
   `suite-verdict` then writes the merged ledger (`--merged-out`: the committed
   ledger with this run's accepted records laid over it), regenerates the
   coverage ledger over it (the ratchet must hold) and uploads both as
-  `falsifier-proofs-merged`. A tag run opens a pull request with them
-  (`record-proofs`); for a dispatched run, `scripts/ci/adopt-proofs.sh <run-id>`
+  `falsifier-proofs-merged`. A tag run pushes them to the branch
+  `chore/falsifier-proofs` (`record-proofs`; Actions may not open a pull
+  request here, so a maintainer opens it); for a dispatched run,
+  `scripts/ci/adopt-proofs.sh <run-id>`
   lays them into the tree. The committed ledger is an output of the release.
   `workflows_parse::the_release_verdict_comes_from_the_proofs_of_the_same_run`
   fails the build if a proving job leaves `suite-verdict: needs:`, stops
