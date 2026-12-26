@@ -70,7 +70,11 @@ struct Out {
 /// stream these tests count. Without it the FIRST `sky` run of a new version
 /// on a machine (whichever test that is, in any order) printed a `notice`
 /// record, and `clean_project_is_one_ok_summary` saw two lines (rust-ci run
-/// 51881914515, the first run of v0.34.5 on that runner's cache).
+/// 51881914515, the first run of v0.34.5 on that runner's cache). EVERY `sky`
+/// this file starts gets it, not only the `sky()` helper's:
+/// `type_error_lines_are_lsp_shaped_and_golden` ran its golden check with a
+/// bare `Command` and read the notice as its first line when it was the first
+/// sky run of v0.35.1 on its runner (rust-ci run 52011112019).
 fn quiet_cache_home() -> &'static Path {
     static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     HOME.get_or_init(|| {
@@ -214,6 +218,7 @@ fn type_error_lines_are_lsp_shaped_and_golden() {
     // Golden: the `x = "nope"` error, byte for byte.
     let raw = String::from_utf8_lossy(
         &Command::new(SKY)
+            .env("XDG_CACHE_HOME", quiet_cache_home())
             .args(["check", "--format", "json", "src/Main.sky"])
             .current_dir(&dir)
             .output()
@@ -242,6 +247,7 @@ x =\n    \"nope\"\n\n\n\
 main =\n    println (1 + \"a\")\n";
     let dir = project("count", src, "");
     let text = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["check", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -305,6 +311,7 @@ fn a_warning_does_not_fail_the_build() {
     assert!(w["file"].is_null() && w["range"].is_null(), "no span: {w}");
     // The text mode prints the same warning.
     let text = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["check", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -352,6 +359,7 @@ main =\n    println (Greet.hello \"x\" |> Result.withDefault \"err\")\n",
     )
     .unwrap();
     let add = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["add", "../greet"])
         .current_dir(&app)
         .output()
@@ -474,6 +482,7 @@ fn sky_test_json_mode_still_writes_the_sky_test_json_report() {
     std::fs::write(dir.join("tests/AppTest.sky"), SUITE.replace("BAD", "2")).unwrap();
     let report = dir.join("report.json");
     let out = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["test", "--format", "json", "tests/AppTest.sky"])
         .env("SKY_TEST_JSON", &report)
         .current_dir(&dir)
@@ -517,6 +526,7 @@ fn fmt_check_json_names_the_unformatted_file() {
     assert_eq!(ds[0]["file"], "src/Ugly.sky");
     // Without --check, json is refused (it would rewrite files silently).
     let o = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["fmt", "--format", "json", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -548,6 +558,7 @@ fn fmt_refuses_a_file_that_does_not_parse() {
     );
     assert_eq!(ds[0]["file"], "src/Main.sky");
     let text = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["fmt", "--check", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -560,6 +571,7 @@ fn fmt_refuses_a_file_that_does_not_parse() {
         "{stderr}"
     );
     let write = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["fmt", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -574,6 +586,7 @@ fn fmt_refuses_a_file_that_does_not_parse() {
         "the file is left as it was"
     );
     let mut child = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["fmt", "--stdin"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -622,6 +635,7 @@ fn a_non_exhaustive_case_is_an_error_with_its_message() {
     )
     .unwrap();
     let text = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["check", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -733,6 +747,7 @@ fn a_bin_path_in_sky_toml_is_refused_not_ignored() {
 fn an_unknown_format_is_a_usage_error() {
     let dir = project("badfmt", CLEAN, "");
     let o = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["check", "--format", "xml", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -827,6 +842,7 @@ main =\n    println stamp\n";
     assert_eq!(w["range"]["start"]["character"], 0, "{w}");
     // The text mode prints the same location.
     let text = Command::new(SKY)
+        .env("XDG_CACHE_HOME", quiet_cache_home())
         .args(["check", "src/Main.sky"])
         .current_dir(&dir)
         .output()
@@ -1218,5 +1234,23 @@ fn a_bind_block_clash_is_one_diagnostic_in_json() {
             "{tag}: {ds:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Every `sky` this file starts gets the quiet cache home, or the one-time
+/// upgrade notice joins the NDJSON stream of whichever test runs first after a
+/// version bump (rust-ci run 52011112019). A new bare `Command::new(SKY)`
+/// fails here, not after the next release.
+#[test]
+fn every_sky_run_here_has_the_quiet_cache_home() {
+    let src = include_str!("json_format_flow.rs");
+    let needle = ["Command::new(", "SKY)"].concat();
+    for (i, _) in src.match_indices(&needle) {
+        let after = &src[i..(i + 200).min(src.len())];
+        assert!(
+            after.contains("quiet_cache_home()"),
+            "a sky run without the quiet cache home: {}",
+            &after[..80.min(after.len())]
+        );
     }
 }
