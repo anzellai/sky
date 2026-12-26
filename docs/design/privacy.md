@@ -19,31 +19,71 @@ Three requirements drive the design:
 3. **Storage keeps the real value.** Most of the time the database must hold
    the value itself, so the default for storage is to write it unchanged.
 
-## 1. Classify fields once
+## 1. Classify data where it is declared
+
+A class is a `-- @privacy <class>` tag in the type declaration itself, not a
+string in a separate list. The tag moves with the field when the field is
+renamed or the type moves to another module, and two types with the same name
+in different modules cannot clash. Sky already reads tags of this form
+(`-- @stability`).
+
+A tag at the end of a field line classifies that field:
+
+```elm
+type alias User =
+    { name : String -- @privacy name
+    , email : String -- @privacy email
+    , phone : Maybe String -- @privacy phone
+    , plan : String
+    }
+```
+
+A tag on the line above a type classifies every value of that type, wherever
+it is used (a field, a list, a `Dict` value, a Msg argument):
+
+```elm
+-- @privacy address
+type alias Address =
+    { line1 : String, city : String, postcode : String }
+```
+
+The tag is part of the program, not free text, so the compiler checks it:
+
+- An unknown tag (`-- @privcy email`) or an unknown class
+  (`-- @privacy emial`) is a compile error that names the nearest correct
+  word. A tag can never be silently ignored.
+- A tag on anything other than a field line or a type declaration is a compile
+  error.
+- `sky fmt` keeps each tag on its line and aligns the tags of one record.
+- LSP hover on a field or type shows its class, and `sky doc` lists it.
+- A field whose name looks like personal data (`email`, `phone`, `dob`,
+  `address`, `ip`, `notes`) and has no tag gets a warning. `-- @privacy none`
+  states on purpose that it is not personal data and stops the warning.
+- `sky privacy scan` proposes the tags from field names and writes them only
+  after the developer accepts each one.
+
+Classes: `email`, `phone`, `address`, `name`, `birthdate`, `nationalid`, `ip`,
+`location`, `financial`, `health`, `freetext`, `none`, and a custom class
+declared in the policy (`Privacy.customClass "loyaltyid"`).
+
+A type the app cannot edit (from a Go binding, a generated module or the
+stdlib) is classified in the policy by its fully qualified name, the one form
+that cannot clash. The build checks the name and refuses it when the type can
+carry a tag itself:
 
 ```elm
 privacy =
     Privacy.policy
-        |> Privacy.classify "User.email" Privacy.Email
-        |> Privacy.classify "User.phone" Privacy.Phone
-        |> Privacy.classify "Order.address" Privacy.Address
-        |> Privacy.classify "Ticket.notes" Privacy.FreeText
+        |> Privacy.classifyExternal "Stripe.Customer.email" Privacy.Email
 
 app =
     App.app { init = init, update = update, view = view, subscriptions = subscriptions }
         |> App.withPrivacy privacy
 ```
 
-- A name is `Type.field`. The build checks it against the record types, like a
-  `Store` column name. A wrong name is a compile error.
-- The policy is read at build time (a top-level value built from literals, like
-  `App.withAppUrl`), because the compiler uses it.
-- Classes: `Email`, `Phone`, `Address`, `Name`, `BirthDate`, `NationalId`,
-  `IpAddress`, `Location`, `Financial`, `Health`, `FreeText`, and
-  `Custom "name"`.
-- `sky privacy scan` proposes the first list from field names (`email`,
-  `phone`, `dob`, `address`, `ip`, `notes`). The developer accepts or refuses
-  each entry. It writes nothing without that answer.
+The policy is read at build time (a top-level value built from literals, like
+`App.withAppUrl`), because the compiler uses it. It holds the rules (sections 3
+and 4). Classification lives on the types.
 
 ## 2. Purposes: where data leaves the program
 
@@ -92,17 +132,22 @@ The app changes a default with builders. The most specific rule wins:
 ```elm
 privacy =
     Privacy.policy
-        |> Privacy.classify "User.email" Privacy.Email
-        |> Privacy.on Privacy.Analytics Privacy.Drop                  -- purpose default
-        |> Privacy.onClass Privacy.Health Privacy.Storage Privacy.Encrypt   -- class + purpose
-        |> Privacy.onField "User.email" Privacy.Export Privacy.Allow   -- field + purpose
+        |> Privacy.on Privacy.Analytics Privacy.Drop                       -- purpose default
+        |> Privacy.onClass Privacy.Health Privacy.Storage Privacy.Encrypt  -- class + purpose
         |> Privacy.withPseudonymKey (Secret.fromEnv "PRIVACY_PSEUDONYM_KEY")
+```
+
+A rule for one field goes in its tag, after the class, so it also moves with
+the field:
+
+```elm
+    , email : String -- @privacy email export=allow
 ```
 
 Order of precedence, highest first:
 
 1. a call-site override (section 4);
-2. `onField` (one field, one purpose);
+2. a rule in the field's tag (one field, one purpose);
 3. `onClass` (one class, one purpose);
 4. `on` (one purpose);
 5. the built-in default above.
@@ -166,7 +211,7 @@ When a flow reaches a purpose whose action is `Deny`, the build stops:
 [E2030] Personal data flows to a third party
   User.email reaches Http.post at src/Billing.sky:42 (purpose ThirdParty, action Deny).
   Fix: send a pseudonym (Privacy.override ThirdParty Pseudonym "…"),
-  or allow it for this field: Privacy.onField "User.email" ThirdParty Allow.
+  or allow it for this field: -- @privacy email thirdparty=allow
 ```
 
 In the first phase this is the warning `[W2030]`. It becomes the error in a
