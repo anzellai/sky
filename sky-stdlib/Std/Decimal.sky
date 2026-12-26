@@ -80,6 +80,7 @@ module Std.Decimal exposing
 -- a type-shape so the constructor has a slot.
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.Error exposing (Error)
 import Sky.Ffi as Ffi
 

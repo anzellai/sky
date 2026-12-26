@@ -89,6 +89,7 @@ module Std.Money exposing
     )
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.List as List
 import Sky.Core.String as String

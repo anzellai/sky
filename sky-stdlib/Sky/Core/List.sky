@@ -67,6 +67,7 @@ module Sky.Core.List exposing
     , sortWith
     )
 
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Ffi as Ffi
 
 
