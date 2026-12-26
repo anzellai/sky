@@ -767,6 +767,16 @@ const GO_SKIPS_ALLOWED: &[(&str, &str, &str)] = &[
         "a helper body that runs only in the re-executed child process",
     ),
     (
+        "tui_jobctl_stress_test.go",
+        "helper: run by TestTuiStopSelfGivesOneStopPerSuspend",
+        "a helper body that runs only in the child process its parent test starts",
+    ),
+    (
+        "tui_jobctl_stress_test.go",
+        "in the child",
+        "the parent half of a re-exec pair; the child half runs the stops",
+    ),
+    (
         "server_listen_deferred_test.go",
         "the child of TestServerListen_PrintsListeningOnlyOnceBound",
         "a server body that runs only in the child process its parent test starts",
