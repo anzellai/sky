@@ -154,6 +154,12 @@ const PIN_EPOCH: &str = "1700000000";
 /// them), and the first few name it.
 const STOP_AFTER_FAILING: usize = 3;
 
+/// How many projects the gate builds at once. Each project is two `sky build`s
+/// (the base's and the tree's) in its own scratch copy; two at a time keep a
+/// 4-core, 16 GB CI runner busy (a Go build is not fully parallel) without
+/// two large FFI builds (13-skyshop) pushing it out of memory.
+const COMPARE_WORKERS: usize = 2;
+
 /// The longest one `sky build` may take (13-skyshop on a cold cache).
 const BUILD_BOUND: Duration = Duration::from_secs(1800);
 
@@ -359,13 +365,15 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
     }
     let mut failing = 0usize;
     let mut proposals: Option<String> = opts.propose.as_ref().map(|_| String::new());
+    // Decide, in project order, what each project is: skipped by `--only`,
+    // reported as unmeasurable, or compared. Only the comparisons build.
+    enum Step {
+        Note(String),
+        Failure(String),
+        Compare(Project),
+    }
+    let mut steps: Vec<Step> = Vec::new();
     for p in projects {
-        if failing >= STOP_AFTER_FAILING && proposals.is_none() {
-            rep.lines.push(format!(
-                "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
-            ));
-            break;
-        }
         if !opts.only.is_empty() && !opts.only.iter().any(|o| p.label.contains(o.as_str())) {
             continue;
         }
@@ -374,46 +382,136 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
             None => p.source.clone(),
         };
         if let Some(fix) = missing_surface(&build_dir, root) {
-            if skip {
-                rep.lines.push(format!(
+            steps.push(if skip {
+                Step::Note(format!(
                     "UNMEASURED {}: no FFI surface, SKY_LIVE_TESTS=skip ({fix})",
                     p.label
-                ));
+                ))
             } else {
-                rep.failures.push(format!(
+                Step::Failure(format!(
                     "{}: declares a dependency and has no generated FFI surface; run \
                      {fix} (or `xtask emit-diff --install`). A project that cannot be \
                      built is not a pass.",
                     p.label
-                ));
-            }
+                ))
+            });
             continue;
         }
         if let Some(fix) = missing_desktop_headers(&build_dir) {
-            if skip {
-                rep.lines.push(format!(
+            steps.push(if skip {
+                Step::Note(format!(
                     "UNMEASURED {}: no desktop headers, SKY_LIVE_TESTS=skip ({fix})",
                     p.label
-                ));
+                ))
             } else {
-                rep.failures.push(format!(
+                Step::Failure(format!(
                     "{}: builds a cgo GUI toolkit and this host lacks its development \
                      headers; {fix}. A project that cannot be built is not a pass.",
                     p.label
-                ));
-            }
+                ))
+            });
             continue;
         }
-        let started = Instant::now();
-        match compare(
-            &p,
-            &base,
-            &head,
-            &scratch,
-            &ledger,
-            &mut used,
-            &mut proposals,
-        ) {
+        steps.push(Step::Compare(p));
+    }
+    // The comparisons run on COMPARE_WORKERS threads. Each project builds in
+    // its own scratch copy (its path is fixed by its label, the same for the
+    // base and the tree build), so two projects never share a directory; each
+    // comparison marks its own copy of `used` and writes its own proposals,
+    // and the results are taken in project order below, so the report, the
+    // count and the entries a run marks are those of one project after
+    // another. A run stops taking new projects once STOP_AFTER_FAILING have
+    // failed (unless it writes proposals); the in-order pass below discards
+    // anything a worker built past that point.
+    struct Done {
+        result: Result<(usize, usize, usize), String>,
+        used: Vec<bool>,
+        proposals: Option<String>,
+        secs: f64,
+    }
+    let compares: Vec<(usize, &Project)> = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s {
+            Step::Compare(p) => Some((i, p)),
+            _ => None,
+        })
+        .collect();
+    let want_proposals = proposals.is_some();
+    let failed_so_far = std::sync::atomic::AtomicUsize::new(0);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: std::sync::Mutex<BTreeMap<usize, Done>> = std::sync::Mutex::new(BTreeMap::new());
+    std::thread::scope(|sc| {
+        for _ in 0..COMPARE_WORKERS.min(compares.len().max(1)) {
+            sc.spawn(|| loop {
+                use std::sync::atomic::Ordering::SeqCst;
+                if !want_proposals && failed_so_far.load(SeqCst) >= STOP_AFTER_FAILING {
+                    break;
+                }
+                let k = next.fetch_add(1, SeqCst);
+                let Some((i, p)) = compares.get(k) else {
+                    break;
+                };
+                let started = Instant::now();
+                let mut used_here = vec![false; ledger.len()];
+                let mut proposals_here: Option<String> = want_proposals.then(String::new);
+                let result = compare(
+                    p,
+                    &base,
+                    &head,
+                    &scratch,
+                    &ledger,
+                    &mut used_here,
+                    &mut proposals_here,
+                );
+                if result.is_err() {
+                    failed_so_far.fetch_add(1, SeqCst);
+                }
+                results.lock().expect("results").insert(
+                    *i,
+                    Done {
+                        result,
+                        used: used_here,
+                        proposals: proposals_here,
+                        secs: started.elapsed().as_secs_f64(),
+                    },
+                );
+            });
+        }
+    });
+    let mut results = results.into_inner().expect("results");
+    for (i, step) in steps.into_iter().enumerate() {
+        let p = match step {
+            Step::Note(l) => {
+                rep.lines.push(l);
+                continue;
+            }
+            Step::Failure(f) => {
+                rep.failures.push(f);
+                continue;
+            }
+            Step::Compare(p) => p,
+        };
+        if failing >= STOP_AFTER_FAILING && proposals.is_none() {
+            rep.lines.push(format!(
+                "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
+            ));
+            break;
+        }
+        let Some(done) = results.remove(&i) else {
+            // Not built: the workers stopped at the failure limit first.
+            rep.lines.push(format!(
+                "stopped after {STOP_AFTER_FAILING} projects that differ from the base"
+            ));
+            break;
+        };
+        for (u, d) in used.iter_mut().zip(&done.used) {
+            *u |= *d;
+        }
+        if let (Some(all), Some(mine)) = (proposals.as_mut(), done.proposals) {
+            all.push_str(&mine);
+        }
+        match done.result {
             Ok((files, accepted, pinned)) => {
                 rep.assertions += 1;
                 // Only a project that passed judges its entries: in a project
@@ -431,8 +529,7 @@ pub fn run_gate(root: &Path, opts: &Options) -> Report {
                 }
                 rep.lines.push(format!(
                     "ok {}: {files} file(s) identical{note} ({:.0} s)",
-                    p.label,
-                    started.elapsed().as_secs_f64()
+                    p.label, done.secs
                 ));
             }
             Err(e) => {
@@ -693,7 +790,9 @@ fn compare(
         // Go module. The version the copy's build resolves must be that
         // version, or the build fails on a method one version lacks.
         let generated = surface_versions(&src_dir)?;
-        let (code, log) = build(sky, &dir, &scratch.join("build.log"))?;
+        // One log per project: two projects build at once (COMPARE_WORKERS).
+        let log = scratch.join(format!("build-{}.log", p.label.replace('/', "__")));
+        let (code, log) = build(sky, &dir, &log)?;
         check_resolved_versions(&generated, &dir)?;
         Ok((code, collect(&work)?, log))
     };

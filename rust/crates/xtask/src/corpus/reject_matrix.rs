@@ -719,28 +719,41 @@ pub fn evaluate(root: &Path) -> Result<Vec<RowOutcome>, String> {
         ));
     }
 
-    let mut out = Vec::new();
-    for case in all() {
-        let Expect::Reject { code } = &case.expect else {
-            unreachable!("every Family-R case declares a rejection");
-        };
-        let v = ty::reject_corpus::evaluate_modules(&case.id, &case.modules, &stdlib);
-        let twin = case.twin.as_ref().expect("every Family-R case has a twin");
-        let tv = ty::reject_corpus::evaluate_modules(&case.id, twin, &stdlib);
-        out.push(RowOutcome {
-            id: case.id.clone(),
-            rejected: v.rejected(),
-            declared: code.clone(),
-            observed: v.observed_codes.clone(),
-            twin_accepted: !tv.rejected(),
-            twin_detail: if tv.rejected() {
-                format!("{} [{}]", tv.signal(), tv.first_msg)
-            } else {
-                String::new()
-            },
-        });
-    }
-    Ok(out)
+    drop(stdlib);
+    // Each case is checked in process and depends on nothing but itself, so
+    // the cases run on several threads (`crate::par`), each with its own
+    // parsed stdlib, and come back in case order. A falsifier's MUTATED run
+    // stops taking cases after the first failing row: that row alone fails
+    // the gate. The baseline checks every case.
+    let cases = all();
+    let stop_at_first_failure = crate::harness::mutated_run();
+    let rows = crate::par::run_indexed(
+        cases.len(),
+        || ty::reject_corpus::load_stdlib(root),
+        |stdlib, i| {
+            let case = &cases[i];
+            let Expect::Reject { code } = &case.expect else {
+                unreachable!("every Family-R case declares a rejection");
+            };
+            let v = ty::reject_corpus::evaluate_modules(&case.id, &case.modules, stdlib);
+            let twin = case.twin.as_ref().expect("every Family-R case has a twin");
+            let tv = ty::reject_corpus::evaluate_modules(&case.id, twin, stdlib);
+            RowOutcome {
+                id: case.id.clone(),
+                rejected: v.rejected(),
+                declared: code.clone(),
+                observed: v.observed_codes.clone(),
+                twin_accepted: !tv.rejected(),
+                twin_detail: if tv.rejected() {
+                    format!("{} [{}]", tv.signal(), tv.first_msg)
+                } else {
+                    String::new()
+                },
+            }
+        },
+        |r: &RowOutcome| stop_at_first_failure && !r.ok(),
+    );
+    Ok(rows.into_iter().map(|(_, r)| r).collect())
 }
 
 pub fn run(root: &Path) -> i32 {

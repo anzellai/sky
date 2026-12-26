@@ -12,6 +12,9 @@
 #     (.github/workflows/release.yml), which must be green before the tag.
 #     Nothing is deferred to the nightly, and this script is never a substitute
 #     for that suite — it is how a change reaches it already green.
+#   * in CI, per pull request: scripts/ci/ci-plan.py maps the same changed
+#     paths to rust-ci job groups (docs only, the Linux jobs, the macOS jobs
+#     for an Apple-specific path, and EVERYTHING for a path it does not know).
 #
 # Usage:
 #   scripts/gates-for-change.sh [--base <ref>] [--dry-run] [--fail-fast]
@@ -41,7 +44,7 @@ while [ $# -gt 0 ]; do
         --base=*) BASE="${1#--base=}"; shift ;;
         --dry-run) DRY=1; shift ;;
         --fail-fast) FAIL_FAST=1; shift ;;
-        -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "gates-for-change: unknown option $1" >&2; exit 2 ;;
     esac
 done

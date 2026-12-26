@@ -238,9 +238,87 @@ pub(crate) struct Outcome {
     pub(crate) per_class: Vec<(Mutant, usize)>,
 }
 
+/// What one program's two checks found.
+struct CaseOut {
+    assertions: u64,
+    failure: Option<String>,
+    class_hit: Option<Mutant>,
+}
+
+/// Check program `i` and its mutant against `stdlib`.
+fn check_case(i: usize, stdlib: &[(String, syntax::Parse)]) -> CaseOut {
+    let (program, m, mutant) = case(i);
+    // Determinism: the same index builds the same text.
+    let (p2, _, m2) = case(i);
+    if p2 != program || m2 != mutant {
+        return CaseOut {
+            assertions: 0,
+            failure: Some(format!("#{i}: generator is not deterministic")),
+            class_hit: None,
+        };
+    }
+    let label = format!("illtyped-{i}");
+    let control = ty::reject_corpus::evaluate_modules(&label, &[(String::new(), program)], stdlib);
+    if control.rejected() {
+        return CaseOut {
+            assertions: 1,
+            failure: Some(format!(
+                "#{i} ({}): the well-typed control is REJECTED: {}",
+                m.label(),
+                control.first_msg
+            )),
+            class_hit: None,
+        };
+    }
+    let v = ty::reject_corpus::evaluate_modules(&label, &[(String::new(), mutant)], stdlib);
+    let failure = if v.parse_errors > 0 {
+        Some(format!(
+            "#{i} ({}): the mutant does not parse: {}",
+            m.label(),
+            v.first_msg
+        ))
+    } else if !v.rejected() {
+        Some(format!(
+            "#{i} ({}): the ill-typed mutant is ACCEPTED (expected [{}])",
+            m.label(),
+            m.code()
+        ))
+    } else if !v.observed_codes.iter().any(|c| c == m.code()) {
+        Some(format!(
+            "#{i} ({}): rejected with {:?}, expected [{}]: {}",
+            m.label(),
+            v.observed_codes,
+            m.code(),
+            v.first_msg
+        ))
+    } else {
+        None
+    };
+    CaseOut {
+        assertions: 2,
+        class_hit: if failure.is_none() { Some(m) } else { None },
+        failure,
+    }
+}
+
 /// Run `count` programs. Every failure is one line naming the program index,
-/// the class and what went wrong.
+/// the class and what went wrong. The programs are checked on several threads
+/// (each with its own parsed stdlib), and the results are put back in index
+/// order, so the report is the same on any number of threads.
+///
+/// `stop_at_first_failure`: a falsifier's MUTATED run (`harness::mutated_run`)
+/// only has to show the gate goes red, so it stops taking new programs once
+/// one has failed. A baseline never sets it: it checks every program and must
+/// report the exact assertion count.
 pub(crate) fn run_cases(root: &Path, count: usize) -> Result<Outcome, String> {
+    run_cases_with(root, count, crate::harness::mutated_run())
+}
+
+pub(crate) fn run_cases_with(
+    root: &Path,
+    count: usize,
+    stop_at_first_failure: bool,
+) -> Result<Outcome, String> {
     let stdlib = ty::reject_corpus::load_stdlib(root);
     if stdlib.is_empty() {
         return Err(format!(
@@ -248,57 +326,34 @@ pub(crate) fn run_cases(root: &Path, count: usize) -> Result<Outcome, String> {
             root.display()
         ));
     }
+    drop(stdlib);
+    let results = crate::par::run_indexed(
+        count,
+        || ty::reject_corpus::load_stdlib(root),
+        |stdlib, i| check_case(i, stdlib),
+        |r| stop_at_first_failure && r.failure.is_some(),
+    );
     let mut out = Outcome {
         assertions: 0,
         failures: Vec::new(),
         per_class: Mutant::ALL.iter().map(|m| (*m, 0)).collect(),
     };
-    for i in 0..count {
-        let (program, m, mutant) = case(i);
-        // Determinism: the same index builds the same text.
-        let (p2, _, m2) = case(i);
-        if p2 != program || m2 != mutant {
-            out.failures
-                .push(format!("#{i}: generator is not deterministic"));
-            continue;
+    for (_, r) in results {
+        out.assertions += r.assertions;
+        if let Some(f) = r.failure {
+            out.failures.push(f);
         }
-        let label = format!("illtyped-{i}");
-        let control =
-            ty::reject_corpus::evaluate_modules(&label, &[(String::new(), program)], &stdlib);
-        out.assertions += 1;
-        if control.rejected() {
-            out.failures.push(format!(
-                "#{i} ({}): the well-typed control is REJECTED: {}",
-                m.label(),
-                control.first_msg
-            ));
-            continue;
+        if let Some(m) = r.class_hit {
+            if let Some(slot) = out.per_class.iter_mut().find(|(k, _)| *k == m) {
+                slot.1 += 1;
+            }
         }
-        let v = ty::reject_corpus::evaluate_modules(&label, &[(String::new(), mutant)], &stdlib);
-        out.assertions += 1;
-        if v.parse_errors > 0 {
-            out.failures.push(format!(
-                "#{i} ({}): the mutant does not parse: {}",
-                m.label(),
-                v.first_msg
-            ));
-        } else if !v.rejected() {
-            out.failures.push(format!(
-                "#{i} ({}): the ill-typed mutant is ACCEPTED (expected [{}])",
-                m.label(),
-                m.code()
-            ));
-        } else if !v.observed_codes.iter().any(|c| c == m.code()) {
-            out.failures.push(format!(
-                "#{i} ({}): rejected with {:?}, expected [{}]: {}",
-                m.label(),
-                v.observed_codes,
-                m.code(),
-                v.first_msg
-            ));
-        } else if let Some(slot) = out.per_class.iter_mut().find(|(k, _)| *k == m) {
-            slot.1 += 1;
-        }
+    }
+    if stop_at_first_failure && !out.failures.is_empty() {
+        out.failures.push(
+            "stopped at the first failing program: a mutated falsifier run only has to go red"
+                .into(),
+        );
     }
     Ok(out)
 }
@@ -354,6 +409,18 @@ pub fn run(args: &[String], root: &Path) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The threaded run gives the verdicts and counts of checking each program
+    /// in order: the assertion count of a full run is two per program.
+    #[test]
+    fn a_threaded_run_counts_two_assertions_per_program() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let out = run_cases_with(&root, 21, false).expect("stdlib loads");
+        assert_eq!(out.assertions, 42, "{:?}", out.failures);
+        assert!(out.failures.is_empty(), "{:?}", out.failures);
+        let hits: usize = out.per_class.iter().map(|(_, n)| n).sum();
+        assert_eq!(hits, 21);
+    }
 
     #[test]
     fn every_class_is_reached_in_one_cycle() {
