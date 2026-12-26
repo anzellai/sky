@@ -1840,7 +1840,14 @@ jobs:
   # they are the 50-field app on both targets (workflows_parse pins the pair).
   build-perf-2:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The gate is a RATIO to the reference workload measured on the same
+    # runner, so a slow runner does not fail it, but its wall time grows with
+    # the runner: rust-ci run 52013933140 drew a runner 5.8x slower than usual
+    # (the reference workload took 60.9 s, against 10.5 s in run 52005899093;
+    # the release build 14.6 min against 2.4) and was cancelled at 40 min in
+    # its second rep (#500). 70 holds three reps on such a runner; a normal
+    # run takes 10-14 min.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
