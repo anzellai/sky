@@ -687,7 +687,12 @@ as `Ok Nothing`; add that branch or a `_ ->`) · `{ rec | field = value }` updat
 `import M as Alias exposing (name)`. Triple-quoted multiline strings support
 `{{expr}}` interpolation (escape as `\{{`). A let-bound helper function is
 polymorphic (`twice x = ( x, x )` works at two types in one body), and
-`Module.value.field` reads a field of another module's value.
+`Module.value.field` reads a field of another module's value. Tail calls
+between the functions of one `let` are one loop (a deep walk between them does
+not hit `RecursionLimit`); top-level mutual tail calls still use one Go frame
+each. There are no higher-kinded types: a type variable with arguments
+(`m Int -> m String`) warns `[W1019]` because its arguments are ignored, and is
+the error `[E1019]` from v0.35.0.
 
 Numeric polymorphism selects Int or Float before arithmetic runs. Partial
 application evaluates supplied arguments once. Captured values stay fixed

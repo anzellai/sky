@@ -114,7 +114,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "base"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "indexmap",
  "la-arena",
@@ -272,7 +272,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "codegen"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "hir",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "diagnostics"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "annotate-snippets",
  "base",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "ffi"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "include_dir",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "fmt"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "syntax",
@@ -770,7 +770,7 @@ dependencies = [
 
 [[package]]
 name = "hir"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",
@@ -1096,7 +1096,7 @@ dependencies = [
 
 [[package]]
 name = "lower"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "hir",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "project"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",
@@ -1778,7 +1778,7 @@ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "sky"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "base64 0.22.1",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "sky-lsp"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",
@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "skydb"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "codegen",
@@ -1928,7 +1928,7 @@ dependencies = [
 
 [[package]]
 name = "syntax"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",
@@ -1952,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "testrunner"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "project",
 ]
@@ -2128,7 +2128,7 @@ dependencies = [
 
 [[package]]
 name = "ty"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.34.4"
+version = "0.34.5"
 dependencies = [
  "base",
  "diagnostics",

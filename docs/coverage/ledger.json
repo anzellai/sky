@@ -414,7 +414,7 @@
       "tier": "T1"
     },
     "conformance": {
-      "expected_assertions": 2431,
+      "expected_assertions": 2438,
       "falsifier_mutation": "conformance.break-expectation",
       "falsifier_proven": true,
       "summary": "stdlib behavioural conformance suites (Sky source, real runtime)",
@@ -858,7 +858,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1532,
+      "expected_assertions": 1552,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -1152,7 +1152,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3611,
+    "stdlib_entries": 3617,
     "stdlib_modules": 147,
     "surfaces_covered": 204,
     "surfaces_covered_pct": 94.4,
@@ -3565,6 +3565,11 @@
             "strength": 4
           },
           {
+            "by": "tests/Sky (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -3582,6 +3587,11 @@
         "evidence": [
           {
             "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
+            "by": "tests/Sky — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
             "class": "None",
             "strength": 0
           },
@@ -21542,19 +21552,18 @@
           ]
         },
         "Sky.Core.Char": {
-          "count": 6,
+          "count": 3,
           "symbols": [
             "isAlpha",
-            "isDigit",
-            "isLower",
-            "isUpper",
             "toLower",
             "toUpper"
           ]
         },
         "Sky.Core.Crypto": {
-          "count": 1,
+          "count": 3,
           "symbols": [
+            "ecdsaP256Sign",
+            "ecdsaP256Verify",
             "keyFromPasswordStrong"
           ]
         },
@@ -23127,8 +23136,8 @@
           ]
         }
       },
-      "count": 1024,
-      "pct_of_denominator": 28.4
+      "count": 1023,
+      "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23179,19 +23188,18 @@
           ]
         },
         "Sky.Core.Char": {
-          "count": 6,
+          "count": 3,
           "symbols": [
             "isAlpha",
-            "isDigit",
-            "isLower",
-            "isUpper",
             "toLower",
             "toUpper"
           ]
         },
         "Sky.Core.Crypto": {
-          "count": 1,
+          "count": 3,
           "symbols": [
+            "ecdsaP256Sign",
+            "ecdsaP256Verify",
             "keyFromPasswordStrong"
           ]
         },
@@ -24903,8 +24911,8 @@
           ]
         }
       },
-      "count": 1145,
-      "pct_of_denominator": 31.7
+      "count": 1144,
+      "pct_of_denominator": 31.6
     }
   },
   "units": [
@@ -25033,7 +25041,7 @@
       "id": "corpus:layer1",
       "modules_imported": 11,
       "path": "corpus:layer1",
-      "refs_generous": 64,
+      "refs_generous": 66,
       "refs_qualified": 55,
       "role": "Layer1",
       "sky_files": 12,
@@ -27144,10 +27152,10 @@
       "id": "tests/Jwt",
       "modules_imported": 8,
       "path": "tests/Jwt",
-      "refs_generous": 37,
-      "refs_qualified": 34,
+      "refs_generous": 40,
+      "refs_qualified": 37,
       "role": "SkySuite",
-      "sky_files": 1,
+      "sky_files": 2,
       "sky_toml_sections": []
     },
     {
@@ -27202,12 +27210,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Sky",
-      "modules_imported": 11,
+      "modules_imported": 12,
       "path": "tests/Sky",
-      "refs_generous": 52,
-      "refs_qualified": 50,
+      "refs_generous": 59,
+      "refs_qualified": 57,
       "role": "SkySuite",
-      "sky_files": 6,
+      "sky_files": 7,
       "sky_toml_sections": []
     },
     {
@@ -27231,7 +27239,7 @@
       "refs_generous": 1089,
       "refs_qualified": 1062,
       "role": "Conformance",
-      "sky_files": 74,
+      "sky_files": 75,
       "sky_toml_sections": []
     }
   ]
