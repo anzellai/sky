@@ -73,10 +73,7 @@ JOB_GROUPS = {
     "supply-chain": "always",
     "macos-determinism": "macos",
     "macos-determinism-2": "macos",
-    "macos-determinism-3": "macos",
     "macos-runtime": "macos",
-    "macos-behaviour": "macos",
-    "macos-behaviour-2": "macos",
     "macos-conformance": "macos",
     "ai-train-mlx-live": "macos",
 }

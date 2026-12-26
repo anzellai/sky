@@ -6369,3 +6369,25 @@ fn ci_green_accepts_only_the_skips_the_plan_deselected() {
         "a failure fails even when deselected"
     );
 }
+
+/// `verify-ci-green` only waits for the per-commit ci-green. Started with the
+/// gates it held a runner idle for 46 min (release run 51937605338) while the
+/// gates queued for runners. It must start after the proofs are assembled,
+/// and `release:` must still need it.
+#[test]
+fn verify_ci_green_waits_at_the_end_of_the_run() {
+    let doc = read_workflow("release.yml");
+    let v = &doc["jobs"]["verify-ci-green"];
+    assert_eq!(
+        v["needs"].as_str(),
+        Some("suite-verdict"),
+        "verify-ci-green: {v}"
+    );
+    let rel = doc["jobs"]["release"]["needs"]
+        .as_array()
+        .expect("release needs");
+    assert!(
+        rel.iter().any(|n| n == "verify-ci-green"),
+        "release must need verify-ci-green"
+    );
+}

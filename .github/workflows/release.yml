@@ -459,6 +459,13 @@ jobs:
   # the build if any of it is disabled again or drops out of `release: needs:`.
   # ────────────────────────────────────────────────────────────────
   verify-ci-green:
+    # It waits for the commit's per-commit ci-green. Started at minute 0 it held
+    # a runner idle for up to 46 min while the gates queued for runners
+    # (release run 51937605338). It now starts when the proofs are assembled,
+    # near the end of the run, when the per-commit run has usually finished,
+    # and `release:` still needs it. `workflows_parse::
+    # verify_ci_green_waits_at_the_end_of_the_run` pins this.
+    needs: suite-verdict
     runs-on: ubuntu-latest
     # The wait below is 70 min; 75 leaves 5 for setup.
     timeout-minutes: 75

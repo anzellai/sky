@@ -16,6 +16,28 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
+
+### Fixed
+
+- **`Std.Watch` no longer reports `Modified` for a file that is gone when the
+  batch closes (#493).** The backend (FSEvents, kqueue) can deliver a write
+  after the file's removal, in any order. A file created, removed and written
+  in one window came out as `Modified` of a path that did not exist. Such an
+  entry is now left out of the batch. The backend's own `Removed` for the path
+  still reaches the app once.
+
+### CI and tooling
+
+- The release check proves each harness gate once: the baseline of its
+  falsifier proof is its verdict. The falsifier jobs are packed by their
+  measured cost (`xtask ci-shards`). A mutated run stops at its first failure,
+  and `illtyped`, `illtyped-deep`, `corpus-reject` and `emit-diff` check
+  their cases on several threads. A tag still proves every gate cold.
+- The sky crate's tests compile once per run and run in 12 slices. A pull
+  request runs the jobs its changed paths can affect, and any path the map
+  does not know runs everything. Measured times: `docs/perf/ci-timings.md`.
+
 ## v0.35.0 — Elm's Order for compare and List.sortWith, a higher-kinded annotation is an error (2026-12-26)
 
 ### ⚠ Breaking changes
