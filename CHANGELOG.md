@@ -26,6 +26,13 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   in one window came out as `Modified` of a path that did not exist. Such an
   entry is now left out of the batch. The backend's own `Removed` for the path
   still reaches the app once.
+- **Two commands on one project at once no longer break each other's Go
+  build.** `sky check` and `sky build` (or a watcher and a build) both write
+  `sky-out/main.go`, `go.mod`, `go.sum` and `sky-out/rt/`. The files were
+  truncated and then written in place, so the other command's `go build`
+  could read an empty file (`expected 'package', found 'EOF'`). Each file is
+  now replaced in one step, and a file that already holds the same bytes is
+  not written.
 
 ### CI and tooling
 

@@ -45,6 +45,7 @@ JOB_GROUPS = {
     "test-ty-2": "linux",
     "test-rest": "linux",
     "test-rest-2": "linux",
+    "test-rest-3": "linux",
     "test-sky": "linux",
     "parity-accept": "linux",
     "parity-reject": "linux",
