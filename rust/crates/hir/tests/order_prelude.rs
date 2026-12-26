@@ -107,6 +107,15 @@ fn an_imported_lt_used_bare_is_e1017_and_qualified_is_fine() {
     assert!(msgs[0].contains("`Ranks`"), "{}", msgs[0]);
     assert!(msgs[0].contains("`Sky.Core.Basics`"), "{}", msgs[0]);
     assert!(msgs[0].contains("`R.LT`"), "{}", msgs[0]);
+    // With `Sky.Core.Basics` imported under an alias, the hint names it.
+    let aliased = "module Main exposing (main)\n\n\
+                   import Ranks as R exposing (Rank(..))\n\
+                   import Sky.Core.Basics as B\n\n\n\
+                   main =\n    LT\n";
+    let r = resolve_main(&[("Ranks", RANKS), ("Main", aliased)]);
+    let msgs = codes(&r, "E1017");
+    assert_eq!(msgs.len(), 1, "{:?}", r.diagnostics);
+    assert!(msgs[0].contains("`B.LT`"), "{}", msgs[0]);
     let qualified = "module Main exposing (main)\n\n\
                      import Ranks as R exposing (Rank(..))\n\n\n\
                      main =\n    R.LT\n";

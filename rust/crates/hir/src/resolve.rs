@@ -1320,12 +1320,18 @@ impl<'a> Resolver<'a> {
             .collect();
         let forms: Vec<String> = all
             .iter()
-            .map(|o| match &o.qualifier {
-                Some(q) => format!("`{q}.{name}` for the one from `{}`", o.module),
-                None => format!(
-                    "`X.{name}` for the one from `{m}` (after `import {m} as X`)",
-                    m = o.module
-                ),
+            .map(|o| {
+                match o
+                    .qualifier
+                    .clone()
+                    .or_else(|| self.qualifier_for_module(&o.module))
+                {
+                    Some(q) => format!("`{q}.{name}` for the one from `{}`", o.module),
+                    None => format!(
+                        "`X.{name}` for the one from `{m}` (after `import {m} as X`)",
+                        m = o.module
+                    ),
+                }
             })
             .collect();
         let diag = Diagnostic::error(
