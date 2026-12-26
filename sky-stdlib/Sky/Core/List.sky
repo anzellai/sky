@@ -149,7 +149,7 @@ orderToInt o =
 
 sortWithInt : (a -> a -> Int) -> List a -> List a
 sortWithInt =
-    Ffi.kernel "List_sortWith"
+    Ffi.kernel "List_sortWithInt"
 
 
 -- | `foldr fn acc list` — right fold: `fn a0 (fn a1 (… (fn aN acc)))`.

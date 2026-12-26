@@ -117,4 +117,4 @@ compare a b =
 
 compareRaw : comparable -> comparable -> Int
 compareRaw =
-    Ffi.kernel "Basics_compare"
+    Ffi.kernel "Basics_compareInt"

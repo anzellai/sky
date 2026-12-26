@@ -3294,9 +3294,10 @@ fn list_battery(edge: &str) -> Vec<Check> {
             // `sortWith` takes the caller's comparator, so it was always
             // correct — it is here so the fix is pinned as not having changed
             // the one ordering entry point that never used the rendering.
+            // Since v0.35.0 the comparator returns an `Order`.
             li(
-                &["Kernel.List.sortWith"],
-                "List.sortWith (\\a b -> b - a) [ 2, 10, 9 ]",
+                &["List.sortWith"],
+                "List.sortWith (\\a b -> compare b a) [ 2, 10, 9 ]",
                 "10,9,2",
             ),
         ],
@@ -5774,11 +5775,11 @@ fn basics_battery(edge: &str) -> Vec<Check> {
             // `compare` and `negate` are kernel `Basics` members too, and until
             // now Family S asserted NEITHER — they were named in the ledger's
             // gap list as "asserted but uncountable", which was true of
-            // `toString`/`modBy` and not of these two. Elm's `compare` is
-            // LT/EQ/GT as -1/0/1.
-            i(&["Kernel.Basics.compare"], "compare 1 2", -1),
-            i(&["Kernel.Basics.compare"], "compare 2 2", 0),
-            i(&["Kernel.Basics.compare"], "compare 3 2", 1),
+            // `toString`/`modBy` and not of these two. Since v0.35.0 `compare`
+            // is Sky source in `Sky.Core.Basics` and returns Elm's `Order`.
+            s(&["Basics.compare"], "toString (compare 1 2)", "LT"),
+            s(&["Basics.compare"], "toString (compare 2 2)", "EQ"),
+            s(&["Basics.compare"], "toString (compare 3 2)", "GT"),
             i(&["Kernel.Basics.negate"], "negate 5", -5),
         ],
         "boundary" => vec![
@@ -5798,7 +5799,7 @@ fn basics_battery(edge: &str) -> Vec<Check> {
             // boundary must be exactly 0 rather than merely "not less".
             i(&["Kernel.Basics.negate"], "negate 0", 0),
             i(&["Kernel.Basics.negate"], "negate -5", 5),
-            i(&["Kernel.Basics.compare"], "compare -20 -1", -1),
+            s(&["Basics.compare"], "toString (compare -20 -1)", "LT"),
         ],
         _ => vec![],
     }
@@ -6122,20 +6123,20 @@ fn decimal_battery(edge: &str) -> Vec<Check> {
                 314,
             ),
             i(&["Decimal.toInt"], "Dec.toInt (Dec.fromMinor 2 350)", 3),
-            i(
+            s(
                 &["Decimal.compare"],
-                "Dec.compare (Dec.fromInt 1) (Dec.fromInt 2)",
-                -1,
+                "toString (Dec.compare (Dec.fromInt 1) (Dec.fromInt 2))",
+                "LT",
             ),
-            i(
+            s(
                 &["Decimal.compare"],
-                "Dec.compare (Dec.fromInt 2) (Dec.fromInt 2)",
-                0,
+                "toString (Dec.compare (Dec.fromInt 2) (Dec.fromInt 2))",
+                "EQ",
             ),
-            i(
+            s(
                 &["Decimal.compare"],
-                "Dec.compare (Dec.fromInt 3) (Dec.fromInt 2)",
-                1,
+                "toString (Dec.compare (Dec.fromInt 3) (Dec.fromInt 2))",
+                "GT",
             ),
             bo(
                 &["Decimal.eq"],
@@ -6364,8 +6365,8 @@ fn money_battery(edge: &str) -> Vec<Check> {
             s(&["Money.addPercent"], "Money.format (Money.addPercent (Dec.fromInt 10) (Money.fromMinor USD 10000))", "$110.00"),
             s(&["Money.subPercent"], "Money.format (Money.subPercent (Dec.fromInt 10) (Money.fromMinor USD 10000))", "$90.00"),
             s(&["Money.currencyName"], "Money.currencyName (CurrencyRaw \"ZZZ\")", "ZZZ"),
-            i(&["Money.compare"], "Result.withDefault 99 (Money.compare (Money.fromMinor USD 100) (Money.fromMinor USD 200))", -1),
-            i(&["Money.compare"], "Result.withDefault 99 (Money.compare (Money.fromMinor USD 200) (Money.fromMinor USD 200))", 0),
+            s(&["Money.compare"], "toString (Result.withDefault GT (Money.compare (Money.fromMinor USD 100) (Money.fromMinor USD 200)))", "LT"),
+            s(&["Money.compare"], "toString (Result.withDefault GT (Money.compare (Money.fromMinor USD 200) (Money.fromMinor USD 200)))", "EQ"),
             bo(&["Money.neq"], "Money.neq (Money.fromMinor USD 100) (Money.fromMinor USD 200)", true),
             bo(&["Money.gt"], "Money.gt (Money.fromMinor USD 200) (Money.fromMinor USD 100) == Ok True", true),
             bo(&["Money.gte"], "Money.gte (Money.fromMinor USD 200) (Money.fromMinor USD 200) == Ok True", true),
@@ -9385,7 +9386,9 @@ mod tests {
     }
 
     /// The four symbols the ledger's gap list named — `toString`, `modBy`,
-    /// `compare`, `negate` — are asserted AND countable.
+    /// `compare`, `negate` — are asserted AND countable. (`compare` is Sky
+    /// source in `Sky.Core.Basics` since v0.35.0, so the kernel check covers
+    /// the other three.)
     ///
     /// They were the worked example of a denominator that omits real symbols:
     /// asserted by Family S, tagged `Prelude.*`, mapped to a module that is in
@@ -9394,7 +9397,7 @@ mod tests {
     #[test]
     fn the_four_uncountable_basics_are_now_counted() {
         let covered = covered_symbols();
-        for sym in ["toString", "modBy", "compare", "negate"] {
+        for sym in ["toString", "modBy", "negate"] {
             assert!(
                 covered.contains(&("kernel:Basics".to_string(), sym.to_string())),
                 "`{sym}` is a kernel `Basics` member Family S asserts, but it is \
@@ -9407,7 +9410,7 @@ mod tests {
         let basics = inv
             .get("Basics")
             .expect("hir advertises a `Basics` pseudo-module");
-        for sym in ["toString", "modBy", "compare", "negate"] {
+        for sym in ["toString", "modBy", "negate"] {
             assert!(
                 basics.contains(sym),
                 "hir no longer advertises Basics.{sym}"

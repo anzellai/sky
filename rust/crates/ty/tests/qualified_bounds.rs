@@ -141,7 +141,7 @@ fn assert_accepts(body: &str) {
 #[test]
 fn compare_on_functions_is_rejected() {
     assert_rejects_with(
-        "bad : Int\nbad =\n    compare (\\x -> x + 1) (\\x -> x * 2)",
+        "bad : Order\nbad =\n    compare (\\x -> x + 1) (\\x -> x * 2)",
         "E2001",
         &["cannot be ordered", "#comparable-bound"],
     );
@@ -255,8 +255,8 @@ fn min_max_need_comparables() {
 /// row cannot be checked, so it is refused.
 #[test]
 fn records_order_only_when_closed() {
-    assert_accepts("good : Int\ngood =\n    compare { a = 1, b = \"x\" } { a = 2, b = \"y\" }");
-    assert_rejects("bad r =\n    if r.x > 0 then\n        compare r r\n\n    else\n        0");
+    assert_accepts("good : Order\ngood =\n    compare { a = 1, b = \"x\" } { a = 2, b = \"y\" }");
+    assert_rejects("bad r =\n    if r.x > 0 then\n        compare r r\n\n    else\n        EQ");
 }
 
 /// Tuples and lists of comparables are comparable; a tuple holding a function
