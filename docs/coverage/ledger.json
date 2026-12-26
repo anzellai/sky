@@ -994,10 +994,12 @@
         "[i18n]": "examples/78-i18n-booking"
       },
       "stdlib_modules": {
+        "Sky.Core.Basics": "examples/00-standard-libs",
         "Std.Csp": "examples/08-notes-app"
       }
     },
     "stdlib_modules_examples_only": {
+      "Sky.Core.Basics": "examples/00-standard-libs",
       "Sky.Core.Process": "examples/17-skymon",
       "Sky.Core.Random": "examples/18-job-queue",
       "Sky.Core.Regex": "examples/35-composite-generics",
@@ -1028,6 +1030,12 @@
       "Std.Ui.Transition": "examples/26-ui-showcase"
     },
     "stdlib_modules_repo_wide": {
+      "Sky.Core.Basics": {
+        "path": "examples/00-standard-libs",
+        "units": [
+          "examples/00-standard-libs"
+        ]
+      },
       "Std.Admission": {
         "path": "rust/crates/sky/tests/spa_split_flow.rs",
         "units": [
@@ -3490,6 +3498,11 @@
         "class": "Falsified",
         "evidence": [
           {
+            "by": "examples/00-standard-libs (retained; tests/ suite run by gate `sky-verify`)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "gate `corpus`",
             "class": "Falsified",
             "strength": 4
@@ -3498,9 +3511,15 @@
         "strength": 4
       },
       "cover_today": {
-        "class": "None",
-        "evidence": [],
-        "strength": 0
+        "class": "Asserted",
+        "evidence": [
+          {
+            "by": "examples/00-standard-libs (built + run by the example sweep; owns a tests/ suite with real assertions)",
+            "class": "Asserted",
+            "strength": 3
+          }
+        ],
+        "strength": 3
       },
       "description": "the Sky.Core.Basics public API",
       "id": "stdlib.Sky.Core.Basics",
@@ -21488,9 +21507,8 @@
   "surfaces_weaker": [],
   "uncovered": {
     "modules_imported_by_nothing": {
-      "count": 9,
+      "count": 8,
       "modules": [
-        "Sky.Core.Basics",
         "Sky.Core.Io",
         "Sky.Core.Path",
         "Std.Cli",
@@ -21500,7 +21518,7 @@
         "Std.Tui",
         "Std.Webview"
       ],
-      "pct_of_denominator": 6.1
+      "pct_of_denominator": 5.4
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
@@ -21553,9 +21571,8 @@
           ]
         },
         "Sky.Core.Basics": {
-          "count": 9,
+          "count": 8,
           "symbols": [
-            "Order",
             "always",
             "clamp",
             "compare",
@@ -23152,7 +23169,7 @@
           ]
         }
       },
-      "count": 1024,
+      "count": 1023,
       "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
@@ -25387,9 +25404,9 @@
       "db_drivers": [],
       "gate": null,
       "id": "examples/00-standard-libs",
-      "modules_imported": 19,
+      "modules_imported": 20,
       "path": "examples/00-standard-libs",
-      "refs_generous": 153,
+      "refs_generous": 154,
       "refs_qualified": 148,
       "role": "Example",
       "sky_files": 2,
