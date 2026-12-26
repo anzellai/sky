@@ -302,8 +302,9 @@ Concrete cadence:
   * **Per milestone**: `scripts/gates-for-change.sh` over the whole
     branch, in background, notified when complete. Its last step is the
     incremental `harness --verify-falsifiers`, which re-proves only the
-    gates whose proof inputs changed; commit the updated
-    `docs/coverage/falsifier-proofs.json` with the change
+    gates whose proof inputs changed; committing the updated
+    `docs/coverage/falsifier-proofs.json` keeps local runs incremental. The
+    release does not read it, so it never needs a second release run
   * **Merge to `main` / release tag**: the release workflow's full suite
     (§0.2.1), never a local subset
 
@@ -344,8 +345,14 @@ skips only the publishing jobs. It covers:
    `#[ignore]`d real-DB leg.
 2. The whole xtask gate suite at **every tier** — the harness at T1, T2 (the
    behaviour corpus), T3 and T4, `--verify-falsifiers --all` over every
-   registered gate (the release carries no proof from the checked-in ledger),
-   and the census (`config-surface`, `denominators`, `coverage-ledger`,
+   registered gate, and the `suite-verdict` job (`harness --assemble
+   --require-cold`), which passes only when every registered gate was proven
+   able to fail against exactly this checkout's inputs IN THE SAME RUN (one
+   run per change; the release reads no proof from the checked-in ledger,
+   which it writes as an output and a tag run offers as a PR). A tag run and
+   the nightly always run every gate and proof cold; any later reuse of a
+   result needs an exact match of the gate's full input digest (sources,
+   tools, toolchain, runner image) and never applies to them. Then the census (`config-surface`, `denominators`, `coverage-ledger`,
    `config-migration`, all `--check`), plus build-run and coerce-floor.
 3. The **full** `scripts/example-sweep.sh` — build **and run** every example
    on a clean slate (incl. the Std.Db / FFI / Postgres examples), not `sky

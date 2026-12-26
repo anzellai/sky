@@ -39,7 +39,7 @@ class Admission(unittest.TestCase):
         self.jobs += [{"id": i + 200, "run_id": 5, "run_attempt": 1,
                        "head_sha": self.head, "name": name,
                        "status": "completed", "conclusion": "skipped"}
-                      for i, name in enumerate(["release", "docker"])]
+                      for i, name in enumerate(sorted(ci.PUBLISHERS))]
         self.responses = {
             self.base + "/actions/workflows/release.yml": {"id": 7, "path": ci.WORKFLOW, "state": "active"},
             self.rpath: self.run,
@@ -85,7 +85,7 @@ class Admission(unittest.TestCase):
         record = json.loads(stamp.read_text())
         self.assertEqual(record["mode"], "verified-ci-release-run")
         self.assertEqual(record["successfulJobs"], ci.EXPECTED_SUCCESS)
-        self.assertEqual(record["skippedPublishers"], ["docker", "release"])
+        self.assertEqual(record["skippedPublishers"], ["docker", "record-proofs", "release"])
         self.assertFalse(record["localTestsClaimed"])
         self.assertEqual(record["sourceTree"], self.tree)
         self.assertGreater(record["verifiedAtUnix"], 0)

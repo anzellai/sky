@@ -944,8 +944,8 @@ fn the_release_gate_runs_the_full_tier_suite() {
         ),
         (
             "--verify-falsifiers",
-            "proves each T1 gate's declared mutation STILL reddens it — the proofs \
-             `--require-proofs` leans on. Ran only in the nightly",
+            "proves each gate's declared mutation STILL reddens it — the proofs \
+             `suite-verdict` (`harness --assemble`) checks. Ran only in the nightly",
         ),
     ];
     let missing: Vec<String> = required
@@ -1421,6 +1421,165 @@ fn the_release_workflow_is_the_full_suite() {
             tier.to_ascii_lowercase()
         );
     }
+}
+
+/// The release's proof verdict comes from the proofs of the SAME run.
+///
+/// The tier lines used to pass `--require-proofs`, which reads the COMMITTED
+/// `docs/coverage/falsifier-proofs.json`. Any change to a gate's proof inputs
+/// left that file stale, so the first release run ended UNPROVEN and a second
+/// run was needed after committing the proofs the first had already taken.
+/// Now every proving job uploads its ledger, `suite-verdict` assembles them
+/// (`harness --assemble --require-cold`), and `release:` waits on it. This
+/// test keeps the shape: a proving job that drops out of `suite-verdict:
+/// needs:` or stops uploading would leave its gates NOT RUN at run time; this
+/// catches it before the run.
+#[test]
+fn the_release_verdict_comes_from_the_proofs_of_the_same_run() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
+        .expect("read release.yml");
+    let doc: serde_json::Value = yaml::parse(&text).expect("release.yml parses");
+    let jobs = doc
+        .get("jobs")
+        .and_then(|j| j.as_object())
+        .expect("`jobs` mapping");
+    let needs_of = |job: &str| -> Vec<String> {
+        jobs.get(job)
+            .and_then(|j| j.get("needs"))
+            .and_then(|n| n.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let steps_of = |job: &serde_json::Value| -> Vec<serde_json::Value> {
+        job.get("steps")
+            .and_then(|s| s.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let verdict_needs = needs_of("suite-verdict");
+    let mut problems: Vec<String> = Vec::new();
+    let mut provers = 0;
+    for (name, job) in jobs {
+        let steps = steps_of(job);
+        let runs: Vec<String> = steps
+            .iter()
+            .filter_map(|s| s.get("run").and_then(|r| r.as_str()).map(str::to_string))
+            .collect();
+        // 1. No tier line reads the committed ledger.
+        for r in &runs {
+            for line in r.lines() {
+                if line.contains("harness") && line.contains("--require-proofs") {
+                    problems.push(format!(
+                        "{name}: `{}` checks proofs against the COMMITTED ledger; the \
+                         release checks them in `suite-verdict` from this run's proofs",
+                        line.trim()
+                    ));
+                }
+            }
+        }
+        if !runs.iter().any(|r| r.contains("--verify-falsifiers")) {
+            continue;
+        }
+        provers += 1;
+        // 2. A proving job uploads its ledger under the name suite-verdict reads.
+        let uploads = steps.iter().any(|s| {
+            s.get("uses")
+                .and_then(|u| u.as_str())
+                .is_some_and(|u| u.starts_with("actions/upload-artifact@"))
+                && s.get("with").is_some_and(|w| {
+                    w.get("name").and_then(|n| n.as_str())
+                        == Some("falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}")
+                        && w.get("path").and_then(|p| p.as_str())
+                            == Some("docs/coverage/falsifier-proofs.json")
+                })
+        });
+        if !uploads {
+            problems.push(format!(
+                "{name} runs --verify-falsifiers but does not upload \
+                 docs/coverage/falsifier-proofs.json as \
+                 `falsifier-proofs-${{{{ github.job }}}}-${{{{ github.run_attempt }}}}`"
+            ));
+        }
+        // 3. suite-verdict waits on it.
+        if !verdict_needs.iter().any(|n| n == name) {
+            problems.push(format!(
+                "{name} runs --verify-falsifiers but is not in `suite-verdict: needs:`, so \
+                 the verdict can be given before its proofs exist"
+            ));
+        }
+    }
+    assert!(
+        provers >= 10,
+        "found {provers} proving job(s): the parse is wrong"
+    );
+
+    // 4. suite-verdict assembles every proof, cold, over the whole registry.
+    let sv = jobs
+        .get("suite-verdict")
+        .expect("release.yml has a suite-verdict job");
+    if sv.get("if").is_some() {
+        problems.push("suite-verdict carries an `if:`; it must run in every release run".into());
+    }
+    let sv_steps = steps_of(sv);
+    let downloads = sv_steps.iter().any(|s| {
+        s.get("uses")
+            .and_then(|u| u.as_str())
+            .is_some_and(|u| u.starts_with("actions/download-artifact@"))
+            && s.get("with")
+                .and_then(|w| w.get("pattern"))
+                .and_then(|p| p.as_str())
+                == Some("falsifier-proofs-*")
+    });
+    if !downloads {
+        problems.push("suite-verdict does not download `falsifier-proofs-*`".into());
+    }
+    let assemble: Vec<String> = sv_steps
+        .iter()
+        .filter_map(|s| s.get("run").and_then(|r| r.as_str()))
+        .flat_map(|r| r.lines().map(str::to_string).collect::<Vec<_>>())
+        .filter(|l| l.contains("harness --assemble"))
+        .collect();
+    match assemble.as_slice() {
+        [line] => {
+            for flag in ["--require-cold", "--json", "--merged-out"] {
+                if !line.contains(flag) {
+                    problems.push(format!("suite-verdict's assemble line lacks `{flag}`"));
+                }
+            }
+            for flag in ["--only", "--tier"] {
+                if line.contains(flag) {
+                    problems.push(format!(
+                        "suite-verdict's assemble line selects gates with `{flag}`; the \
+                         verdict is over the whole registry"
+                    ));
+                }
+            }
+        }
+        other => problems.push(format!(
+            "suite-verdict must run `harness --assemble` exactly once, found {}",
+            other.len()
+        )),
+    }
+
+    // 5. release waits on the verdict; the proof PR only follows a release.
+    if !needs_of("release").iter().any(|n| n == "suite-verdict") {
+        problems.push("`release: needs:` lacks suite-verdict".into());
+    }
+    let rp = needs_of("record-proofs");
+    if !(rp.iter().any(|n| n == "release") && rp.iter().any(|n| n == "suite-verdict")) {
+        problems.push("record-proofs must need release and suite-verdict".into());
+    }
+
+    assert!(
+        problems.is_empty(),
+        "the release's proof verdict does not come from the proofs of the same run:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// The gates of `tier` (from the registry parse `(name, tier)`) that no

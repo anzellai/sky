@@ -1,0 +1,4514 @@
+{
+  "schema": 1,
+  "generated_by": "scripts/ci/gate-costs-from-run.py",
+  "method": "proof_s: time from a gate's `harness: proving` line to its last mutation line (baseline, mutated runs and rebuilds). suite_s: the `(Ns)` of its `harness: <gate> -> <State>` line. phases_s: the `harness: phases` lines. plan_*: the max over the runs times safety_factor, rounded up.",
+  "safety_factor": 1.15,
+  "runs": [
+    "51818404762",
+    "51837057282"
+  ],
+  "gates": {
+    "ai-device-blob-allowlist": {
+      "proof_s": {
+        "51818404762": 43,
+        "51837057282": 30
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 50,
+      "plan_suite_s": 3
+    },
+    "ai-device-csp": {
+      "proof_s": {
+        "51818404762": 1078,
+        "51837057282": 1144
+      },
+      "suite_s": {
+        "51818404762": 10,
+        "51837057282": 13
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-ai-device-web"
+        ],
+        "51837057282": [
+          "gate-ai-device-web"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1316,
+      "plan_suite_s": 15
+    },
+    "ai-device-decide": {
+      "proof_s": {
+        "51818404762": 9,
+        "51837057282": 7
+      },
+      "suite_s": {
+        "51818404762": 3,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 11,
+      "plan_suite_s": 4
+    },
+    "ai-device-digest": {
+      "proof_s": {
+        "51818404762": 44,
+        "51837057282": 31
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 51,
+      "plan_suite_s": 3
+    },
+    "ai-device-ios-sim": {
+      "proof_s": {
+        "51818404762": 606,
+        "51837057282": 302
+      },
+      "suite_s": {
+        "51818404762": 190,
+        "51837057282": 107
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-ai-device-native"
+        ],
+        "51837057282": [
+          "gate-ai-device-native"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 697,
+      "plan_suite_s": 219
+    },
+    "ai-device-no-silent-fallback": {
+      "proof_s": {
+        "51818404762": 44,
+        "51837057282": 31
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 51,
+      "plan_suite_s": 3
+    },
+    "ai-device-partition": {
+      "proof_s": {
+        "51818404762": 673,
+        "51837057282": 496
+      },
+      "suite_s": {
+        "51818404762": 67,
+        "51837057282": 60
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 774,
+      "plan_suite_s": 78
+    },
+    "ai-device-privacy": {
+      "proof_s": {
+        "51818404762": 218,
+        "51837057282": 286
+      },
+      "suite_s": {
+        "51818404762": 10,
+        "51837057282": 13
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-ai-device-web"
+        ],
+        "51837057282": [
+          "gate-ai-device-web"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 329,
+      "plan_suite_s": 15
+    },
+    "ai-serve-hot-load": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 33
+      },
+      "suite_s": {
+        "51818404762": 3,
+        "51837057282": 3
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 38,
+      "plan_suite_s": 4
+    },
+    "ai-stream-pieces": {
+      "proof_s": {
+        "51818404762": 44,
+        "51837057282": 32
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 51,
+      "plan_suite_s": 3
+    },
+    "ai-train-exactly-once": {
+      "proof_s": {
+        "51818404762": 92,
+        "51837057282": 70
+      },
+      "suite_s": {
+        "51818404762": 18,
+        "51837057282": 18
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 106,
+      "plan_suite_s": 21
+    },
+    "ai-train-resume": {
+      "proof_s": {
+        "51818404762": 128,
+        "51837057282": 88
+      },
+      "suite_s": {
+        "51818404762": 82,
+        "51837057282": 82
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 148,
+      "plan_suite_s": 95
+    },
+    "analytics-prune-errors-are-reported": {
+      "proof_s": {
+        "51818404762": 117,
+        "51837057282": 78
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 135,
+      "plan_suite_s": 3
+    },
+    "analytics-retention-survives-a-panic": {
+      "proof_s": {
+        "51818404762": 96,
+        "51837057282": 68
+      },
+      "suite_s": {
+        "51818404762": 80,
+        "51837057282": 58
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 111,
+      "plan_suite_s": 92
+    },
+    "apps-bundled": {
+      "proof_s": {
+        "51818404762": 24,
+        "51837057282": 20
+      },
+      "suite_s": {
+        "51818404762": 49,
+        "51837057282": 46
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 28,
+      "plan_suite_s": 57
+    },
+    "apps-dispatch": {
+      "proof_s": {
+        "51818404762": 76,
+        "51837057282": 65
+      },
+      "suite_s": {
+        "51818404762": 17,
+        "51837057282": 17
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 88,
+      "plan_suite_s": 20
+    },
+    "apps-dispatch-destructive": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 39
+      },
+      "suite_s": {
+        "51818404762": 4,
+        "51837057282": 3
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 45,
+      "plan_suite_s": 5
+    },
+    "apps-dispatch-postgres": {
+      "proof_s": {
+        "51818404762": 54,
+        "51837057282": 46
+      },
+      "suite_s": {
+        "51818404762": 26,
+        "51837057282": 28
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 63,
+      "plan_suite_s": 33
+    },
+    "apps-ffi-scale": {
+      "proof_s": {
+        "51818404762": 357,
+        "51837057282": 240
+      },
+      "suite_s": {
+        "51837057282": 220
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 411,
+      "plan_suite_s": 253
+    },
+    "apps-fieldbook": {
+      "proof_s": {
+        "51818404762": 6,
+        "51837057282": 6
+      },
+      "suite_s": {
+        "51818404762": 3,
+        "51837057282": 3
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 7,
+      "plan_suite_s": 4
+    },
+    "apps-fleet": {
+      "proof_s": {
+        "51818404762": 160,
+        "51837057282": 148
+      },
+      "suite_s": {
+        "51818404762": 19,
+        "51837057282": 19
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 184,
+      "plan_suite_s": 22
+    },
+    "apps-ledger": {
+      "proof_s": {
+        "51818404762": 29,
+        "51837057282": 26
+      },
+      "suite_s": {
+        "51818404762": 12,
+        "51837057282": 12
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 34,
+      "plan_suite_s": 14
+    },
+    "apps-ledger-postgres": {
+      "proof_s": {
+        "51818404762": 24,
+        "51837057282": 26
+      },
+      "suite_s": {
+        "51818404762": 15,
+        "51837057282": 17
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-6"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-6"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 30,
+      "plan_suite_s": 20
+    },
+    "apps-relay": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 24
+      },
+      "suite_s": {
+        "51818404762": 7,
+        "51837057282": 7
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-5",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-5",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 28,
+      "plan_suite_s": 9
+    },
+    "build-growth-linear": {
+      "proof_s": {
+        "51818404762": 621,
+        "51837057282": 682
+      },
+      "suite_s": {
+        "51818404762": 8,
+        "51837057282": 9
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 785,
+      "plan_suite_s": 11
+    },
+    "build-new-dir-compiles-nothing": {
+      "proof_s": {
+        "51818404762": 729,
+        "51837057282": 602
+      },
+      "suite_s": {
+        "51818404762": 177,
+        "51837057282": 161
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-7",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-7",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 839,
+      "plan_suite_s": 204
+    },
+    "canary": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "suite_s": {},
+      "jobs": {
+        "51818404762": [
+          "gate-ai-device-native",
+          "gate-ai-device-web",
+          "gate-emit-diff",
+          "gate-falsifiers-1",
+          "gate-falsifiers-10",
+          "gate-falsifiers-2",
+          "gate-falsifiers-3",
+          "gate-falsifiers-4",
+          "gate-falsifiers-5",
+          "gate-falsifiers-6",
+          "gate-falsifiers-7",
+          "gate-falsifiers-8",
+          "gate-falsifiers-9",
+          "gate-leak"
+        ],
+        "51837057282": [
+          "gate-ai-device-native",
+          "gate-ai-device-web",
+          "gate-emit-diff",
+          "gate-falsifiers-1",
+          "gate-falsifiers-10",
+          "gate-falsifiers-2",
+          "gate-falsifiers-3",
+          "gate-falsifiers-4",
+          "gate-falsifiers-5",
+          "gate-falsifiers-6",
+          "gate-falsifiers-7",
+          "gate-falsifiers-8",
+          "gate-falsifiers-9",
+          "gate-leak"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 0,
+      "plan_suite_s": null
+    },
+    "cli-verbs": {
+      "proof_s": {
+        "51818404762": 298,
+        "51837057282": 236
+      },
+      "suite_s": {
+        "51818404762": 153,
+        "51837057282": 151
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 343,
+      "plan_suite_s": 176
+    },
+    "config-matrix": {
+      "proof_s": {
+        "51818404762": 311,
+        "51837057282": 271
+      },
+      "suite_s": {
+        "51818404762": 60,
+        "51837057282": 60
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-3"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 358,
+      "plan_suite_s": 69
+    },
+    "config-migrate": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 0,
+      "plan_suite_s": 0
+    },
+    "config-migration": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 0,
+      "plan_suite_s": 0
+    },
+    "config-surface": {
+      "proof_s": {
+        "51818404762": 176,
+        "51837057282": 136
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 203,
+      "plan_suite_s": 0
+    },
+    "conformance": {
+      "proof_s": {
+        "51818404762": 378,
+        "51837057282": 408
+      },
+      "suite_s": {
+        "51818404762": 286,
+        "51837057282": 295
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 470,
+      "plan_suite_s": 340
+    },
+    "console-analytics-queries-are-bounded": {
+      "proof_s": {
+        "51818404762": 50,
+        "51837057282": 33
+      },
+      "suite_s": {
+        "51818404762": 7,
+        "51837057282": 5
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 58,
+      "plan_suite_s": 9
+    },
+    "corpus-1": {
+      "proof_s": {
+        "51818404762": 622,
+        "51837057282": 621
+      },
+      "suite_s": {
+        "51818404762": 252,
+        "51837057282": 320
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-8",
+          "gate-t2-corpus"
+        ],
+        "51837057282": [
+          "gate-falsifiers-8",
+          "gate-t2-corpus"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 716,
+      "plan_suite_s": 368
+    },
+    "corpus-2": {
+      "proof_s": {
+        "51818404762": 572,
+        "51837057282": 563
+      },
+      "suite_s": {
+        "51818404762": 193,
+        "51837057282": 240
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-8",
+          "gate-t2-corpus"
+        ],
+        "51837057282": [
+          "gate-falsifiers-8",
+          "gate-t2-corpus"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 658,
+      "plan_suite_s": 276
+    },
+    "corpus-3": {
+      "proof_s": {
+        "51818404762": 898,
+        "51837057282": 624
+      },
+      "suite_s": {
+        "51818404762": 193,
+        "51837057282": 243
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-9",
+          "gate-t2-corpus"
+        ],
+        "51837057282": [
+          "gate-falsifiers-9",
+          "gate-t2-corpus"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1033,
+      "plan_suite_s": 280
+    },
+    "corpus-4": {
+      "proof_s": {
+        "51818404762": 840,
+        "51837057282": 590
+      },
+      "suite_s": {
+        "51818404762": 195,
+        "51837057282": 248
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-9",
+          "gate-t2-corpus"
+        ],
+        "51837057282": [
+          "gate-falsifiers-9",
+          "gate-t2-corpus"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 966,
+      "plan_suite_s": 286
+    },
+    "corpus-emit-shape": {
+      "proof_s": {
+        "51818404762": 213,
+        "51837057282": 172
+      },
+      "suite_s": {
+        "51818404762": 8,
+        "51837057282": 8
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 245,
+      "plan_suite_s": 10
+    },
+    "corpus-isolation": {
+      "proof_s": {
+        "51818404762": 155,
+        "51837057282": 135
+      },
+      "suite_s": {
+        "51818404762": 55,
+        "51837057282": 43
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 179,
+      "plan_suite_s": 64
+    },
+    "corpus-manifest": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 0,
+      "plan_suite_s": 0
+    },
+    "corpus-reject": {
+      "proof_s": {
+        "51818404762": 1107,
+        "51837057282": 821
+      },
+      "suite_s": {
+        "51818404762": 224,
+        "51837057282": 215
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1274,
+      "plan_suite_s": 258
+    },
+    "corpus-witness": {
+      "proof_s": {
+        "51818404762": 160,
+        "51837057282": 161
+      },
+      "suite_s": {
+        "51818404762": 56,
+        "51837057282": 54
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 186,
+      "plan_suite_s": 65
+    },
+    "coverage-ledger": {
+      "proof_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "suite_s": {
+        "51818404762": 1,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 3,
+      "plan_suite_s": 2
+    },
+    "emit-diff": {
+      "proof_s": {
+        "51818404762": 931,
+        "51837057282": 1241
+      },
+      "suite_s": {
+        "51818404762": 341,
+        "51837057282": 437
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-emit-diff"
+        ],
+        "51837057282": [
+          "gate-emit-diff"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1428,
+      "plan_suite_s": 503
+    },
+    "erasure-path-uses-an-index": {
+      "proof_s": {
+        "51818404762": 40,
+        "51837057282": 27
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 46,
+      "plan_suite_s": 3
+    },
+    "fmt-clean": {
+      "proof_s": {
+        "51818404762": 9,
+        "51837057282": 7
+      },
+      "suite_s": {
+        "51818404762": 5,
+        "51837057282": 5
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 11,
+      "plan_suite_s": 6
+    },
+    "fuzz-decoder-seeds": {
+      "proof_s": {
+        "51818404762": 39,
+        "51837057282": 27
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 45,
+      "plan_suite_s": 3
+    },
+    "illtyped": {
+      "proof_s": {
+        "51818404762": 505,
+        "51837057282": 357
+      },
+      "suite_s": {
+        "51818404762": 137,
+        "51837057282": 135
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 581,
+      "plan_suite_s": 158
+    },
+    "illtyped-deep": {
+      "proof_s": {
+        "51818404762": 2211,
+        "51837057282": 2919
+      },
+      "suite_s": {
+        "51818404762": 1346,
+        "51837057282": 1446
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-5"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-5"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 3357,
+      "plan_suite_s": 1663
+    },
+    "jobs-complete-failure-is-reported": {
+      "proof_s": {
+        "51818404762": 1,
+        "51837057282": 2
+      },
+      "suite_s": {
+        "51818404762": 1,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 3,
+      "plan_suite_s": 2
+    },
+    "kernel-members": {
+      "proof_s": {
+        "51818404762": 209,
+        "51837057282": 244
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 281,
+      "plan_suite_s": 0
+    },
+    "kernel-shape": {
+      "proof_s": {
+        "51818404762": 81,
+        "51837057282": 93
+      },
+      "suite_s": {
+        "51818404762": 39,
+        "51837057282": 29
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 107,
+      "plan_suite_s": 45
+    },
+    "leak-idle": {
+      "proof_s": {
+        "51818404762": 932,
+        "51837057282": 999
+      },
+      "suite_s": {
+        "51818404762": 306,
+        "51837057282": 282
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-leak"
+        ],
+        "51837057282": [
+          "gate-leak"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1149,
+      "plan_suite_s": 352
+    },
+    "live-time-every-mutex-survives-a-panic": {
+      "proof_s": {
+        "51818404762": 49,
+        "51837057282": 54
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 63,
+      "plan_suite_s": 3
+    },
+    "lsp": {
+      "proof_s": {
+        "51818404762": 1182,
+        "51837057282": 970
+      },
+      "suite_s": {
+        "51818404762": 538,
+        "51837057282": 540
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1360,
+      "plan_suite_s": 621
+    },
+    "oracle": {
+      "proof_s": {
+        "51818404762": 289,
+        "51837057282": 190
+      },
+      "suite_s": {
+        "51818404762": 53,
+        "51837057282": 51
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 333,
+      "plan_suite_s": 61
+    },
+    "oracle-deep": {
+      "proof_s": {
+        "51818404762": 462,
+        "51837057282": 680
+      },
+      "suite_s": {
+        "51818404762": 314,
+        "51837057282": 333
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-5"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-5"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 782,
+      "plan_suite_s": 383
+    },
+    "periodic-loops-recover-per-cycle": {
+      "proof_s": {
+        "51818404762": 131,
+        "51837057282": 140
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 161,
+      "plan_suite_s": 3
+    },
+    "reject": {
+      "proof_s": {
+        "51818404762": 407,
+        "51837057282": 496
+      },
+      "suite_s": {
+        "51818404762": 71,
+        "51837057282": 68
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 571,
+      "plan_suite_s": 82
+    },
+    "roundtrip": {
+      "proof_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "suite_s": {
+        "51818404762": 0,
+        "51837057282": 0
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 0,
+      "plan_suite_s": 0
+    },
+    "runtime-stack-guards": {
+      "proof_s": {
+        "51818404762": 246,
+        "51837057282": 266
+      },
+      "suite_s": {
+        "51818404762": 174,
+        "51837057282": 127
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 306,
+      "plan_suite_s": 201
+    },
+    "shared-world": {
+      "proof_s": {
+        "51818404762": 940,
+        "51837057282": 755
+      },
+      "suite_s": {
+        "51818404762": 450,
+        "51837057282": 430
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 1081,
+      "plan_suite_s": 518
+    },
+    "sky-fmt-check": {
+      "proof_s": {
+        "51818404762": 21,
+        "51837057282": 12
+      },
+      "suite_s": {
+        "51818404762": 10,
+        "51837057282": 10
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 25,
+      "plan_suite_s": 12
+    },
+    "sky-suites": {
+      "proof_s": {
+        "51818404762": 270,
+        "51837057282": 367
+      },
+      "suite_s": {
+        "51818404762": 222,
+        "51837057282": 220
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-5",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-5",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 423,
+      "plan_suite_s": 256
+    },
+    "sky-verify": {
+      "proof_s": {
+        "51818404762": 495,
+        "51837057282": 457
+      },
+      "suite_s": {
+        "51818404762": 316,
+        "51837057282": 324
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-4",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-4",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 570,
+      "plan_suite_s": 373
+    },
+    "spa-diff-fuzz": {
+      "proof_s": {
+        "51818404762": 651,
+        "51837057282": 591
+      },
+      "suite_s": {
+        "51818404762": 49,
+        "51837057282": 50
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ],
+        "51837057282": [
+          "gate-falsifiers-6",
+          "gate-t2-rest"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 749,
+      "plan_suite_s": 58
+    },
+    "spa-forge": {
+      "proof_s": {
+        "51818404762": 374,
+        "51837057282": 267
+      },
+      "suite_s": {
+        "51818404762": 128,
+        "51837057282": 127
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-2",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 431,
+      "plan_suite_s": 148
+    },
+    "spa-wasm-server-only": {
+      "proof_s": {
+        "51818404762": 68,
+        "51837057282": 47
+      },
+      "suite_s": {
+        "51818404762": 21,
+        "51837057282": 20
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-10",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 79,
+      "plan_suite_s": 25
+    },
+    "stdlib-bodies": {
+      "proof_s": {
+        "51818404762": 56,
+        "51837057282": 32
+      },
+      "suite_s": {
+        "51818404762": 30,
+        "51837057282": 29
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 65,
+      "plan_suite_s": 35
+    },
+    "store-query-postgres": {
+      "proof_s": {
+        "51818404762": 44,
+        "51837057282": 41
+      },
+      "suite_s": {
+        "51818404762": 15,
+        "51837057282": 16
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ],
+        "51837057282": [
+          "gate-app",
+          "gate-falsifiers-7"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 51,
+      "plan_suite_s": 19
+    },
+    "strict-runtime-narrowing": {
+      "proof_s": {
+        "51818404762": 39,
+        "51837057282": 27
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 1
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ],
+        "51837057282": [
+          "gate-falsifiers-1",
+          "gate-t1-4"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 45,
+      "plan_suite_s": 3
+    },
+    "verify-cli": {
+      "proof_s": {
+        "51818404762": 77,
+        "51837057282": 82
+      },
+      "suite_s": {
+        "51818404762": 44,
+        "51837057282": 43
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ],
+        "51837057282": [
+          "gate-falsifiers-3",
+          "gate-t1-1"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 95,
+      "plan_suite_s": 51
+    },
+    "xwing-vectors": {
+      "proof_s": {
+        "51818404762": 62,
+        "51837057282": 85
+      },
+      "suite_s": {
+        "51818404762": 2,
+        "51837057282": 2
+      },
+      "jobs": {
+        "51818404762": [
+          "gate-falsifiers-5",
+          "gate-t1-2"
+        ],
+        "51837057282": [
+          "gate-falsifiers-5",
+          "gate-t1-2"
+        ]
+      },
+      "phases_s": {},
+      "plan_proof_s": 98,
+      "plan_suite_s": 3
+    }
+  },
+  "jobs": {
+    "build (macos-latest, sky-darwin-arm64, 30)": {
+      "minutes": {
+        "51818404762": 4.3,
+        "51837057282": 4.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 8,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 205,
+          "Build sky-ffi-inspect (Go)": 11,
+          "Smoke-test binary": 1,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 2,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 3
+        },
+        "51837057282": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 223,
+          "Build sky-ffi-inspect (Go)": 11,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 2,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 4
+        }
+      },
+      "plan_minutes": 5.3
+    },
+    "build (ubuntu-24.04-arm, sky-linux-arm64, aarch64-unknown-linux-gnu, 30)": {
+      "minutes": {
+        "51818404762": 3.5,
+        "51837057282": 3.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 6,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 6,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 29,
+          "Build sky compiler (cargo)": 141,
+          "Build sky-ffi-inspect (Go)": 8,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 5,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 5,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 6,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 26,
+          "Build sky compiler (cargo)": 133,
+          "Build sky-ffi-inspect (Go)": 7,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 1,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 4,
+          "Package": 5,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.0
+    },
+    "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)": {
+      "minutes": {
+        "51818404762": 4.4,
+        "51837057282": 5.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 8,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 27,
+          "Build sky compiler (cargo)": 140,
+          "Build sky-ffi-inspect (Go)": 10,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 4,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 1,
+          "Reference app SBOM (sky doc --evidence sbom)": 42,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 11,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 37,
+          "Build sky compiler (cargo)": 192,
+          "Build sky-ffi-inspect (Go)": 14,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 4,
+          "Package": 5,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 1,
+          "Reference app SBOM (sky doc --evidence sbom)": 59,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 6.7
+    },
+    "build (windows-latest, sky-windows-x64, .exe, 45)": {
+      "minutes": {
+        "51818404762": 5.9,
+        "51837057282": 7.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 12,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 21,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 7,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 13,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 266,
+          "Build sky-ffi-inspect (Go)": 25,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 12,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 19,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 4,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 13,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 340,
+          "Build sky-ffi-inspect (Go)": 21,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 8.0
+    },
+    "docker": {
+      "minutes": {
+        "51818404762": 0.0,
+        "51837057282": -0.0
+      },
+      "steps_s": {
+        "51818404762": {},
+        "51837057282": {}
+      },
+      "plan_minutes": 0.0
+    },
+    "gate-ai-device-android": {
+      "minutes": {
+        "51818404762": 12.3,
+        "51837057282": 15.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Restore the Go build + module cache (saved on main only)": 19,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 10,
+          "Enable KVM for the emulator": 0,
+          "Build sky and the Android engine from the pinned source": 432,
+          "Android emulator on-device run": 259,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Restore the Go build + module cache (saved on main only)": 17,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 11,
+          "Enable KVM for the emulator": 0,
+          "Build sky and the Android engine from the pinned source": 550,
+          "Android emulator on-device run": 325,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 17.7
+    },
+    "gate-ai-device-native": {
+      "minutes": {
+        "51818404762": 44.8,
+        "51837057282": 32.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 7,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Restore the Go build + module cache (saved on main only)": 36,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 12,
+          "Build sky and the iOS engine from the pinned source": 541,
+          "iOS simulator and desktop:mac on-device runs": 1067,
+          "Gate harness (T4 \u2014 the iOS simulator gate)": 386,
+          "Falsifier verification (the iOS simulator gate)": 609,
+          "Retain falsifier proof ledger": 3,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 5
+        },
+        "51837057282": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Restore the Go build + module cache (saved on main only)": 35,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 11,
+          "Build sky and the iOS engine from the pinned source": 506,
+          "iOS simulator and desktop:mac on-device runs": 839,
+          "Gate harness (T4 \u2014 the iOS simulator gate)": 236,
+          "Falsifier verification (the iOS simulator gate)": 305,
+          "Retain falsifier proof ledger": 1,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 2
+        }
+      },
+      "plan_minutes": 51.5
+    },
+    "gate-ai-device-web": {
+      "minutes": {
+        "51818404762": 31.8,
+        "51837057282": 36.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 151,
+          "Run ./.github/actions/playwright-setup": 30,
+          "Restore the Std.Ai home (the server's engine)": 0,
+          "Build the web engine from the pinned source": 230,
+          "Std.Ai.Device browser e2e (Chromium + WebKit, strict CSP, synthetic model)": 79,
+          "Gate harness (T4 \u2014 the device privacy and strict-policy gates)": 109,
+          "Falsifier verification (the device browser gates)": 1296,
+          "Retain falsifier proof ledger": 2,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 171,
+          "Run ./.github/actions/playwright-setup": 29,
+          "Restore the Std.Ai home (the server's engine)": 0,
+          "Build the web engine from the pinned source": 313,
+          "Std.Ai.Device browser e2e (Chromium + WebKit, strict CSP, synthetic model)": 108,
+          "Gate harness (T4 \u2014 the device privacy and strict-policy gates)": 146,
+          "Falsifier verification (the device browser gates)": 1429,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/playwright-setup": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 42.2
+    },
+    "gate-ai-local": {
+      "minutes": {
+        "51818404762": 5.9,
+        "51837057282": 6.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 38,
+          "Restore the Std.Ai engine and development model (saved on main only)": 4,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Std.Ai live end to end (real llama-server, zero configuration)": 306,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 50,
+          "Restore the Std.Ai engine and development model (saved on main only)": 3,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Std.Ai live end to end (real llama-server, zero configuration)": 303,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 6.9
+    },
+    "gate-ai-train": {
+      "minutes": {
+        "51818404762": 7.4,
+        "51837057282": 6.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 43,
+          "Restore the Std.Ai home (engine, model, CPython, trainers; saved on main only)": 4,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Run ./.github/actions/sky-trainer": 1,
+          "Std.Ai.Train live (the Fake trainer in the runtime, the native trainer on the tiny model)": 326,
+          "The Unsloth driver's Python suites under the pinned CPython": 61,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 58,
+          "Restore the Std.Ai home (engine, model, CPython, trainers; saved on main only)": 6,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Run ./.github/actions/sky-trainer": 0,
+          "Std.Ai.Train live (the Fake trainer in the runtime, the native trainer on the tiny model)": 237,
+          "The Unsloth driver's Python suites under the pinned CPython": 44,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 5,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 8.5
+    },
+    "gate-ai-train-mlx": {
+      "minutes": {
+        "51818404762": 17.3,
+        "51837057282": 15.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 8,
+          "Restore the Std.Ai home (engine, model, trainer, base; saved on main only)": 15,
+          "brotli for the sky crate's tests": 0,
+          "Run ./.github/actions/sky-trainer": 0,
+          "Std.Ai.Train live (MLX on Apple silicon)": 984,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 2
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 7,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Restore the Std.Ai home (engine, model, trainer, base; saved on main only)": 12,
+          "brotli for the sky crate's tests": 0,
+          "Run ./.github/actions/sky-trainer": 0,
+          "Std.Ai.Train live (MLX on Apple silicon)": 872,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 2
+        }
+      },
+      "plan_minutes": 19.9
+    },
+    "gate-ai-unsloth": {
+      "minutes": {
+        "51818404762": 5.0,
+        "51837057282": 5.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "The Std.Ai home under the runner's temp directory": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Free disk for the CUDA wheels": 74,
+          "Build the compiler": 135,
+          "Install the Unsloth toolchain from its hash lock": 72,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "The Std.Ai home under the runner's temp directory": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Free disk for the CUDA wheels": 73,
+          "Build the compiler": 152,
+          "Install the Unsloth toolchain from its hash lock": 76,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 6.1
+    },
+    "gate-app": {
+      "minutes": {
+        "51818404762": 34.3,
+        "51837057282": 54.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Initialize containers": 22,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 172,
+          "Gate harness (T3 \u2014 Layer-2 app tier on Postgres) with proof requirement": 1854,
+          "Gate harness (T4 \u2014 pre-release tier)": 0,
+          "pgvector for the real-DB e2e leg": 0,
+          "Heavy real-DB e2e leg (sky crate `#[ignore]`d tests)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Stop containers": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Initialize containers": 23,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 181,
+          "Gate harness (T3 \u2014 Layer-2 app tier on Postgres) with proof requirement": 1983,
+          "Gate harness (T4 \u2014 pre-release tier)": 220,
+          "pgvector for the real-DB e2e leg": 9,
+          "Heavy real-DB e2e leg (sky crate `#[ignore]`d tests)": 822,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Stop containers": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 62.2
+    },
+    "gate-build-memory": {
+      "minutes": {
+        "51818404762": 10.8,
+        "51837057282": 11.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 50,
+          "Gate \u2014 a large web:app build peaks at most 2.9 GB in order, and within the leg plan and 4.4 GB by default (whole process tree)": 594,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 52,
+          "Gate \u2014 a large web:app build peaks at most 2.9 GB in order, and within the leg plan and 4.4 GB by default (whole process tree)": 601,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 12.6
+    },
+    "gate-build-perf": {
+      "minutes": {
+        "51818404762": 39.5,
+        "51837057282": 29.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Cache the Sky Go build cache": 12,
+          "Install brotli, jq and time": 0,
+          "Build and install the compiler (sky-out/sky)": 195,
+          "Gate \u2014 build speed within budget (medians of 3, as a ratio to the reference workload)": 2127,
+          "Keep the measurements": 1,
+          "Bound the Go caches before save": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 8,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Cache the Sky Go build cache": 11,
+          "Install brotli, jq and time": 0,
+          "Build and install the compiler (sky-out/sky)": 146,
+          "Gate \u2014 build speed within budget (medians of 3, as a ratio to the reference workload)": 1592,
+          "Keep the measurements": 1,
+          "Bound the Go caches before save": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 45.4
+    },
+    "gate-buildrun (0)": {
+      "minutes": {
+        "51818404762": 10.6,
+        "51837057282": 8.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 179,
+          "Codegen build + run (shard 0/2)": 450,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 144,
+          "Codegen build + run (shard 0/2)": 339,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 12.2
+    },
+    "gate-buildrun (1)": {
+      "minutes": {
+        "51818404762": 10.1,
+        "51837057282": 15.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 130,
+          "Codegen build + run (shard 1/2)": 460,
+          "Bound the Go caches before save": 10,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 173,
+          "Codegen build + run (shard 1/2)": 717,
+          "Bound the Go caches before save": 6,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 17.4
+    },
+    "gate-codeql (actions, none, 10)": {
+      "minutes": {
+        "51818404762": 0.6,
+        "51837057282": 0.5
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 9,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 20,
+          "Gate \u2014 CodeQL actions: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 9,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 13,
+          "Gate \u2014 CodeQL actions: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 0.7
+    },
+    "gate-codeql (go, manual, 40)": {
+      "minutes": {
+        "51818404762": 3.2,
+        "51837057282": 3.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 8,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 95,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 64,
+          "Gate \u2014 CodeQL go: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 14,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 11,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 103,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 67,
+          "Gate \u2014 CodeQL go: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 15,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 3.9
+    },
+    "gate-codeql (javascript-typescript, none, 20)": {
+      "minutes": {
+        "51818404762": 1.1,
+        "51837057282": 1.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Write the runtime's embedded browser JavaScript out for analysis": 10,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 9,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 39,
+          "Gate \u2014 CodeQL javascript-typescript: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 6,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 12,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 31,
+          "Gate \u2014 CodeQL javascript-typescript: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 1.3
+    },
+    "gate-codeql (rust, none, 70)": {
+      "minutes": {
+        "51818404762": 5.7,
+        "51837057282": 6.5
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 8,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 320,
+          "Gate \u2014 CodeQL rust: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 8,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 376,
+          "Gate \u2014 CodeQL rust: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934": 0,
+          "Post Run github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 7.5
+    },
+    "gate-coerce-floor": {
+      "minutes": {
+        "51818404762": 9.1,
+        "51837057282": 8.5
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 176,
+          "Generate the FFI surface of the five FFI examples (sky install)": 159,
+          "Gate - coerce-floor over the whole corpus (every golden row measured)": 197,
+          "Bound the Go caches before save": 5,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 163,
+          "Generate the FFI surface of the five FFI examples (sky install)": 143,
+          "Gate - coerce-floor over the whole corpus (every golden row measured)": 192,
+          "Bound the Go caches before save": 5,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 10.5
+    },
+    "gate-core": {
+      "minutes": {
+        "51818404762": 20.8,
+        "51837057282": 21.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 164,
+          "Workspace tests (every crate except sky and ty)": 1076,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 169,
+          "Workspace tests (every crate except sky and ty)": 1090,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 24.3
+    },
+    "gate-core-sky-1": {
+      "minutes": {
+        "51818404762": 15.5,
+        "51837057282": 13.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run ./.github/actions/gate-setup": 52,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 1/6 (nextest)": 868,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 47,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 1/6 (nextest)": 761,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 17.8
+    },
+    "gate-core-sky-2": {
+      "minutes": {
+        "51818404762": 16.2,
+        "51837057282": 20.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 54,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 2/6 (nextest)": 910,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 37,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 2/6 (nextest)": 1198,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 23.8
+    },
+    "gate-core-sky-3": {
+      "minutes": {
+        "51818404762": 15.8,
+        "51837057282": 13.9
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 46,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 3/6 (nextest)": 891,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 45,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 3/6 (nextest)": 781,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 18.2
+    },
+    "gate-core-sky-4": {
+      "minutes": {
+        "51818404762": 14.8,
+        "51837057282": 13.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 51,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 4/6 (nextest)": 830,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 56,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 4/6 (nextest)": 725,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 17.0
+    },
+    "gate-core-sky-5": {
+      "minutes": {
+        "51818404762": 19.3,
+        "51837057282": 15.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 62,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 5/6 (nextest)": 1089,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run ./.github/actions/gate-setup": 54,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "sky crate tests, slice 5/6 (nextest)": 886,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 22.2
+    },
+    "gate-core-sky-6": {
+      "minutes": {
+        "51818404762": 15.1,
+        "51837057282": 16.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 48,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 6/6 (nextest)": 850,
+          "Bound the Go caches before save": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 59,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "sky crate tests, slice 6/6 (nextest)": 929,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 19.1
+    },
+    "gate-core-ty": {
+      "minutes": {
+        "51818404762": 16.6,
+        "51837057282": 16.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 66,
+          "Tests \u2014 ty (unit, corpus accept/reject/infer, doctests)": 923,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 53,
+          "Tests \u2014 ty (unit, corpus accept/reject/infer, doctests)": 923,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 19.1
+    },
+    "gate-corpus": {
+      "minutes": {
+        "51818404762": 18.3,
+        "51837057282": 17.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 160,
+          "Corpus gates": 665,
+          "Collection perf gate (xtask perf-gate)": 23,
+          "Live docs (full-module doc examples still compile)": 93,
+          "Deep expressions at the release optimisation level": 148,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 158,
+          "Corpus gates": 620,
+          "Collection perf gate (xtask perf-gate)": 20,
+          "Live docs (full-module doc examples still compile)": 87,
+          "Deep expressions at the release optimisation level": 133,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 21.0
+    },
+    "gate-emit-diff": {
+      "minutes": {
+        "51818404762": 30.6,
+        "51837057282": 40.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 146,
+          "Install the Linux desktop headers the Fyne example builds against": 9,
+          "Generate the FFI surface of every example that declares a dependency (sky install)": 269,
+          "Choose the emit-diff base (build the base tag with this tree's runtime and stdlib when they changed)": 118,
+          "Falsifier verification (emit-diff)": 932,
+          "Gate harness (T4 - emit-diff, every project's emitted Go equals the base's) with proof requirement": 341,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 15,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 174,
+          "Install the Linux desktop headers the Fyne example builds against": 11,
+          "Generate the FFI surface of every example that declares a dependency (sky install)": 366,
+          "Choose the emit-diff base (build the base tag with this tree's runtime and stdlib when they changed)": 151,
+          "Falsifier verification (emit-diff)": 1241,
+          "Gate harness (T4 - emit-diff, every project's emitted Go equals the base's) with proof requirement": 437,
+          "Retain falsifier proof ledger": 2,
+          "Bound the Go caches before save": 6,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 46.0
+    },
+    "gate-example-e2e": {
+      "minutes": {
+        "51818404762": 9.9,
+        "51837057282": 10.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 131,
+          "Install jq, lsof, sqlite3": 0,
+          "Example behavioural contracts": 403,
+          "Install LibreOffice (headless)": 22,
+          "Std.Office files open in LibreOffice": 3,
+          "Production defaults with nothing configured (0.0.0.0, ENV unset)": 30,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run ./.github/actions/gate-setup": 138,
+          "Install jq, lsof, sqlite3": 0,
+          "Example behavioural contracts": 426,
+          "Install LibreOffice (headless)": 16,
+          "Std.Office files open in LibreOffice": 4,
+          "Production defaults with nothing configured (0.0.0.0, ENV unset)": 29,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 11.8
+    },
+    "gate-falsifiers-1": {
+      "minutes": {
+        "51818404762": 31.6,
+        "51837057282": 24.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 172,
+          "Falsifier verification (group 1)": 1719,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 133,
+          "Falsifier verification (group 1)": 1317,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 36.3
+    },
+    "gate-falsifiers-10": {
+      "minutes": {
+        "51818404762": 43.5,
+        "51837057282": 32.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 173,
+          "Falsifier verification (group 10 \u2014 Std.Ai and fmt-clean)": 2429,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 155,
+          "Falsifier verification (group 10 \u2014 Std.Ai and fmt-clean)": 1787,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 50.0
+    },
+    "gate-falsifiers-2": {
+      "minutes": {
+        "51818404762": 36.4,
+        "51837057282": 26.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 181,
+          "Falsifier verification (group 2)": 1997,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 150,
+          "Falsifier verification (group 2)": 1411,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 41.9
+    },
+    "gate-falsifiers-3": {
+      "minutes": {
+        "51818404762": 41.8,
+        "51837057282": 46.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 176,
+          "Falsifier verification (group 3)": 2321,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 199,
+          "Falsifier verification (group 3)": 2596,
+          "Retain falsifier proof ledger": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 53.8
+    },
+    "gate-falsifiers-4": {
+      "minutes": {
+        "51818404762": 44.8,
+        "51837057282": 37.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 177,
+          "Falsifier verification (group 4)": 2427,
+          "Retain falsifier proof ledger": 2,
+          "Coverage ratchets": 75,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run ./.github/actions/gate-setup": 147,
+          "Falsifier verification (group 4)": 2030,
+          "Retain falsifier proof ledger": 0,
+          "Coverage ratchets": 60,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 51.5
+    },
+    "gate-falsifiers-5": {
+      "minutes": {
+        "51818404762": 54.7,
+        "51837057282": 73.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 155,
+          "Falsifier verification (group 5)": 3116,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 188,
+          "Falsifier verification (group 5)": 4199,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 84.2
+    },
+    "gate-falsifiers-6": {
+      "minutes": {
+        "51818404762": 21.2,
+        "51837057282": 19.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Initialize containers": 21,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 156,
+          "Falsifier verification (group 6 \u2014 T2 and T3 on Postgres)": 1087,
+          "Retain falsifier proof ledger": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Initialize containers": 27,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run ./.github/actions/gate-setup": 136,
+          "Falsifier verification (group 6 \u2014 T2 and T3 on Postgres)": 1004,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 2,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 24.4
+    },
+    "gate-falsifiers-7": {
+      "minutes": {
+        "51818404762": 21.8,
+        "51837057282": 18.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Initialize containers": 21,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 173,
+          "Falsifier verification (group 7 \u2014 T2 and T3 on Postgres)": 1104,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Stop containers": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Initialize containers": 27,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 159,
+          "Falsifier verification (group 7 \u2014 T2 and T3 on Postgres)": 931,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 25.1
+    },
+    "gate-falsifiers-8": {
+      "minutes": {
+        "51818404762": 23.9,
+        "51837057282": 23.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 145,
+          "Falsifier verification (group 8 \u2014 the T2 behavioural corpus, shards 1 and 2)": 1282,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 141,
+          "Falsifier verification (group 8 \u2014 the T2 behavioural corpus, shards 1 and 2)": 1272,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 27.5
+    },
+    "gate-falsifiers-9": {
+      "minutes": {
+        "51818404762": 33.9,
+        "51837057282": 24.5
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run ./.github/actions/gate-setup": 170,
+          "Falsifier verification (group 9 \u2014 the T2 behavioural corpus, shards 3 and 4)": 1855,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 154,
+          "Falsifier verification (group 9 \u2014 the T2 behavioural corpus, shards 3 and 4)": 1307,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 39.0
+    },
+    "gate-fuzz-1": {
+      "minutes": {
+        "51818404762": 11.6,
+        "51837057282": 12.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Fuzz the decoders of untrusted input (shard 1/3)": 686,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Fuzz the decoders of untrusted input (shard 1/3)": 756,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 14.6
+    },
+    "gate-fuzz-2": {
+      "minutes": {
+        "51818404762": 12.7,
+        "51837057282": 11.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Fuzz the decoders of untrusted input (shard 2/3)": 755,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Fuzz the decoders of untrusted input (shard 2/3)": 683,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 14.6
+    },
+    "gate-fuzz-3": {
+      "minutes": {
+        "51818404762": 15.2,
+        "51837057282": 16.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 165,
+          "Fuzz the decoders of untrusted input (shard 3/3)": 681,
+          "Fuzz Std.Markdown (sky fuzz, coverage-guided)": 59,
+          "Keep the crashing inputs": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 124,
+          "Run ./.github/actions/gate-setup": 152,
+          "Fuzz the decoders of untrusted input (shard 3/3)": 636,
+          "Fuzz Std.Markdown (sky fuzz, coverage-guided)": 48,
+          "Keep the crashing inputs": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 18.5
+    },
+    "gate-image": {
+      "minutes": {
+        "51818404762": 0.9,
+        "51837057282": 0.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 2,
+          "Build the image from the release archive": 31,
+          "Gate \u2014 Trivy: no fixed HIGH or CRITICAL vulnerability in the image": 15,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 4,
+          "Build the image from the release archive": 21,
+          "Gate \u2014 Trivy: no fixed HIGH or CRITICAL vulnerability in the image": 13,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 1.0
+    },
+    "gate-leak": {
+      "minutes": {
+        "51818404762": 32.8,
+        "51837057282": 34.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run ./.github/actions/gate-setup": 178,
+          "Falsifier verification (leak-idle)": 1050,
+          "Gate harness (T1 \u2014 leak-idle, the short leak gate) with proof requirement": 306,
+          "Gate \u2014 leak gate, release profile (more sessions and cycles)": 421,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 173,
+          "Falsifier verification (leak-idle)": 1116,
+          "Gate harness (T1 \u2014 leak-idle, the short leak gate) with proof requirement": 282,
+          "Gate \u2014 leak gate, release profile (more sessions and cycles)": 466,
+          "Retain falsifier proof ledger": 2,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 39.2
+    },
+    "gate-native": {
+      "minutes": {
+        "51818404762": 18.9,
+        "51837057282": 18.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 7,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Restore the Go build + module cache (saved on main only)": 26,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Native shell smoke (iOS simulator, macOS universal links, Android release)": 1069,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 5
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 4,
+          "Restore the Go build + module cache (saved on main only)": 30,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Native shell smoke (iOS simulator, macOS universal links, Android release)": 1037,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 5
+        }
+      },
+      "plan_minutes": 21.7
+    },
+    "gate-native-android": {
+      "minutes": {
+        "51818404762": 8.3,
+        "51837057282": 8.9
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 8,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Restore the Go build + module cache (saved on main only)": 20,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Enable KVM for the emulator": 0,
+          "Build the test binary before the emulator starts": 161,
+          "Android emulator gate (Keystore, scanner, biometrics; phone + tablet)": 288,
+          "Upload the emulator evidence": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Restore the Go build + module cache (saved on main only)": 14,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "Enable KVM for the emulator": 0,
+          "Build the test binary before the emulator starts": 191,
+          "Android emulator gate (Keystore, scanner, biometrics; phone + tablet)": 305,
+          "Upload the emulator evidence": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 10.2
+    },
+    "gate-nix": {
+      "minutes": {
+        "51818404762": 11.5,
+        "51837057282": 13.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 26,
+          "Run cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b": 4,
+          "Build both Nix entry points and check sky --version + sky-ffi-inspect": 657,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 22,
+          "Run cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b": 4,
+          "Build both Nix entry points and check sky --version + sky-ffi-inspect": 764,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
+        }
+      },
+      "plan_minutes": 15.2
+    },
+    "gate-postgres-licence": {
+      "minutes": {
+        "51818404762": 3.5,
+        "51837057282": 3.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Paths under the runner's temp directory": 0,
+          "Install build dependencies": 8,
+          "Build a real bundle": 156,
+          "Resolve the bundle": 0,
+          "SBOM + licence gate \u2014 the real bundle": 9,
+          "Prove the gate discriminates ON the real bundle (C8 + C9)": 25,
+          "Upload the SBOM": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Paths under the runner's temp directory": 0,
+          "Install build dependencies": 8,
+          "Build a real bundle": 162,
+          "Resolve the bundle": 0,
+          "SBOM + licence gate \u2014 the real bundle": 10,
+          "Prove the gate discriminates ON the real bundle (C8 + C9)": 27,
+          "Upload the SBOM": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.1
+    },
+    "gate-race-1": {
+      "minutes": {
+        "51818404762": 14.2,
+        "51837057282": 15.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Initialize containers": 24,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Restore the race-build Go cache (saved on main only)": 14,
+          "PostgreSQL binaries for the embedded supervisor": 1,
+          "Postgres session-store integration tests": 58,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "rt tests under the race detector, with a live PostgreSQL (shard 1/2)": 681,
+          "tools Go tests (sky-ffi-inspect, skyliveload, cldr-gen)": 4,
+          "rt passkey tests (sky_passkey)": 55,
+          "rt/i18n with every CLDR locale": 4,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Initialize containers": 30,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Restore the race-build Go cache (saved on main only)": 13,
+          "PostgreSQL binaries for the embedded supervisor": 0,
+          "Postgres session-store integration tests": 74,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "rt tests under the race detector, with a live PostgreSQL (shard 1/2)": 751,
+          "tools Go tests (sky-ffi-inspect, skyliveload, cldr-gen)": 5,
+          "rt passkey tests (sky_passkey)": 62,
+          "rt/i18n with every CLDR locale": 5,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 2,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 18.2
+    },
+    "gate-race-2": {
+      "minutes": {
+        "51818404762": 11.4,
+        "51837057282": 14.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Initialize containers": 33,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Restore the race-build Go cache (saved on main only)": 15,
+          "PostgreSQL binaries for the embedded supervisor": 0,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "rt tests under the race detector, with a live PostgreSQL (shard 2/2)": 627,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Initialize containers": 26,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Restore the race-build Go cache (saved on main only)": 12,
+          "PostgreSQL binaries for the embedded supervisor": 0,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "rt tests under the race detector, with a live PostgreSQL (shard 2/2)": 811,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 0,
+          "Complete job": 1
+        }
+      },
+      "plan_minutes": 16.4
+    },
+    "gate-recursion-cross-target (darwin-arm64)": {
+      "minutes": {
+        "51818404762": 2.7,
+        "51837057282": 2.5
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 7,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 143,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Complete job": 1
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 132,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 1
+        }
+      },
+      "plan_minutes": 3.1
+    },
+    "gate-recursion-cross-target (js-wasm)": {
+      "minutes": {
+        "51818404762": 0.5,
+        "51837057282": 0.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "Gate - RecursionLimit is classified on this target (native)": 0,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 21,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 2,
+          "Gate - RecursionLimit is classified on this target (native)": 0,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 20,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 0.7
+    },
+    "gate-recursion-cross-target (linux-amd64)": {
+      "minutes": {
+        "51818404762": 1.7,
+        "51837057282": 1.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 93,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 73,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 2.0
+    },
+    "gate-recursion-cross-target (linux-arm64)": {
+      "minutes": {
+        "51818404762": 1.3,
+        "51837057282": 1.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 70,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 68,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 1.5
+    },
+    "gate-recursion-cross-target (windows-amd64)": {
+      "minutes": {
+        "51818404762": 2.5,
+        "51837057282": 2.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 10,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 9,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 124,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Complete job": 1
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 8,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 4,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 126,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 2.9
+    },
+    "gate-recursion-qemu (linux-loong64)": {
+      "minutes": {
+        "51818404762": 3.9,
+        "51837057282": 3.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Install qemu-user (binfmt)": 11,
+          "Gate - RecursionLimit is classified on linux-loong64": 210,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Install qemu-user (binfmt)": 11,
+          "Gate - RecursionLimit is classified on linux-loong64": 165,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.5
+    },
+    "gate-recursion-qemu (linux-ppc64le)": {
+      "minutes": {
+        "51818404762": 2.5,
+        "51837057282": 3.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Install qemu-user (binfmt)": 8,
+          "Gate - RecursionLimit is classified on linux-ppc64le": 135,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Install qemu-user (binfmt)": 14,
+          "Gate - RecursionLimit is classified on linux-ppc64le": 173,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 3.7
+    },
+    "gate-recursion-qemu (linux-riscv64)": {
+      "minutes": {
+        "51818404762": 3.8,
+        "51837057282": 4.0
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Install qemu-user (binfmt)": 23,
+          "Gate - RecursionLimit is classified on linux-riscv64": 190,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Install qemu-user (binfmt)": 9,
+          "Gate - RecursionLimit is classified on linux-riscv64": 227,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.6
+    },
+    "gate-recursion-qemu (linux-s390x)": {
+      "minutes": {
+        "51818404762": 3.8,
+        "51837057282": 3.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Install qemu-user (binfmt)": 15,
+          "Gate - RecursionLimit is classified on linux-s390x": 205,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Install qemu-user (binfmt)": 9,
+          "Gate - RecursionLimit is classified on linux-s390x": 207,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.4
+    },
+    "gate-reproducible-build": {
+      "minutes": {
+        "51818404762": 3.6,
+        "51837057282": 4.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Install zig and cargo-zigbuild (the release's pinned tools)": 30,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 3,
+          "Gate \u2014 a second build from another path is the shipped binary, byte for byte": 162,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Install zig and cargo-zigbuild (the release's pinned tools)": 38,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 1,
+          "Gate \u2014 a second build from another path is the shipped binary, byte for byte": 203,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.9
+    },
+    "gate-stress (macos-latest)": {
+      "minutes": {
+        "51818404762": 27.9,
+        "51837057282": 23.9
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 3,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 644,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 194,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 814,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 8
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 647,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 200,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 566,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 4
+        }
+      },
+      "plan_minutes": 32.1
+    },
+    "gate-stress (ubuntu-latest)": {
+      "minutes": {
+        "51818404762": 12.3,
+        "51837057282": 12.4
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 1,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 569,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 164,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 0,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 1,
+          "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 574,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 164,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 0,
+          "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": 0,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 14.3
+    },
+    "gate-supply-chain": {
+      "minutes": {
+        "51818404762": 3.7,
+        "51837057282": 4.3
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 17,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Gate \u2014 supply chain, full (gitleaks history, govulncheck, gosec, module ban, expiry, cargo-deny, cargo-audit, OSV + bundle SBOMs)": 157,
+          "Falsifiers \u2014 every supply-chain gate goes red on its planted defect": 19,
+          "CycloneDX SBOMs (compiler crates, Go runtime)": 9,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 20,
+          "Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 8,
+          "Gate \u2014 supply chain, full (gitleaks history, govulncheck, gosec, module ban, expiry, cargo-deny, cargo-audit, OSV + bundle SBOMs)": 192,
+          "Falsifiers \u2014 every supply-chain gate goes red on its planted defect": 19,
+          "CycloneDX SBOMs (compiler crates, Go runtime)": 10,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 1,
+          "Post Run actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.9
+    },
+    "gate-sweep (0)": {
+      "minutes": {
+        "51818404762": 9.3,
+        "51837057282": 11.2
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 153,
+          "Full example sweep (clean-slate build AND run, shard 0/3, incl. FFI/Std.Db)": 253,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 121,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 23,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 179,
+          "Full example sweep (clean-slate build AND run, shard 0/3, incl. FFI/Std.Db)": 303,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 155,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 26,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 12.9
+    },
+    "gate-sweep (1)": {
+      "minutes": {
+        "51818404762": 5.2,
+        "51837057282": 4.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 171,
+          "Full example sweep (clean-slate build AND run, shard 1/3, incl. FFI/Std.Db)": 132,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 160,
+          "Full example sweep (clean-slate build AND run, shard 1/3, incl. FFI/Std.Db)": 105,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 6.0
+    },
+    "gate-sweep (2)": {
+      "minutes": {
+        "51818404762": 5.1,
+        "51837057282": 4.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 175,
+          "Full example sweep (clean-slate build AND run, shard 2/3, incl. FFI/Std.Db)": 123,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 147,
+          "Full example sweep (clean-slate build AND run, shard 2/3, incl. FFI/Std.Db)": 93,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 5.9
+    },
+    "gate-t1-1": {
+      "minutes": {
+        "51818404762": 23.6,
+        "51837057282": 23.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 169,
+          "Gate harness (T1 shard 1/4 \u2014 conformance, verify-cli, corpus, census) with proof requirement": 1240,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 166,
+          "Gate harness (T1 shard 1/4 \u2014 conformance, verify-cli, corpus, census) with proof requirement": 1214,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 27.1
+    },
+    "gate-t1-2": {
+      "minutes": {
+        "51818404762": 30.5,
+        "51837057282": 30.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 170,
+          "Gate harness (T1 shard 2/4 \u2014 sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement": 1655,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run ./.github/actions/gate-setup": 170,
+          "Gate harness (T1 shard 2/4 \u2014 sky-verify, sky-suites, lsp, Std.Ai, fmt-clean) with proof requirement": 1657,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 35.2
+    },
+    "gate-t1-3": {
+      "minutes": {
+        "51818404762": 8.8,
+        "51837057282": 8.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 131,
+          "Gate harness (T1 shard 3/4 \u2014 Layer-2 apps and CLI verbs) with proof requirement": 392,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 134,
+          "Gate harness (T1 shard 3/4 \u2014 Layer-2 apps and CLI verbs) with proof requirement": 383,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 10.1
+    },
+    "gate-t1-4": {
+      "minutes": {
+        "51818404762": 10.6,
+        "51837057282": 7.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 194,
+          "Gate harness (T1 shard 4/4 \u2014 runtime safety and runtime narrowing) with proof requirement": 434,
+          "Bound the Go caches before save": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 139,
+          "Gate harness (T1 shard 4/4 \u2014 runtime safety and runtime narrowing) with proof requirement": 314,
+          "Bound the Go caches before save": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 12.2
+    },
+    "gate-t2-corpus": {
+      "minutes": {
+        "51818404762": 18.1,
+        "51837057282": 22.8
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 151,
+          "Gate harness (T2 \u2014 corpus shards 1-4, build+run every fixture) with proof requirement": 925,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 186,
+          "Gate harness (T2 \u2014 corpus shards 1-4, build+run every fixture) with proof requirement": 1173,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 26.2
+    },
+    "gate-t2-rest": {
+      "minutes": {
+        "51818404762": 10.6,
+        "51837057282": 10.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 142,
+          "Gate harness (T2 \u2014 isolation / witness / spa-diff-fuzz / fieldbook / ai-device-partition) with proof requirement": 484,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 145,
+          "Gate harness (T2 \u2014 isolation / witness / spa-diff-fuzz / fieldbook / ai-device-partition) with proof requirement": 456,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 12.2
+    },
+    "gate-web-1": {
+      "minutes": {
+        "51818404762": 15.7,
+        "51837057282": 15.7
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 158,
+          "Run ./.github/actions/playwright-setup": 42,
+          "Run ./.github/actions/install-caddy": 1,
+          "Sky Console live data + reconnect e2e (direct + behind Caddy)": 646,
+          "Sky.Live without cookies e2e (header session transport, strict CSP)": 15,
+          "Std.Ui forms + keydown + pub/sub e2e (Sky.Live + Sky.Spa)": 28,
+          "Std.I18n e2e (server and client give the same text, <html> lang / dir follow the locale, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 40,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 5,
+          "Run ./.github/actions/gate-setup": 150,
+          "Run ./.github/actions/playwright-setup": 35,
+          "Run ./.github/actions/install-caddy": 1,
+          "Sky Console live data + reconnect e2e (direct + behind Caddy)": 658,
+          "Sky.Live without cookies e2e (header session transport, strict CSP)": 14,
+          "Std.Ui forms + keydown + pub/sub e2e (Sky.Live + Sky.Spa)": 30,
+          "Std.I18n e2e (server and client give the same text, <html> lang / dir follow the locale, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 44,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 18.1
+    },
+    "gate-web-2": {
+      "minutes": {
+        "51818404762": 13.6,
+        "51837057282": 14.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 153,
+          "Run ./.github/actions/playwright-setup": 35,
+          "Run ./.github/actions/install-caddy": 1,
+          "Browser runtime verification (Sky.Live + Http.Server + resilience)": 285,
+          "Strict Content-Security-Policy e2e (Console, Sky.Live, Sky.Spa)": 157,
+          "Sky Console controls e2e (every control; embedded, dev, hub; Chromium + WebKit)": 106,
+          "Widget islands e2e (Sky.Live + Sky.Spa, strict CSP)": 34,
+          "Second factors e2e (TOTP + passkey, Sky.Live + Sky.Spa, strict CSP)": 39,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 161,
+          "Run ./.github/actions/playwright-setup": 27,
+          "Run ./.github/actions/install-caddy": 1,
+          "Browser runtime verification (Sky.Live + Http.Server + resilience)": 307,
+          "Strict Content-Security-Policy e2e (Console, Sky.Live, Sky.Spa)": 176,
+          "Sky Console controls e2e (every control; embedded, dev, hub; Chromium + WebKit)": 110,
+          "Widget islands e2e (Sky.Live + Sky.Spa, strict CSP)": 37,
+          "Second factors e2e (TOTP + passkey, Sky.Live + Sky.Spa, strict CSP)": 47,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 16.8
+    },
+    "gate-web-3": {
+      "minutes": {
+        "51818404762": 15.7,
+        "51837057282": 15.9
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 136,
+          "Run ./.github/actions/playwright-setup": 29,
+          "Sky.Spa Msg order + client WebSocket + sign-out e2e (Chromium + WebKit, strict CSP)": 604,
+          "Std.Ui canvas, text wrapping + terminal e2e (Sky.Live + Sky.Spa, strict CSP)": 137,
+          "Terminal loops pty e2e (terminal:tui + terminal:cli)": 25,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 143,
+          "Run ./.github/actions/playwright-setup": 39,
+          "Sky.Spa Msg order + client WebSocket + sign-out e2e (Chromium + WebKit, strict CSP)": 609,
+          "Std.Ui canvas, text wrapping + terminal e2e (Sky.Live + Sky.Spa, strict CSP)": 135,
+          "Terminal loops pty e2e (terminal:tui + terminal:cli)": 25,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 18.3
+    },
+    "gate-web-4": {
+      "minutes": {
+        "51818404762": 24.3,
+        "51837057282": 24.6
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 158,
+          "Run ./.github/actions/playwright-setup": 34,
+          "Sky.Spa wasm client e2e (restore, stale handlers, RPC consistency, examples)": 344,
+          "Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)": 49,
+          "Sky.Spa large-model step cost and reference semantics": 69,
+          "Sky.Spa mixed-model step cost and reference semantics": 75,
+          "Sky.Spa typed Dict step cost and reference semantics": 153,
+          "Sky.Spa tuple-list step cost and reference semantics": 182,
+          "Sky.Live client e2e (handler addressing, input authority)": 114,
+          "Sky.Spa + Sky.Live DOM identity e2e": 50,
+          "Std.Nav e2e (pushUrl / replaceUrl / clearFragment, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 202,
+          "App.withDocument e2e (<html> lang / dir follow the model, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 20,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 152,
+          "Run ./.github/actions/playwright-setup": 42,
+          "Sky.Spa wasm client e2e (restore, stale handlers, RPC consistency, examples)": 349,
+          "Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)": 51,
+          "Sky.Spa large-model step cost and reference semantics": 71,
+          "Sky.Spa mixed-model step cost and reference semantics": 76,
+          "Sky.Spa typed Dict step cost and reference semantics": 156,
+          "Sky.Spa tuple-list step cost and reference semantics": 182,
+          "Sky.Live client e2e (handler addressing, input authority)": 114,
+          "Sky.Spa + Sky.Live DOM identity e2e": 50,
+          "Std.Nav e2e (pushUrl / replaceUrl / clearFragment, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 206,
+          "App.withDocument e2e (<html> lang / dir follow the model, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 20,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 28.3
+    },
+    "patch-semver": {
+      "minutes": {
+        "51818404762": 3.5,
+        "51837057282": 2.9
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 10,
+          "A patch's CHANGELOG section has no Breaking heading": 179,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 12,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "A patch's CHANGELOG section has no Breaking heading": 147,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        }
+      },
+      "plan_minutes": 4.0
+    },
+    "release": {
+      "minutes": {
+        "51818404762": 0.0,
+        "51837057282": 0.0
+      },
+      "steps_s": {
+        "51818404762": {},
+        "51837057282": {}
+      },
+      "plan_minutes": 0.0
+    },
+    "verify-ci-green": {
+      "minutes": {
+        "51818404762": 0.1,
+        "51837057282": 0.1
+      },
+      "steps_s": {
+        "51818404762": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Offline CI-backed release preflight contracts": 1,
+          "Require the tagged commit's per-commit ci-green to be SUCCESS": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
+        },
+        "51837057282": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Offline CI-backed release preflight contracts": 3,
+          "Require the tagged commit's per-commit ci-green to be SUCCESS": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
+        }
+      },
+      "plan_minutes": 0.1
+    }
+  }
+}
