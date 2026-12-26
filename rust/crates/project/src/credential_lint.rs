@@ -421,8 +421,8 @@ fn top_fns(root: &SyntaxNode) -> Vec<TopFn> {
 struct SubmitFlow {
     /// The constructors passed to `onSubmit` (`Ui.onSubmit SignIn`), also
     /// through a helper's parameter (`form SignIn` with `form f = … Ui.onSubmit
-    /// f …`, #495).
-    ctors: BTreeSet<String>,
+    /// f …`, #495), each by its declaring module.
+    ctors: BTreeSet<TypeKey>,
     /// The record types a helper's annotation gives the constructor it passes
     /// to `onSubmit` (`form : (Creds -> Msg) -> …` → `Creds`), as the type
     /// node of each.
@@ -432,40 +432,46 @@ struct SubmitFlow {
 /// The constructors (and record types) that reach `onSubmit` in `roots`,
 /// directly or through a top-level helper's parameter, to a fixed point (a
 /// helper may pass its parameter on to another helper).
-fn submit_flow(roots: &[SyntaxNode]) -> SubmitFlow {
+fn submit_flow(roots: &[SyntaxNode], modules: &Modules) -> SubmitFlow {
     let fns: Vec<Vec<TopFn>> = roots.iter().map(top_fns).collect();
-    // (helper name, parameter index): the parameter reaches `onSubmit`.
-    let mut sinks: BTreeSet<(String, usize)> = BTreeSet::new();
+    // (module, helper name, parameter index): the parameter reaches
+    // `onSubmit`.
+    let mut sinks: BTreeSet<(usize, String, usize)> = BTreeSet::new();
     let mut flow = SubmitFlow::default();
     loop {
         let mut changed = false;
-        for f in fns.iter().flatten() {
-            let Some(body) = &f.body else { continue };
-            for call in body.descendants().filter_map(ast::CallExpr::cast) {
-                let parts = call.parts();
-                let Some((head, args)) = parts.split_first() else {
-                    continue;
-                };
-                let head = head_name(head.syntax());
-                let positions: Vec<usize> = if head == "onSubmit" {
-                    vec![0]
-                } else {
-                    sinks
-                        .iter()
-                        .filter(|(n, _)| *n == head)
-                        .map(|(_, i)| *i)
-                        .collect()
-                };
-                for i in positions {
-                    let Some(arg) = args.get(i) else { continue };
-                    let arg = unparen(arg.syntax());
-                    if let Some(c) = last_upper(&arg.text().to_string()) {
-                        flow.ctors.insert(c);
-                    } else if arg.kind() == SyntaxKind::RefExpr {
-                        let r = arg.text().to_string();
-                        let r = r.trim();
-                        if let Some(j) = f.params.iter().position(|p| p.as_deref() == Some(r)) {
-                            changed |= sinks.insert((f.name.clone(), j));
+        for (mi, module) in fns.iter().enumerate() {
+            for f in module {
+                let Some(body) = &f.body else { continue };
+                for call in body.descendants().filter_map(ast::CallExpr::cast) {
+                    let parts = call.parts();
+                    let Some((head, args)) = parts.split_first() else {
+                        continue;
+                    };
+                    // `onSubmit` is the stdlib's, by its API name; a helper
+                    // is the project function the head resolves to.
+                    let positions: Vec<usize> = if head_name(head.syntax()) == "onSubmit" {
+                        vec![0]
+                    } else {
+                        let keys = modules.resolve(Space::Function, mi, &compact(head.syntax()));
+                        sinks
+                            .iter()
+                            .filter(|(m, n, _)| keys.iter().any(|(km, kn)| km == m && kn == n))
+                            .map(|(_, _, i)| *i)
+                            .collect()
+                    };
+                    for i in positions {
+                        let Some(arg) = args.get(i) else { continue };
+                        let arg = unparen(arg.syntax());
+                        let text = compact(&arg);
+                        if last_upper(&text).is_some() {
+                            flow.ctors.extend(modules.resolve(Space::Ctor, mi, &text));
+                        } else if arg.kind() == SyntaxKind::RefExpr {
+                            if let Some(j) =
+                                f.params.iter().position(|p| p.as_deref() == Some(&text))
+                            {
+                                changed |= sinks.insert((mi, f.name.clone(), j));
+                            }
                         }
                     }
                 }
@@ -476,22 +482,27 @@ fn submit_flow(roots: &[SyntaxNode]) -> SubmitFlow {
         }
     }
     // A sink parameter's annotated type `A -> Msg` names the form record `A`.
-    for (mi, module) in fns.iter().enumerate() {
-        for f in module {
-            for (n, j) in &sinks {
-                if *n != f.name {
-                    continue;
-                }
-                let Some(t) = f.arg_types.get(*j) else {
-                    continue;
-                };
-                if let Some(a) = fun_args(t).into_iter().next() {
-                    flow.arg_records.push((mi, a));
-                }
+    for (mi, n, j) in &sinks {
+        for f in fns[*mi].iter().filter(|f| f.name == *n) {
+            let Some(t) = f.arg_types.get(*j) else {
+                continue;
+            };
+            if let Some(a) = fun_args(t).into_iter().next() {
+                flow.arg_records.push((*mi, a));
             }
         }
     }
     flow
+}
+
+/// A node's text with no whitespace and no parentheses (`( Mail.Row )` →
+/// `Mail.Row`).
+fn compact(node: &SyntaxNode) -> String {
+    node.text()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '(' && *c != ')')
+        .collect()
 }
 
 /// Where a record field sits when a `Secret` cannot sit there (#497).
@@ -511,16 +522,19 @@ enum Position {
 /// The type heads whose argument is a type a codec describes.
 const CODEC_HEADS: &[&str] = &["Codec", "ObjectCodec", "Store", "Table"];
 
-/// The head name and the argument types of a type application.
-fn type_app_parts(app: &SyntaxNode) -> Option<(String, Vec<SyntaxNode>)> {
+/// The argument types of a type application whose head is the stdlib's
+/// `Codec` / `ObjectCodec` / `Store` / `Table` (not a project type of that
+/// name), written in module `mi`.
+fn codec_app_args(app: &SyntaxNode, mi: usize, modules: &Modules) -> Option<Vec<SyntaxNode>> {
     let kids: Vec<SyntaxNode> = app
         .children()
         .filter(|c| ast::Type::can_cast(c.kind()))
         .collect();
     let (head, args) = kids.split_first()?;
-    let name = head.text().to_string();
-    let name = name.trim().rsplit('.').next()?.to_string();
-    Some((name, args.to_vec()))
+    let text = compact(head);
+    let name = text.rsplit('.').next()?;
+    (CODEC_HEADS.contains(&name) && modules.resolve(Space::Type, mi, &text).is_empty())
+        .then(|| args.to_vec())
 }
 
 /// The type references in a type, as written (`List (Maybe Mail.Row)` →
@@ -528,13 +542,7 @@ fn type_app_parts(app: &SyntaxNode) -> Option<(String, Vec<SyntaxNode>)> {
 fn type_refs(ty: &SyntaxNode) -> Vec<String> {
     ty.descendants()
         .filter(|n| matches!(n.kind(), SyntaxKind::TypeCon | SyntaxKind::TypeQual))
-        .map(|n| {
-            n.text()
-                .to_string()
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .collect()
-        })
+        .map(|n| compact(&n))
         .collect()
 }
 
@@ -543,9 +551,21 @@ type TypeKey = (usize, String);
 
 /// The modules of the project, for resolving a type reference to the module
 /// that declares it.
+/// A namespace a project module declares names in.
+#[derive(Clone, Copy)]
+enum Space {
+    Type,
+    Ctor,
+    Function,
+}
+
 struct Modules {
     /// Per module: the type names it declares.
-    declares: Vec<BTreeSet<String>>,
+    types: Vec<BTreeSet<String>>,
+    /// Per module: the constructor names it declares.
+    ctors: Vec<BTreeSet<String>>,
+    /// Per module: the top-level value names it declares.
+    functions: Vec<BTreeSet<String>>,
     /// Per module: its imports of project modules, as (module index, the
     /// qualifiers it may be written with: its full name and its alias).
     imports: Vec<Vec<(usize, Vec<String>)>>,
@@ -566,19 +586,29 @@ impl Modules {
                     .map(|n| n.syntax().text().to_string().trim().to_string())
             })
             .collect();
-        let declares = files
-            .iter()
-            .map(|f| {
-                f.iter()
-                    .flat_map(|f| f.decls())
-                    .filter_map(|d| match d {
-                        ast::Decl::Alias(a) => a.name().map(|n| n.text().to_string()),
-                        ast::Decl::Union(u) => u.name().map(|n| n.text().to_string()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .collect();
+        let collect = |pick: &dyn Fn(ast::Decl) -> Vec<String>| -> Vec<BTreeSet<String>> {
+            files
+                .iter()
+                .map(|f| f.iter().flat_map(|f| f.decls()).flat_map(pick).collect())
+                .collect()
+        };
+        let types = collect(&|d| match d {
+            ast::Decl::Alias(a) => a.name().map(|n| n.text().to_string()).into_iter().collect(),
+            ast::Decl::Union(u) => u.name().map(|n| n.text().to_string()).into_iter().collect(),
+            _ => Vec::new(),
+        });
+        let ctors = collect(&|d| match d {
+            ast::Decl::Union(u) => u
+                .variants()
+                .iter()
+                .filter_map(|v| v.name().map(|n| n.text().to_string()))
+                .collect(),
+            _ => Vec::new(),
+        });
+        let functions = collect(&|d| match d {
+            ast::Decl::Value(v) => v.name().map(|n| n.text().to_string()).into_iter().collect(),
+            _ => Vec::new(),
+        });
         let imports = files
             .iter()
             .map(|f| {
@@ -597,25 +627,39 @@ impl Modules {
                     .collect()
             })
             .collect();
-        Modules { declares, imports }
+        Modules {
+            types,
+            ctors,
+            functions,
+            imports,
+        }
     }
 
-    /// The declaration a reference written in module `mi` names: `Row` is
-    /// the module's own `Row`, else an imported module's; `Mail.Row` is the
-    /// `Row` of the module imported as `Mail`.
-    fn resolve(&self, mi: usize, r: &str) -> Vec<TypeKey> {
+    /// The names module `m` declares in `space`.
+    fn declares(&self, space: Space, m: usize) -> &BTreeSet<String> {
+        match space {
+            Space::Type => &self.types[m],
+            Space::Ctor => &self.ctors[m],
+            Space::Function => &self.functions[m],
+        }
+    }
+
+    /// The declaration a reference written in module `mi` names in `space`:
+    /// `Row` is the module's own `Row`, else an imported module's;
+    /// `Mail.Row` is the `Row` of the module imported as `Mail`.
+    fn resolve(&self, space: Space, mi: usize, r: &str) -> Vec<TypeKey> {
         match r.rsplit_once('.') {
             Some((qual, name)) => self.imports[mi]
                 .iter()
                 .filter(|(t, quals)| {
-                    quals.iter().any(|q| q == qual) && self.declares[*t].contains(name)
+                    quals.iter().any(|q| q == qual) && self.declares(space, *t).contains(name)
                 })
                 .map(|(t, _)| (*t, name.to_string()))
                 .collect(),
-            None if self.declares[mi].contains(r) => vec![(mi, r.to_string())],
+            None if self.declares(space, mi).contains(r) => vec![(mi, r.to_string())],
             None => self.imports[mi]
                 .iter()
-                .filter(|(t, _)| self.declares[*t].contains(r))
+                .filter(|(t, _)| self.declares(space, *t).contains(r))
                 .map(|(t, _)| (*t, r.to_string()))
                 .collect(),
         }
@@ -628,14 +672,16 @@ impl Modules {
 /// of a `Codec` / `Store` / `Table` type and of `Codec.object`. Each seed's
 /// declaration passes its position on to the types it names, resolved in the
 /// declaring module.
-fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Position> {
+fn wire_types(
+    roots: &[SyntaxNode],
+    modules: &Modules,
+) -> std::collections::BTreeMap<TypeKey, Position> {
     use std::collections::BTreeMap;
-    let modules = Modules::new(roots);
     // declaration → the type nodes it holds.
     let mut decls: BTreeMap<TypeKey, Vec<SyntaxNode>> = BTreeMap::new();
     let mut seeds: Vec<(TypeKey, Position)> = Vec::new();
     let seed = |seeds: &mut Vec<(TypeKey, Position)>, mi: usize, r: &str, p: Position| {
-        for k in modules.resolve(mi, r) {
+        for k in modules.resolve(Space::Type, mi, r) {
             seeds.push((k, p));
         }
     };
@@ -692,13 +738,9 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Posit
             .descendants()
             .filter(|n| n.kind() == SyntaxKind::TypeApp)
         {
-            if let Some((head, args)) = type_app_parts(&app) {
-                if CODEC_HEADS.contains(&head.as_str()) {
-                    for a in &args {
-                        for r in type_refs(a) {
-                            seed(&mut seeds, mi, &r, Position::CodecRow);
-                        }
-                    }
+            for a in codec_app_args(&app, mi, modules).unwrap_or_default() {
+                for r in type_refs(&a) {
+                    seed(&mut seeds, mi, &r, Position::CodecRow);
                 }
             }
         }
@@ -708,12 +750,7 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Posit
                 continue;
             };
             if unparen(f.syntax()).text().to_string().trim() == "Codec.object" {
-                let r: String = unparen(arg.syntax())
-                    .text()
-                    .to_string()
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
+                let r = compact(&unparen(arg.syntax()));
                 if last_upper(&r).is_some() {
                     seed(&mut seeds, mi, &r, Position::CodecRow);
                 }
@@ -736,7 +773,7 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Posit
             out.insert(k.clone(), pos);
             for t in &decls[&k] {
                 for r in type_refs(t) {
-                    stack.extend(modules.resolve(k.0, &r));
+                    stack.extend(modules.resolve(Space::Type, k.0, &r));
                 }
             }
         }
@@ -751,12 +788,11 @@ fn field_position(
     mi: usize,
     field: &SyntaxNode,
     wire: &std::collections::BTreeMap<TypeKey, Position>,
+    modules: &Modules,
 ) -> Option<Position> {
     for a in field.ancestors() {
         match a.kind() {
-            SyntaxKind::TypeApp
-                if type_app_parts(&a).is_some_and(|(h, _)| CODEC_HEADS.contains(&h.as_str())) =>
-            {
+            SyntaxKind::TypeApp if codec_app_args(&a, mi, modules).is_some() => {
                 return Some(Position::CodecRow);
             }
             SyntaxKind::AliasDecl => {
@@ -815,14 +851,15 @@ impl Finding {
 
 /// The findings for each of `modules` (index-aligned with the input).
 pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
-    let flow = submit_flow(modules);
+    let resolver = Modules::new(modules);
+    let flow = submit_flow(modules, &resolver);
     let ctors = &flow.ctors;
-    let wire = wire_types(modules);
+    let wire = wire_types(modules, &resolver);
     // The form records: the record payload of a submit constructor, or the
     // alias it names, or the record a helper's annotation gives the
     // constructor it passes to `onSubmit`.
     let mut exempt_fields: BTreeSet<(usize, u32)> = BTreeSet::new();
-    let mut form_aliases: BTreeSet<String> = BTreeSet::new();
+    let mut form_aliases: BTreeSet<TypeKey> = BTreeSet::new();
     for (mi, t) in &flow.arg_records {
         let mut t = t.clone();
         while t.kind() == SyntaxKind::TypeParen {
@@ -838,14 +875,14 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             {
                 exempt_fields.insert((*mi, f.text_range().start().into()));
             }
-        } else if let Some(a) = last_upper(&t.text().to_string()) {
-            form_aliases.insert(a);
+        } else if last_upper(&compact(&t)).is_some() {
+            form_aliases.extend(resolver.resolve(Space::Type, *mi, &compact(&t)));
         }
     }
     for (mi, root) in modules.iter().enumerate() {
         for v in root.descendants().filter_map(ast::UnionVariant::cast) {
             let Some(name) = v.name() else { continue };
-            if !ctors.contains(name.text()) {
+            if !ctors.contains(&(mi, name.text().to_string())) {
                 continue;
             }
             for t in v
@@ -860,8 +897,8 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
                     {
                         exempt_fields.insert((mi, f.text_range().start().into()));
                     }
-                } else if let Some(a) = last_upper(&t.text().to_string()) {
-                    form_aliases.insert(a);
+                } else if last_upper(&compact(&t)).is_some() {
+                    form_aliases.extend(resolver.resolve(Space::Type, mi, &compact(&t)));
                 }
             }
         }
@@ -869,7 +906,7 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
     for (mi, root) in modules.iter().enumerate() {
         for a in root.children().filter_map(ast::AliasDecl::cast) {
             let Some(name) = a.name() else { continue };
-            if !form_aliases.contains(name.text()) {
+            if !form_aliases.contains(&(mi, name.text().to_string())) {
                 continue;
             }
             if let Some(ast::Type::Record(r)) = a.ty() {
@@ -900,7 +937,7 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             };
             if let Some(shown) = stringish(&ty) {
                 if is_credential_name(&name) {
-                    let position = field_position(mi, &f, &wire);
+                    let position = field_position(mi, &f, &wire, &resolver);
                     // A Msg payload is what the page sends, like a form
                     // record: the build refuses a `Secret` there, so the
                     // server arm that receives it wraps it (#497).

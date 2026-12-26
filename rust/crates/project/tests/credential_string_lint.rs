@@ -379,6 +379,121 @@ update msg model =
     );
 }
 
+/// Build a project from `files` (path under `src/`, source) with entry
+/// `src/Main.sky`, and return its `[E2021]` warnings.
+fn project_warnings(tag: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let uniq = format!(
+        "sky-credlint-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(uniq);
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        dir.join("sky.toml"),
+        "name = \"cred-lint\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+    )
+    .unwrap();
+    for (path, body) in files {
+        std::fs::write(src.join(path), body).unwrap();
+    }
+    let warnings =
+        emit_example_warnings(&repo_root(), &dir).unwrap_or_else(|e| panic!("emit failed: {e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    warnings
+        .into_iter()
+        .filter(|w| w.starts_with("[E2021]"))
+        .collect()
+}
+
+/// #495: a helper is matched by its module-qualified name. Two modules each
+/// define a helper named `helper`; only one passes its parameter to
+/// `onSubmit`, so only that module's form record is exempt.
+#[test]
+fn same_named_helpers_in_two_modules_are_matched_by_module() {
+    let w = project_warnings(
+        "qual-helper",
+        &[
+            (
+                "FormsA.sky",
+                r#"module FormsA exposing (view)
+
+
+type alias CredsA =
+    { email : String
+    , password : String
+    }
+
+
+type ActA
+    = SubmitA CredsA
+
+
+onSubmit : a -> Int
+onSubmit _ =
+    0
+
+
+helper : (CredsA -> ActA) -> Int
+helper f =
+    onSubmit f
+
+
+view : Int
+view =
+    helper SubmitA
+"#,
+            ),
+            (
+                "FormsB.sky",
+                r#"module FormsB exposing (view)
+
+
+type alias CredsB =
+    { email : String
+    , newPassword : String
+    }
+
+
+type ActB
+    = SubmitB CredsB
+
+
+helper : (CredsB -> ActB) -> Int
+helper f =
+    0
+
+
+view : Int
+view =
+    helper SubmitB
+"#,
+            ),
+            (
+                "Main.sky",
+                r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Std.Log exposing (println)
+import FormsA
+import FormsB
+
+
+main =
+    println (String.fromInt (FormsA.view + FormsB.view))
+"#,
+            ),
+        ],
+    );
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`newPassword : String`"), "{w:#?}");
+}
+
 /// #497: a type is placed by its module-qualified name. Two modules each
 /// define a type named `Info`: one a Msg holds (exempt), one a `Codec`
 /// describes (the codec-row message). Each gets its own group.
