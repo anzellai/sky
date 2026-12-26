@@ -29,6 +29,7 @@ runs, which this table says each time.
 | [51942960322](https://github.com/anzellai/sky/actions/runs/51942960322) | rust-ci, docs-only PR (probe #488) | 13.7 min | 13.7 min | 8 jobs ran | behaviour-docs 5.0 min; about 6 min of the wall was queueing (a release run was in flight) |
 | [51937659647](https://github.com/anzellai/sky/actions/runs/51937659647) | rust-ci, docs-only PR (probe #487), before the docs steps were split | 28.7 min | | | behaviour-docs ran whole (10 min); `ci-green` failed on a jq bug, fixed in 6d63ef647 |
 | [51942963735](https://github.com/anzellai/sky/actions/runs/51942963735) | rust-ci, stdlib-only PR (probe #489) | 38.2 min (contended) | 38.2 min | 320 (47 jobs, macOS skipped) | jobs started as late as minute 24: the release run below and another branch's rust-ci held the runners; slowest job test-rest 12.6 min |
+| [51947393413](https://github.com/anzellai/sky/actions/runs/51947393413) | rust-ci, compiler-only PR (probe #490, a `ty` change) | 21.7 min | 19.9 min | 321 (46 jobs, macOS skipped) | build-tests 5.6 min, then the 12 sky slices; they waited for runners (a full rust-ci run of #484 ran at the same time) until minute 12.8; slowest job lsp-fuzz 12.1 min |
 | [51937605338](https://github.com/anzellai/sky/actions/runs/51937605338) | release check, dispatched, cold (no proof reused) | 77.9 min (contended) | | 1032 (90 jobs; 985 without verify-ci-green's 46.5 min wait) | illtyped-deep's job 14.6 min (was 51.2); proof work 15,175 s (was 21,607 s); every gate PROVEN in-run (`suite-verdict` PASS) |
 
 ## The floor on free runners
