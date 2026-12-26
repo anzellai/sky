@@ -43,6 +43,13 @@ repository in flight.
 | [52003501439](https://github.com/anzellai/sky/actions/runs/52003501439) | rust-ci, PR #484 (every job, macOS included) | 18.0 min | | the five macOS jobs ran at once; ai-train-mlx-live ~15 min |
 | [52005899093](https://github.com/anzellai/sky/actions/runs/52005899093) | rust-ci, stdlib-only PR (probe #496) | 14.2 min | 351 (52 jobs, macOS skipped) | slowest jobs behaviour-docs 12.1 min, test-ty 12.0 min |
 | [52007688907](https://github.com/anzellai/sky/actions/runs/52007688907) | rust-ci, compiler-only PR (probe #499) | 15.8 min | 357 (52 jobs) | sky slice 11 drew two 4-5 min tests and ran 8.6 min; those tests now run in a `heavy` leg |
+| [52023773742](https://github.com/anzellai/sky/actions/runs/52023773742) | rust-ci, compiler-only PR (probe #499), with the heavy leg | 16.1 min | 372 (53 jobs) | 53 jobs is more than the ~40 that run at once: sky slice 14 waited until minute 7.3 for a runner, then ran 8.5 min |
+| [52020840556](https://github.com/anzellai/sky/actions/runs/52020840556) | rust-ci, PR #484 (every job) | 24.0 min | 423 (58 jobs) | the five macOS jobs each 10-14 min; macos-determinism waited until minute 9.8 for a macOS runner |
+
+The version bump of v0.35.1 changes `Cargo.lock`, so until main has saved
+caches for it, a pull request's release builds are cold (build-perf-2's
+compiler build: 141 s here, 2.4 min warm; 14.6 min on the slow runner of
+#500).
 
 ## The floor on free runners
 
