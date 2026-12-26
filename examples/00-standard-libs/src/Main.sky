@@ -7,6 +7,7 @@ module Main exposing (main, tests)
 -- every assertion passes.
 
 import Sky.Core.Prelude exposing (..)
+import Sky.Core.Basics exposing (Order(..))
 import Sky.Core.String as String
 import Sky.Core.List as List
 import Sky.Core.Dict as Dict
