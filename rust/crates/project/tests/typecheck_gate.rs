@@ -466,8 +466,8 @@ fn driver_prelude_min_max_compare_build_and_run() {
             .unwrap_or_default()
             .lines()
             .collect::<Vec<_>>(),
-        vec!["3", "5", "1"],
-        "min 3 5=3, max 3 5=5, compare 5 3=1; stdout: {:?}",
+        vec!["3", "5", "GT"],
+        "min 3 5=3, max 3 5=5, compare 5 3=GT; stdout: {:?}",
         report.run_stdout
     );
     let _ = std::fs::remove_dir_all(&project);

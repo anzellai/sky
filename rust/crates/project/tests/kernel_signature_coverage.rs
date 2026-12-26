@@ -103,7 +103,8 @@ fn repo_root() -> PathBuf {
 ///     bounds, `ty::obligations`): the oracle's leniency on `min "a" 2` was
 ///     given up on purpose, because an unconstrained ordering accepted
 ///     `compare` on two functions. They stay on this list because they still
-///     have no `.sky` declaration (`compare` dispatches by reflection), and a
+///     have no `.sky` declaration (`compare` dispatched by reflection; since
+///     v0.35.0 it is Sky source returning an `Order` and left this list), and a
 ///     declaration would move them into the lowerer's `kernel_sigs`.
 ///     `Basics.abs`/`negate`/`sqrt` stay unpinned: the oracle accepts
 ///     `abs "x"`, and a signature would make Rust stricter than the oracle
@@ -154,7 +155,6 @@ const UNTYPED_KERNEL_MEMBERS: &[(&str, &[&str])] = &[
             "abs",
             "always",
             "clamp",
-            "compare",
             "errorToString",
             "fst",
             "identity",
