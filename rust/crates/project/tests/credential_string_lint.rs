@@ -29,6 +29,7 @@ fn credential_warnings(tag: &str, body: &str) -> Vec<String> {
 
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.Secret as Secret exposing (Secret)
+import Std.Codec as Codec exposing (Codec)
 import Std.Log exposing (println)
 
 
@@ -75,7 +76,7 @@ fn record_fields_and_a_parameter_holding_a_credential_warn() {
     }
 
 
-type Msg
+type Event
     = GotToken { refresh_token : String }
 
 
@@ -227,4 +228,240 @@ bearerOf token =
         w.iter().any(|m| m.contains("`accessToken : String`")),
         "{w:#?}"
     );
+}
+
+/// #495: the submit constructor reaches `Ui.onSubmit` through a helper's
+/// parameter (also through a second helper). The record is still a form
+/// record, whether named by the constructor at the call site or by the
+/// helper's annotation, so its `String` fields do not warn.
+#[test]
+fn a_form_record_reached_through_a_helper_parameter_is_exempt() {
+    let w = credential_warnings(
+        "form-helper",
+        r#"type alias Creds =
+    { email : String
+    , password : String
+    }
+
+
+type Action
+    = SubmitSignIn Creds
+
+
+onSubmit : a -> Int
+onSubmit _ =
+    0
+
+
+form : (Creds -> Action) -> Int
+form f =
+    onSubmit f
+
+
+outer : (Creds -> Action) -> Int
+outer g =
+    form g + 1
+
+
+resetForm : ({ newPassword : String } -> Action) -> Int
+resetForm f =
+    onSubmit f
+
+
+view : Int
+view =
+    outer SubmitSignIn"#,
+    );
+    assert!(w.is_empty(), "{w:#?}");
+}
+
+/// #495, the other direction: a helper whose parameter never reaches
+/// `onSubmit` makes no form record.
+#[test]
+fn a_helper_that_does_not_reach_on_submit_makes_no_form_record() {
+    let w = credential_warnings(
+        "form-helper-neg",
+        r#"type alias Creds =
+    { email : String
+    , password : String
+    }
+
+
+type Action
+    = SubmitSignIn Creds
+
+
+apply : (Creds -> Action) -> Int
+apply f =
+    0
+
+
+view : Int
+view =
+    apply SubmitSignIn"#,
+    );
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`password : String`"), "{w:#?}");
+}
+
+/// #497: the build refuses a `Secret` in a Msg, in a client app's model and
+/// in a type a `Codec` describes. A Msg payload (and a type it holds) does
+/// not warn: the server arm wraps it. A model field and a codec row warn
+/// with the pattern that works there, never with "Make it a `Secret`" alone.
+#[test]
+fn a_credential_where_a_secret_is_refused_gets_the_pattern_that_works() {
+    let w = credential_warnings(
+        "wire",
+        r#"type alias Link =
+    { linkToken : String }
+
+
+type Msg
+    = GotLink Link
+    | Confirm { token : String }
+
+
+type Page
+    = Checkout { checkoutToken : String }
+    | Home
+
+
+type alias Model =
+    { page : Page
+    , sessionToken : String
+    }
+
+
+type alias Row =
+    { id : String
+    , token : String
+    }
+
+
+rowCodec : Codec Row
+rowCodec =
+    Codec.auto { id = "", token = "" }
+
+
+update : Msg -> Model -> Model
+update msg model =
+    model"#,
+    );
+    assert_eq!(w.len(), 3, "{w:#?}");
+    let model: Vec<&String> = w
+        .iter()
+        .filter(|m| m.contains("in the app's model"))
+        .collect();
+    assert_eq!(model.len(), 2, "{w:#?}");
+    for m in &model {
+        assert!(m.contains("Std.Session state"), "{m}");
+        assert!(m.contains("App.withSessionState"), "{m}");
+    }
+    assert!(
+        model.iter().any(|m| m.contains("`checkoutToken : String`")),
+        "{w:#?}"
+    );
+    assert!(
+        model.iter().any(|m| m.contains("`sessionToken : String`")),
+        "{w:#?}"
+    );
+    let row = w
+        .iter()
+        .find(|m| m.contains("`token : String`"))
+        .expect("the codec row warns");
+    assert!(row.contains("a type a Codec describes"), "{row}");
+    assert!(row.contains("tokenDigest"), "{row}");
+    assert!(row.contains("Crypto.xchachaSeal"), "{row}");
+    assert!(!row.contains("Make it a `Secret`"), "{row}");
+    assert!(
+        !w.iter().any(|m| m.contains("linkToken")),
+        "a Msg payload is exempt: {w:#?}"
+    );
+}
+
+/// #497: a type is placed by its module-qualified name. Two modules each
+/// define a type named `Info`: one a Msg holds (exempt), one a `Codec`
+/// describes (the codec-row message). Each gets its own group.
+#[test]
+fn same_named_types_in_two_modules_are_placed_by_module() {
+    let uniq = format!(
+        "sky-credlint-qual-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(uniq);
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        dir.join("sky.toml"),
+        "name = \"cred-lint\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Wire.sky"),
+        r#"module Wire exposing (Info)
+
+
+type alias Info =
+    { linkToken : String }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Rows.sky"),
+        r#"module Rows exposing (Info, codec)
+
+import Std.Codec as Codec exposing (Codec)
+
+
+type alias Info =
+    { id : String
+    , rowToken : String
+    }
+
+
+codec : Codec Info
+codec =
+    Codec.auto { id = "", rowToken = "" }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("Main.sky"),
+        r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Codec as Codec exposing (Codec)
+import Std.Log exposing (println)
+import Rows
+import Wire
+
+
+type Msg
+    = Got Wire.Info
+
+
+rows : Codec Rows.Info
+rows =
+    Rows.codec
+
+
+main =
+    println "ok"
+"#,
+    )
+    .unwrap();
+    let warnings =
+        emit_example_warnings(&repo_root(), &dir).unwrap_or_else(|e| panic!("emit failed: {e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let w: Vec<String> = warnings
+        .into_iter()
+        .filter(|w| w.starts_with("[E2021]"))
+        .collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`rowToken : String`"), "{w:#?}");
+    assert!(w[0].contains("a type a Codec describes"), "{w:#?}");
 }
