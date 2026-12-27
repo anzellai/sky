@@ -5,7 +5,13 @@
 # More R0 paths, such as generated docs.
 r0 = []
 # More R2 paths, such as migrations or deploy scripts.
-r2 = []
+# Sky's CI and release logic outside .github, and the test that guards its workflows.
+r2 = [
+  "scripts/ci/**",
+  "scripts/preflight-*",
+  "scripts/release-*",
+  "rust/crates/xtask/tests/workflows_parse.rs",
+]
 
 [plan]
 dir = "docs/plans"

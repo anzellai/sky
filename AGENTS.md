@@ -1373,8 +1373,9 @@ docs/                     user + contributor documentation
 ## PIV kit
 
 This repository also uses the PIV kit. `CLAUDE.md` holds a stricter loop for this repository.
-Where the two differ, the stricter rule wins. The kit tiers map onto it: R0 is a docs-only
-change, R1 is a normal change, and R2 is any change to CI, release, security or `piv.toml`.
+Where the two differ, the stricter rule wins. The kit computes a tier from the changed paths:
+R0 is a docs-only change and R1 a normal change. R2 covers `.github/**`, `piv.toml`, `.piv/**`,
+the scanner settings, and the CI and release paths listed in `piv.toml`.
 
 <!-- piv:begin -->
 ## PIV method
