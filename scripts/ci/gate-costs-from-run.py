@@ -153,7 +153,11 @@ def fetch(repo, run_id):
         if not j["name"].startswith("gate-"):
             continue
         try:
-            logs[j["name"]] = gh(["api", f"repos/{repo}/actions/jobs/{j['databaseId']}/logs"])
+            # A job log carries terminal escapes (ANSI colour); newer gh refuses to
+            # print them unless told to. Only the `harness:` lines are read.
+            logs[j["name"]] = gh(
+                ["api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{j['databaseId']}/logs"]
+            )
         except subprocess.CalledProcessError:
             print(f"warning: no log for job {j['name']} of run {run_id}", file=sys.stderr)
     return logs, doc

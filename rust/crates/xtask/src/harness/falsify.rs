@@ -508,6 +508,8 @@ pub fn verify_gate(
     // gate that is already red tells us nothing about whether the MUTATION made
     // it red. Refusing here is what stops a broken tree from manufacturing a
     // wall of false PROVENs.
+    // The tree's binaries must be clean before the baseline runs.
+    settle_pending_rebuild();
     *generation += 1;
     let base_gen = *generation;
     let baseline_env = super::env_fingerprint(&opts.repo_root);
@@ -569,6 +571,9 @@ fn verify_one(
     generation: u64,
     budget: Duration,
 ) -> FalsifyReport {
+    // The rebuild after the previous mutation's revert runs first: this
+    // mutated run must hold only its own mutation.
+    let settled = settle_pending_rebuild();
     // Artefacts written after this instant may hold the mutation.
     let mutation_started = std::time::SystemTime::now();
     // The patch guard lives for exactly the mutated run.
@@ -603,12 +608,16 @@ fn verify_one(
     // immediately. v2 §7.5 already costs falsification at "~13-24 s cold build
     // per mutation" — it assumed this rebuild; the harness had not implemented
     // it.
-    let mut measured = Measured::default();
+    // The settled rebuild of the previous revert counts as this run's rebuild.
+    let mut measured = Measured {
+        rebuild_s: settled,
+        ..Measured::default()
+    };
     if let MutationKind::ReplaceOnce { path, .. } = m.kind {
         if path.ends_with(".rs") {
             let t = std::time::Instant::now();
             let built = rebuild_xtask(&opts.repo_root, &opts.exe, budget);
-            measured.rebuild_s = t.elapsed().as_secs_f64();
+            measured.rebuild_s += t.elapsed().as_secs_f64();
             if let Err(e) = built {
                 return FalsifyReport {
                     gate: gate.name,
@@ -623,13 +632,17 @@ fn verify_one(
     }
 
     measured.mutated_env = super::env_fingerprint(&opts.repo_root);
-    let run = run_gate_in_child(
+    // `mutated: true`: the body may stop at its first failed assertion
+    // (`harness::mutated_run`). The canary's no-op run is a mutated run too,
+    // and it must stay green, which a stop-at-first-failure body still does.
+    let run = super::child::run_gate_in_child_as(
         &opts.exe,
         &opts.repo_root,
         gate.name,
         generation,
         budget,
         &result_path(&opts.scratch, gate.name, generation),
+        true,
     );
 
     // A mutated run that times out IS red — the mutation broke it badly enough
@@ -714,36 +727,21 @@ fn verify_one(
         if let Some((p, _)) = &restore_target {
             set_mtime(p, std::time::SystemTime::now());
         }
-        let t = std::time::Instant::now();
-        let rebuilt = rebuild_after_revert(
-            &opts.repo_root,
-            &opts.exe,
+        // The rebuild runs before the NEXT child run of this process (a
+        // baseline or a mutated run), not here: when nothing runs after this
+        // mutation, a job that ends with it pays no rebuild. The reverted
+        // source keeps its new mtime until then, so any cargo build in between
+        // recompiles it from the clean content. See [`settle_pending_rebuild`].
+        *PENDING.lock().expect("pending rebuild") = Some(PendingRebuild {
+            root: opts.repo_root.clone(),
+            exe: opts.exe.clone(),
             rust_source,
-            mutation_started,
-            rebuild_budget(budget),
-        );
-        measured.revert_rebuild_s = t.elapsed().as_secs_f64();
-        if let Err(e) = &rebuilt {
-            eprintln!(
-                "harness: WARNING — could not rebuild after reverting {}: {e}\n\
-                 The binary may still contain the mutation. The reverted source keeps \
-                 a new mtime, so the next cargo build recompiles it. Rebuild before \
-                 trusting any later result.",
-                m.id
-            );
-        }
-        // Put the freshness clock back where the revert left it, but only when
-        // cargo has recompiled from the clean source. After a failed rebuild the
-        // artefacts can hold the mutation: a mutated run that went over its
-        // budget leaves a mutated rlib, and the old mtime makes cargo read that
-        // rlib as fresh. A later plain `cargo run -p xtask -- kernel-members`
-        // then measured the mutation on a clean tree ("ADD (real, missing):
-        // sortWith"). The new mtime makes every later build recompile.
-        if let Some((p, original)) = &restore_target {
-            if let Some(mt) = mtime_after_rebuild(rebuilt.is_ok(), *original) {
-                set_mtime(p, mt);
-            }
-        }
+            since: mutation_started,
+            restore_target,
+            budget: rebuild_budget(budget),
+            mutation: m.id,
+        });
+        measured.revert_rebuild_s = settle_unless_deferred();
     }
 
     FalsifyReport {
@@ -754,6 +752,85 @@ fn verify_one(
         detail,
         measured,
     }
+}
+
+/// A post-revert rebuild not yet run: what [`settle_pending_rebuild`] needs.
+struct PendingRebuild {
+    root: PathBuf,
+    exe: PathBuf,
+    rust_source: bool,
+    since: std::time::SystemTime,
+    restore_target: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    budget: Duration,
+    mutation: &'static str,
+}
+
+/// The rebuild owed after the last revert, if any. One process proves its
+/// gates one after another, so one slot is enough.
+static PENDING: std::sync::Mutex<Option<PendingRebuild>> = std::sync::Mutex::new(None);
+
+/// Whether the rebuild after the LAST revert of this process may be left
+/// undone (`harness --verify-falsifiers --no-final-rebuild`). Set only by a CI
+/// job whose later steps run no binary of the tree (they upload the ledger).
+static DEFER_FINAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Let the rebuild after the last revert be skipped (`--no-final-rebuild`).
+pub fn defer_final_rebuild(on: bool) {
+    DEFER_FINAL.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Run the owed rebuild now, unless the final one may be deferred, in which
+/// case the next child run settles it (or nothing does, at the end). Returns
+/// the seconds spent here.
+fn settle_unless_deferred() -> f64 {
+    if DEFER_FINAL.load(std::sync::atomic::Ordering::SeqCst) {
+        0.0
+    } else {
+        settle_pending_rebuild()
+    }
+}
+
+/// Run the rebuild owed after the last revert, if one is owed, BEFORE any
+/// further child run: a later baseline must measure the clean tree, and a
+/// later mutated run must hold only its own mutation (a gate whose body runs
+/// a binary another gate built under a mutation, without a cargo build of its
+/// own, would otherwise go red for that other mutation). Returns the seconds
+/// it took.
+pub fn settle_pending_rebuild() -> f64 {
+    let Some(p) = PENDING.lock().expect("pending rebuild").take() else {
+        return 0.0;
+    };
+    let t = std::time::Instant::now();
+    let rebuilt = rebuild_after_revert(&p.root, &p.exe, p.rust_source, p.since, p.budget);
+    if let Err(e) = &rebuilt {
+        eprintln!(
+            "harness: WARNING — could not rebuild after reverting {}: {e}\n\
+             The binary may still contain the mutation. The reverted source keeps \
+             a new mtime, so the next cargo build recompiles it. Rebuild before \
+             trusting any later result.",
+            p.mutation
+        );
+    }
+    // Put the freshness clock back where the revert left it, but only when
+    // cargo has recompiled from the clean source. After a failed rebuild the
+    // artefacts can hold the mutation: a mutated run that went over its
+    // budget leaves a mutated rlib, and the old mtime makes cargo read that
+    // rlib as fresh. A later plain `cargo run -p xtask -- kernel-members`
+    // then measured the mutation on a clean tree ("ADD (real, missing):
+    // sortWith"). The new mtime makes every later build recompile.
+    if let Some((path, original)) = &p.restore_target {
+        if let Some(mt) = mtime_after_rebuild(rebuilt.is_ok(), *original) {
+            set_mtime(path, mt);
+        }
+    }
+    let secs = t.elapsed().as_secs_f64();
+    if secs >= 1.0 {
+        eprintln!(
+            "harness: rebuilt after reverting {} ({:.0}s)",
+            p.mutation, secs
+        );
+    }
+    secs
 }
 
 /// The shortest budget a post-revert rebuild gets. The rebuild is not the

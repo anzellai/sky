@@ -16,6 +16,49 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
+
+### Fixed
+
+- **`Std.Watch` no longer reports `Modified` for a file that is gone when the
+  batch closes (#493).** The backend (FSEvents, kqueue) can deliver a write
+  after the file's removal, in any order. A file created, removed and written
+  in one window came out as `Modified` of a path that did not exist. Such an
+  entry is now left out of the batch. The backend's own `Removed` for the path
+  still reaches the app once.
+- **Two commands on one project at once no longer break each other's Go
+  build.** `sky check` and `sky build` (or a watcher and a build) both write
+  `sky-out/main.go`, `go.mod`, `go.sum` and `sky-out/rt/`. The files were
+  truncated and then written in place, so the other command's `go build`
+  could read an empty file (`expected 'package', found 'EOF'`). Each file is
+  now replaced in one step, and a file that already holds the same bytes is
+  not written.
+- **`[E2021]` no longer warns on a `Ui.form` submit record's password field
+  when `onSubmit` reaches the record's constructor through a helper (#495).**
+  The form-record exemption follows the constructor through a top-level
+  helper's parameter and reads the record from the helper's annotation.
+- **`[E2021]` no longer asks for a `Secret` where the build refuses one
+  (#497).** A `Msg` payload is exempt (the server arm wraps it). A client
+  app's model field and a `Codec` row warn with the pattern that works:
+  `Std.Session` state, a digest or a sealed value. A type is now placed by
+  its module-qualified name, so two modules with a type of one name no longer
+  share one check.
+- **`sky audit` names why `go mod download` failed (#498).** It reads the
+  `Error` field that `go mod download -json` writes to stdout, with stderr as
+  the fallback, in place of "no output".
+
+### CI and tooling
+
+- The release check proves each harness gate once: the baseline of its
+  falsifier proof is its verdict. The falsifier jobs are packed by their
+  measured cost (`xtask ci-shards`). A mutated run stops at its first failure,
+  and `illtyped`, `illtyped-deep`, `corpus-reject` and `emit-diff` check
+  their cases on several threads. A tag still proves every gate cold.
+- The sky crate's tests compile once per run and run in slices (16 per
+  commit, 12 in the release check). A pull
+  request runs the jobs its changed paths can affect, and any path the map
+  does not know runs everything. Measured times: `docs/perf/ci-timings.md`.
+
 ## v0.35.0 — Elm's Order for compare and List.sortWith, a higher-kinded annotation is an error (2026-12-26)
 
 ### ⚠ Breaking changes

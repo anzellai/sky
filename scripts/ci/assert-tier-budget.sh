@@ -36,6 +36,13 @@
 #      restore was not an exact key hit (see COLD BELOW). Empty = all warm.
 #      T1_COLD_CEILING_SECONDS — the ceiling for those jobs; required when
 #      COLD_JOBS is not empty.
+#      CHAIN_JOBS — space-separated `before>after` pairs: `after` waits for
+#      `before` (`needs:`), so the tier pays both. Each pair is a chain of
+#      elapsed(before) + the slowest leg of `after`, held to the same ceiling.
+#      (build-tests>test-sky: the sky test archive, then its slices.)
+#
+# MATRIX LEGS. A matrix job's legs report as `name (leg)`. A name in any list
+# above matches its legs too, so `test-sky` names `test-sky (1)` ... .
 #
 # COLD JOBS. Only main saves a cache. A branch that changes runtime-go/go.mod,
 # go.sum or the Go version restores an older entry by prefix and recompiles
@@ -113,10 +120,13 @@ cdep_max=0;   cdep_name="(none)"
 cindep_max=0; cindep_name="(none)"
 macos_max=0; macos_name="(none)"
 
-is_in() { # is_in <needle> <space-separated haystack>
+is_in() { # is_in <needle> <space-separated haystack>; a matrix leg `x (k)` is x
   local n="$1" h="$2" x
   # shellcheck disable=SC2086
-  for x in $h; do [ "$n" = "$x" ] && return 0; done
+  for x in $h; do
+    [ "$n" = "$x" ] && return 0
+    case "$n" in "$x ("*")") return 0 ;; esac
+  done
   return 1
 }
 
@@ -154,6 +164,22 @@ fi
 chain=$(( setup_elapsed + dep_max ))
 total="$chain"
 if [ "$indep_max" -gt "$total" ]; then total="$indep_max"; fi
+
+# CHAIN_JOBS: `before>after` pairs, each charged as one path.
+chain_label=""
+for pair in ${CHAIN_JOBS:-}; do
+  before="${pair%%>*}"; after="${pair#*>}"
+  b_secs=0; a_secs=0; seen_b=0
+  while IFS=$'\t' read -r name secs; do
+    [ -n "$name" ] || continue
+    if [ "$name" = "$before" ]; then b_secs="$secs"; seen_b=1; fi
+    if is_in "$name" "$after" && [ "$secs" -gt "$a_secs" ]; then a_secs="$secs"; fi
+  done <<< "$rows"
+  [ "$seen_b" = 1 ] || continue
+  c=$(( b_secs + a_secs ))
+  echo "  chain ${before} ${b_secs}s + slowest ${after} ${a_secs}s = ${c}s"
+  if [ "$c" -gt "$total" ]; then total="$c"; chain_label=" (chain ${before}>${after})"; fi
+done
 allowed=$(( ceiling + (ceiling * grace / 100) ))
 
 echo
@@ -168,7 +194,7 @@ echo
 
 fail=0
 if [ "$total" -gt "$allowed" ]; then
-  echo "::error::T1 TIER BUDGET EXCEEDED: ${total}s > ${allowed}s (chain: setup ${setup_elapsed}s + ${dep_name} ${dep_max}s; independent: ${indep_name} ${indep_max}s)." >&2
+  echo "::error::T1 TIER BUDGET EXCEEDED${chain_label}: ${total}s > ${allowed}s (chain: setup ${setup_elapsed}s + ${dep_name} ${dep_max}s; independent: ${indep_name} ${indep_max}s)." >&2
   echo "::error::Fix the critical path. Do NOT raise T1_CEILING_SECONDS — that is the silent budget drift this gate exists to catch." >&2
   fail=1
 else

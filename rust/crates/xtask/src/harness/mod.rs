@@ -43,6 +43,21 @@ pub mod registry;
 pub mod state;
 
 use child::{result_path, run_gate_in_child, ChildResult};
+
+/// Set to `1` by the falsifier on a MUTATED run only (never on a baseline or a
+/// suite run, where it is removed from the child's environment). See
+/// [`mutated_run`].
+pub const MUTATED_ENV: &str = "SKY_HARNESS_MUTATED";
+
+/// This process is a falsifier's MUTATED run. A long gate body may then stop at
+/// its first failed assertion: the mutated run exists only to show the gate goes
+/// red, and red is red after one failure. The baseline of the same proof checks
+/// every case and must report the gate's exact assertion count, so the
+/// verdict, the count and the proof are unchanged; only the time a mutated run
+/// spends after its first failure is saved.
+pub fn mutated_run() -> bool {
+    std::env::var(MUTATED_ENV).is_ok_and(|v| v == "1")
+}
 use falsify::FalsifyOpts;
 use registry::{Expect, Gate, GateCtx, Platform, Tier, GATES};
 use state::{GateState, SuiteVerdict};
@@ -187,6 +202,18 @@ usage: xtask harness [options]
                                  run's accepted proofs laid over it
   --require-cold                 with --assemble: refuse a proof that carried anything
                                  (not taken with --all). Tag and nightly runs pass it
+  --reuse                        with --verify-falsifiers: carry a gate's recorded proof
+                                 ONLY when its full input digest (`reuse_digest`: the
+                                 proof inputs, the environment fingerprint and the
+                                 toolchain) equals this checkout's and this host's
+                                 exactly, and stamp the carried record into this run
+                                 (cold: false, reused_from: the run it came from), so
+                                 `--assemble` counts it. A dispatched release check
+                                 passes it; a tag run passes --all instead
+  --no-final-rebuild             with --verify-falsifiers: skip the rebuild after the
+                                 LAST revert (every earlier one still runs before the
+                                 next child run). For a CI job whose later steps run no
+                                 binary of the tree
   --explain-inputs <gate>        print the files and digest a gate's proof depends on
   --list                         print the registry and exit
   -h, --help
@@ -208,6 +235,8 @@ struct Opts {
     run_id: Option<String>,
     merged_out: Option<PathBuf>,
     require_cold: bool,
+    reuse: bool,
+    no_final_rebuild: bool,
     list: bool,
     help: bool,
     exec_gate: Option<String>,
@@ -264,6 +293,8 @@ impl Opts {
                 }
                 "--run-id" => o.run_id = Some(value(args, &mut i, "--run-id")?),
                 "--require-cold" => o.require_cold = true,
+                "--reuse" => o.reuse = true,
+                "--no-final-rebuild" => o.no_final_rebuild = true,
                 "--merged-out" => {
                     o.merged_out = Some(PathBuf::from(value(args, &mut i, "--merged-out")?))
                 }
@@ -278,6 +309,12 @@ impl Opts {
         // exiting 0 on an unknown subcommand.
         if o.all && !o.verify_falsifiers {
             return Err("--all only applies to --verify-falsifiers".into());
+        }
+        if (o.reuse || o.no_final_rebuild) && !o.verify_falsifiers {
+            return Err("--reuse and --no-final-rebuild only apply to --verify-falsifiers".into());
+        }
+        if o.reuse && o.all {
+            return Err("--reuse and --all contradict each other: --all carries nothing".into());
         }
         if o.assemble.is_none() && (o.run_id.is_some() || o.merged_out.is_some() || o.require_cold)
         {
@@ -763,6 +800,7 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
     };
     let mut generation = 1000u64;
     let mut all = Vec::new();
+    falsify::defer_final_rebuild(o.no_final_rebuild);
 
     let selection = falsifier_selection(o);
 
@@ -776,9 +814,20 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
     let mut carried: Vec<(&'static str, u64)> = Vec::new();
     let mut reproved: Vec<(&'static str, String)> = Vec::new();
 
+    // `--reuse`: this host's full reuse key, joined per gate with its sources.
+    let reuse_env = o.reuse.then(|| (env_fingerprint(root), toolchain()));
     for g in selection {
         let digest = digests.get(g.name).and_then(|d| d.as_ref().ok());
-        match decide(proofs.entries.get(g.name), g, digest, now, o.all) {
+        let decision = match &reuse_env {
+            Some((env, tc)) => decide_reuse(
+                proofs.entries.get(g.name),
+                g,
+                digest.map(|d| reuse_key(root, &d.hash, env, tc)).as_deref(),
+                now,
+            ),
+            None => decide(proofs.entries.get(g.name), g, digest, now, o.all),
+        };
+        match decision {
             Decision::Carry { proven_at } => {
                 carried.push((g.name, proven_at));
                 continue;
@@ -855,6 +904,15 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
     ) {
         eprintln!("xtask harness: cannot write {PROOF_LEDGER}: {e}");
     }
+    // `--reuse`: a carried proof is stamped into this run, so the release
+    // verdict (`--assemble`, which counts only this run's records) counts it.
+    // It says it was not taken cold and which run took it.
+    if o.reuse && !carried.is_empty() {
+        let names: Vec<&str> = carried.iter().map(|(g, _)| *g).collect();
+        if let Err(e) = Proofs::stamp_reused(root, &names, &Provenance::from_env(root, false)) {
+            eprintln!("xtask harness: cannot write {PROOF_LEDGER}: {e}");
+        }
+    }
     let all: Vec<falsify::FalsifyReport> = recordable.into_iter().chain(unrecorded).collect();
     let bad: Vec<&falsify::FalsifyReport> = all.iter().filter(|r| !r.as_declared).collect();
 
@@ -864,6 +922,8 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
         carried.len(),
         if o.all {
             " (--all: nothing carried)"
+        } else if o.reuse {
+            " (--reuse: full input digest equal to the recorded proof's)"
         } else {
             " (inputs unchanged since their recorded proof)"
         }
@@ -991,6 +1051,57 @@ fn decide(
         Some(h) if h != d.hash => Decision::Reprove("its inputs changed since the proof".into()),
         Some(_) => Decision::Carry { proven_at: at },
     }
+}
+
+/// The `--reuse` rule. A proof is carried ONLY when: it is not the canary; the
+/// ledger has a record, as declared, against exactly the declared mutations,
+/// within the freshness window; and its `reuse_digest` equals `key`, this
+/// checkout's and this host's full input digest (proof inputs, environment
+/// fingerprint, toolchain). A record with no `reuse_digest` (older than the
+/// field) is re-proven: equal sources on another image or toolchain are
+/// another key.
+fn decide_reuse(
+    entry: Option<&serde_json::Value>,
+    g: &Gate,
+    key: Option<&str>,
+    now: u64,
+) -> Decision {
+    if g.expect == Expect::Vacuous {
+        return Decision::Reprove("the canary is re-run by every falsifier run".into());
+    }
+    let Some(e) = entry else {
+        return Decision::Reprove("no recorded proof".into());
+    };
+    if e.get("outcome").and_then(|o| o.as_str()) != Some("as-declared") {
+        return Decision::Reprove("the recorded proof is not as declared".into());
+    }
+    if !recorded_mutations_declared(e, g) {
+        return Decision::Reprove("the recorded mutation(s) differ from the registry".into());
+    }
+    let at = e
+        .get("proven_at_unix")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if now.saturating_sub(at) > PROOF_WINDOW_DAYS * 86_400 {
+        return Decision::Reprove(format!("the proof is older than {PROOF_WINDOW_DAYS}d"));
+    }
+    let Some(key) = key else {
+        return Decision::Reprove("the inputs digest cannot be computed".into());
+    };
+    match e.get("reuse_digest").and_then(|h| h.as_str()) {
+        None => Decision::Reprove("the proof records no full input digest".into()),
+        Some(h) if h != key => Decision::Reprove(
+            "its full input digest (sources, environment, toolchain) differs".into(),
+        ),
+        Some(_) => Decision::Carry { proven_at: at },
+    }
+}
+
+/// The full input digest of a gate: the hash [`Proofs::record_with`] stores
+/// as `reuse_digest`.
+fn reuse_key(root: &Path, inputs_hash: &str, env: &str, toolchain: &str) -> String {
+    let key = reuse_digest_text(inputs_hash, env, toolchain);
+    proof_inputs::hash_text(root, &key).unwrap_or(key)
 }
 
 /// Every mutation id the ledger entry records is one the gate still declares,
@@ -1292,17 +1403,47 @@ impl Proofs {
                 digests.get(gate),
                 entry["baseline"]["env"].as_str().map(str::to_string),
             ) {
-                let key = reuse_digest_text(&d.hash, &env, &toolchain());
                 // Named `reuse_digest`, not `reuse_key`: gitleaks' generic-api-key
                 // rule reads `"reuse_key": "<hex>"` in the committed ledger as
                 // a secret (release run 51901667285).
                 entry["reuse_digest"] =
-                    serde_json::json!(proof_inputs::hash_text(root, &key).unwrap_or(key));
+                    serde_json::json!(reuse_key(root, &d.hash, &env, &toolchain()));
             }
             map.insert(gate.to_string(), entry);
         }
         write_ledger(&path, map)
     }
+}
+
+impl Proofs {
+    /// Stamp the carried records of `gates` into this run (`--reuse`): `run`
+    /// becomes this run, `cold` false, and `reused_from` names the run that
+    /// took the proof. Everything else (the digests, the baseline, the
+    /// evidence) is the recorded proof, unchanged.
+    fn stamp_reused(root: &Path, gates: &[&str], prov: &Provenance) -> std::io::Result<()> {
+        let mut map = Proofs::load(root).entries;
+        for g in gates {
+            let Some(entry) = map.get_mut(*g) else {
+                continue;
+            };
+            stamp_reused_entry(entry, prov);
+        }
+        write_ledger(&proof_ledger_path(root), map)
+    }
+}
+
+/// [`Proofs::stamp_reused`] for one record.
+fn stamp_reused_entry(entry: &mut serde_json::Value, prov: &Provenance) {
+    let from = entry.get("run").cloned().unwrap_or(serde_json::Value::Null);
+    if let Some(id) = &prov.run_id {
+        entry["run"] = serde_json::json!({
+            "id": id,
+            "attempt": prov.run_attempt,
+            "job": prov.job.clone().unwrap_or_default(),
+        });
+    }
+    entry["cold"] = serde_json::json!(false);
+    entry["reused_from"] = from;
 }
 
 /// Write a proof ledger: `gates` under the fixed note and window.
@@ -1455,7 +1596,89 @@ fn env_fingerprint_text(
 
 /// The text the reuse digest hashes: sources digest, environment, toolchain.
 fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str) -> String {
-    format!("sky-gate-reuse-v1\ninputs={inputs_hash}\nenv={env}\ntoolchain={toolchain}\n")
+    reuse_digest_text_with(inputs_hash, env, toolchain, &source_tree_digest())
+}
+
+/// [`reuse_digest_text`] over an explicit source-tree digest.
+fn reuse_digest_text_with(inputs_hash: &str, env: &str, toolchain: &str, tree: &str) -> String {
+    format!(
+        "sky-gate-reuse-v2\ninputs={inputs_hash}\ntree={tree}\nenv={env}\ntoolchain={toolchain}\n"
+    )
+}
+
+/// Tracked paths whose content decides no gate's verdict, left out of the
+/// source-tree digest: documentation a reader reads (not the error pages the
+/// compiler links, not the ledgers and budgets gates read), the workflows,
+/// and the records the release writes as outputs (the proof ledger, the
+/// coverage ledger generated over it, the measured CI costs).
+fn verdict_inert(path: &str) -> bool {
+    const OUTPUTS: &[&str] = &[
+        "docs/coverage/falsifier-proofs.json",
+        "docs/coverage/ledger.json",
+        "docs/coverage/ledger.md",
+        "docs/perf/ci-gate-costs.json",
+        "docs/perf/ci-timings.md",
+    ];
+    if OUTPUTS.contains(&path) || path.starts_with(".github/") {
+        return true;
+    }
+    if !path.ends_with(".md") {
+        return false;
+    }
+    if !path.contains('/') {
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix("docs/") {
+        return !(rest.starts_with("errors/")
+            || rest.starts_with("coverage/")
+            || rest.starts_with("perf/"));
+    }
+    false
+}
+
+/// The SOURCES part of the reuse key: a hash of every tracked file (path,
+/// mode, blob) but the [`verdict_inert`] ones. A gate's proof inputs
+/// (`inputs_hash`) name what its MUTATION depends on; its VERDICT also depends
+/// on the compiler, the stdlib, the runtime and every fixture it builds, which
+/// the proof inputs leave out on purpose (`--all` covers them). So a proof is
+/// reused only when the whole verdict-relevant tree is the one it was taken
+/// on. `None` (never reuse) when the tree cannot be read or the working tree
+/// differs from the index outside the inert paths.
+fn source_tree_digest() -> String {
+    static D: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    D.get_or_init(|| {
+        let root = crate::repo_root();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        };
+        let Some(list) = git(&["ls-files", "-s"]) else {
+            return "unreadable".into();
+        };
+        let dirty = git(&["diff", "--name-only", "HEAD"]).map(|d| {
+            d.lines()
+                .filter(|p| !p.trim().is_empty() && !verdict_inert(p.trim()))
+                .count()
+        });
+        if dirty != Some(0) {
+            // A tree the index does not describe: a digest of it would vouch
+            // for files it never hashed. A unique value never matches.
+            return format!("dirty-{}", std::process::id());
+        }
+        let kept: String = list
+            .lines()
+            .filter(|l| l.split_once('\t').is_some_and(|(_, p)| !verdict_inert(p)))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        proof_inputs::hash_text(&root, &kept).unwrap_or_else(|_| "unhashable".into())
+    })
+    .clone()
 }
 
 /// The Rust and Go toolchains this process builds with, read once.
@@ -1703,6 +1926,136 @@ mod incremental_tests {
             v["inputs_hash"] = serde_json::json!(h);
         }
         v
+    }
+
+    /// `--reuse` carries a proof only on an EXACT full input digest: equal
+    /// sources on another environment or toolchain re-prove, and a record from
+    /// before the field re-proves.
+    #[test]
+    fn reuse_carries_only_on_an_exact_full_input_digest() {
+        let g = gate("reject");
+        let ids: Vec<&str> = g.mutations.as_slice().iter().map(|m| m.id).collect();
+        let mut e = proof("reject.neutralise-axis", Some("abc"), NOW - 60);
+        e["mutations"] = serde_json::json!(ids);
+        assert!(
+            matches!(
+                decide_reuse(Some(&e), g, Some("k1"), NOW),
+                Decision::Reprove(_)
+            ),
+            "a record with no reuse_digest must re-prove"
+        );
+        e["reuse_digest"] = serde_json::json!("k1");
+        assert_eq!(
+            decide_reuse(Some(&e), g, Some("k1"), NOW),
+            Decision::Carry {
+                proven_at: NOW - 60
+            }
+        );
+        assert!(matches!(
+            decide_reuse(Some(&e), g, Some("k2"), NOW),
+            Decision::Reprove(_)
+        ));
+        assert!(matches!(
+            decide_reuse(Some(&e), g, None, NOW),
+            Decision::Reprove(_)
+        ));
+        // Out of the window, or not as declared: re-prove.
+        assert!(matches!(
+            decide_reuse(
+                Some(&e),
+                g,
+                Some("k1"),
+                NOW + PROOF_WINDOW_DAYS * 86_400 + 61
+            ),
+            Decision::Reprove(_)
+        ));
+        let mut bad = e.clone();
+        bad["outcome"] = serde_json::json!("NOT-as-declared");
+        assert!(matches!(
+            decide_reuse(Some(&bad), g, Some("k1"), NOW),
+            Decision::Reprove(_)
+        ));
+        // The canary always runs.
+        assert!(matches!(
+            decide_reuse(Some(&e), gate("canary"), Some("k1"), NOW),
+            Decision::Reprove(_)
+        ));
+    }
+
+    /// Only documentation, the workflows and the release's own output records
+    /// are inert; code, the error pages, the ledgers gates read and the
+    /// templates all count.
+    #[test]
+    fn the_source_tree_digest_leaves_out_only_inert_paths() {
+        for p in [
+            "README.md",
+            "CHANGELOG.md",
+            "docs/skyui/overview.md",
+            ".github/workflows/release.yml",
+            "docs/coverage/falsifier-proofs.json",
+            "docs/perf/ci-gate-costs.json",
+        ] {
+            assert!(verdict_inert(p), "{p} should be inert");
+        }
+        for p in [
+            "rust/crates/ty/src/infer.rs",
+            "sky-stdlib/Sky/Core/List.sky",
+            "docs/errors/E2001.md",
+            "docs/coverage/removals.toml",
+            "docs/perf/build-budget.json",
+            "templates/CLAUDE.md",
+            "rust/crates/ty/README.md",
+            "scripts/build.sh",
+        ] {
+            assert!(!verdict_inert(p), "{p} decides verdicts");
+        }
+        let a = reuse_digest_text_with("i", "e", "t", "tree1");
+        assert_ne!(a, reuse_digest_text_with("i", "e", "t", "tree2"));
+    }
+
+    /// The reuse key joins the three parts, so each one changes it.
+    #[test]
+    fn the_reuse_key_moves_with_sources_environment_and_toolchain() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let k = reuse_key(&root, "src", "env", "tc");
+        assert_ne!(k, reuse_key(&root, "src2", "env", "tc"));
+        assert_ne!(k, reuse_key(&root, "src", "env2", "tc"));
+        assert_ne!(k, reuse_key(&root, "src", "env", "tc2"));
+        assert_eq!(k, reuse_key(&root, "src", "env", "tc"));
+    }
+
+    /// A reused record is stamped into this run, marked not cold, and names
+    /// the run that took it; the proof itself is unchanged.
+    #[test]
+    fn a_reused_record_is_stamped_into_this_run_and_is_never_cold() {
+        let mut e = proof("reject.neutralise-axis", Some("abc"), NOW - 60);
+        e["run"] = serde_json::json!({"id": "111", "attempt": 1, "job": "gate-x"});
+        e["cold"] = serde_json::json!(true);
+        e["baseline"] = serde_json::json!({"assertions": 9, "env": "E"});
+        let prov = Provenance {
+            run_id: Some("222".into()),
+            run_attempt: 2,
+            job: Some("gate-y".into()),
+            cold: false,
+        };
+        stamp_reused_entry(&mut e, &prov);
+        assert_eq!(e["run"]["id"], "222");
+        assert_eq!(e["cold"], false);
+        assert_eq!(e["reused_from"]["id"], "111");
+        assert_eq!(e["inputs_hash"], "abc");
+        assert_eq!(e["baseline"]["assertions"], 9);
+    }
+
+    /// `--reuse` cannot be combined with `--all`, and both new flags belong
+    /// to `--verify-falsifiers`.
+    #[test]
+    fn reuse_and_the_final_rebuild_flag_are_falsifier_options() {
+        let a = |v: &[&str]| Opts::parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(a(&["--verify-falsifiers", "--reuse"]).is_ok());
+        assert!(a(&["--verify-falsifiers", "--all", "--no-final-rebuild"]).is_ok());
+        assert!(a(&["--verify-falsifiers", "--reuse", "--all"]).is_err());
+        assert!(a(&["--reuse"]).is_err());
+        assert!(a(&["--no-final-rebuild"]).is_err());
     }
 
     /// An unchanged input set carries the recorded proof: no re-run.

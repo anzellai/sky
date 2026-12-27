@@ -25,7 +25,7 @@ on:
         # Every job's `if:` names itself here. `behaviour-corpus` gated on a
         # value this list did not offer, so it could never be dispatched alone —
         # the dropdown had no way to say it, and any other value skipped it.
-        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak, supply-chain, decoder-fuzz]
+        options: [both, example-sweep, web-runtime, behaviour-corpus, harness-t3, falsifier-verification, postgres-bundle-licence, nix, build-perf, ai-unsloth-toolchain, leak-soak, supply-chain, decoder-fuzz, ios-engine-cache]
 
 # Don't stack nightly runs; a newer run supersedes an in-flight one ON THE
 # SAME REF. With one global group, a dispatch on a branch cancelled the
@@ -1038,6 +1038,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/supply-chain.sh release
+
+  # The iOS device engine (SkyLlama.xcframework), built from the pinned
+  # llama.cpp source by the release's own command and saved in the Actions
+  # cache under a CONTENT key: the build script and the pins it reads. The
+  # release's gate-ai-device-native restores it (restore only) and builds it
+  # itself on a miss, so a changed build script is always built in the run
+  # that tests it. Only this job writes the entry, on main (the schedule), so
+  # no branch or pull request can write what a release reads.
+  ios-engine-cache:
+    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "ios-engine-cache"]'), inputs.only) }}
+    runs-on: macos-15
+    # The engine build measured 506 s in release run 51837057282. 40.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Is the engine for these sources cached already?
+        id: hit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/engines
+          key: ios-engine-v1-${{ hashFiles('scripts/ai/device/**', 'rust/crates/sky/src/ai_device.rs') }}
+          lookup-only: true
+      - name: Build the iOS engine from the pinned source
+        if: steps.hit.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          brew install ninja
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/llama.tar.gz" https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11200.tar.gz
+          echo "77d9d947e1dbdbe3eccc95ae10fa5d6abf48dc3395a84673f67d59b6364b6a94  $RUNNER_TEMP/llama.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/src" && tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/src"
+          ./scripts/ai/device/build-device-bundles.sh ios --llama-src "$RUNNER_TEMP/src/llama.cpp-b11200" --out "$RUNNER_TEMP/engines"
+      - name: Save it under its content key (main only)
+        if: steps.hit.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/engines
+          key: ios-engine-v1-${{ hashFiles('scripts/ai/device/**', 'rust/crates/sky/src/ai_device.rs') }}
 
   # The untrusted-input decoder fuzz targets (v0.33.0 P15a1,
   # runtime-go/rt/fuzz_*_test.go), 10 min per target: the release's command

@@ -55,9 +55,51 @@ It does not warn on:
 - A `Ui.form` submit record. Its fields must be `String` (`[E2010]`), so the
   record is the payload of the constructor passed to `onSubmit`
   (`Ui.onSubmit DoSignIn`, with `DoSignIn SignInForm` or
-  `DoSignIn { password : String }`) and is not reported.
+  `DoSignIn { password : String }`) and is not reported. The constructor may
+  reach `onSubmit` through a helper's parameter (v0.35.1): `signInForm
+  DoSignIn` with `signInForm toMsg = Ui.form [ Ui.onSubmit toMsg ] …`, also
+  through a second helper, and the helper's annotation (`signInForm :
+  (SignInForm -> Msg) -> Element Msg`) names the record too.
+- A field of the `Msg` type, or of a type a Msg holds (v0.35.1). A `web:app`
+  Msg crosses the wire and the build refuses a `Secret` in it, so the payload
+  is what the page sends, like a form record. The server arm that receives it
+  wraps it with `Secret.fromString`. The `Msg` type is the union named `Msg`
+  and the first argument type of `update`'s annotation.
 
 Each field or parameter warns once.
+
+## Where a `Secret` is refused
+
+The build refuses a `Secret` in a type a `Codec` describes and in the model of
+a client app (`web:app` and the native targets), because neither has a place
+for a value that must not be written out. There the warning does not ask for a
+`Secret` (v0.35.1). It names the pattern that works:
+
+- **A codec row.** A field of a type that a `Codec`, `Store` or `Table`
+  annotation names, that `Codec.object` builds, or that such a type holds (a
+  stored row, `Std.Session` state):
+
+  ```text
+  warning: src/Main.sky:12:7: [E2021] `token : String` holds a credential as a
+  String in a type a Codec describes (a stored row or session state). A Codec
+  refuses a `Secret`, so do not store the credential itself: store its digest
+  (a field such as `tokenDigest`, from Crypto.sha256 (Secret.reveal token), and
+  look the row up by the digest), or seal it with Crypto.xchachaSeal (a field
+  such as `tokenSealed`) when the program must read it back. See
+  docs/errors/E2021-credential-as-string.md
+  ```
+
+  A field named for the digest or the sealed value (`tokenDigest`,
+  `tokenSealed`) is not a credential name, so the warning goes away.
+
+- **The model.** A field of the `Model` alias (also as named by `update`'s
+  annotation), or of a type the model holds (a `Page`). On Sky.Live the model
+  stays on the server, so make it a `Secret`. In a client app every model field
+  reaches the browser, so keep the credential out of the model: send it to a
+  server arm in a Msg (a link token the page reads from its URL, for example),
+  wrap it there with `Secret.fromString`, and keep what later requests need in
+  `Std.Session` state (`App.withSessionState`) as its digest or sealed with
+  `Crypto.xchachaSeal` (docs/skyspa/session-state.md).
 
 ## How to fix it
 

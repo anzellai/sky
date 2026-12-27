@@ -40,7 +40,9 @@ package rt
 // created and removed before the batch closed, and is left out like any other
 // Created-then-Removed pair. Its Removed, when the backend delivers it later,
 // is dropped too, since the app never heard of the file; a Modified of it
-// (the name came back with a new inode) is reported as Created.
+// (the name came back with a new inode) is reported as Created. A Modified
+// path that does not exist when the batch closes is a stale write to a
+// removed file and is left out too: the Removed reports the file's fate.
 //
 // # Overflow
 //
@@ -137,6 +139,10 @@ type watcher struct {
 
 	owner     atomic.Int32
 	closeOnce sync.Once
+
+	// afterFlush, when set, runs on the coalescer goroutine after each window
+	// closes (a test seam: a test waits for it in place of sleeping).
+	afterFlush func()
 }
 
 var (
@@ -291,15 +297,31 @@ func (p *pendingSet) add(ev rawEvent) {
 	}
 }
 
-// dropVanished leaves out every Created path that no longer exists (exists
-// reports false): the file was created and removed before the batch closed.
-// It returns the dropped paths.
+// dropVanished leaves out every Created or Modified path that no longer
+// exists (exists reports false). It returns the dropped Created paths.
+//
+// A Created path that is gone was created and removed before the batch
+// closed: the app never hears of it, and its late Removed is dropped (the
+// caller remembers the returned paths).
+//
+// A Modified path that is gone is a stale write: the file was removed after
+// it was written (issue #493: the backend can deliver the write after the
+// removal, in any order). It is dropped, not turned into Removed, because the
+// coalescer cannot tell whether the app ever heard of the file. When it did,
+// the backend's Removed for the path is still to come (or is already in this
+// window, which keeps the entry Removed) and reports it once. When it did not
+// (a path created, removed, then written), a Removed would name a file the
+// app was never told about. The path is not remembered, so a later Removed
+// is not dropped.
 func (p *pendingSet) dropVanished(exists func(string) bool) []string {
 	var dropped []string
 	for _, e := range p.order {
-		if !e.gone && e.kind == watchCreated && !exists(e.path) {
-			e.gone = true
-			delete(p.byKey, e.path)
+		if e.gone || (e.kind != watchCreated && e.kind != watchModified) || exists(e.path) {
+			continue
+		}
+		e.gone = true
+		delete(p.byKey, e.path)
+		if e.kind == watchCreated {
 			dropped = append(dropped, e.path)
 		}
 	}
@@ -348,6 +370,17 @@ func pathExists(path string) bool {
 	return err == nil || !errors.Is(err, fs.ErrNotExist)
 }
 
+// closeBatch closes the window: it checks the pending set against the disk
+// (exists), remembers what it left out in v, and returns the batch.
+func (p *pendingSet) closeBatch(v vanishedSet, exists func(string) bool) []change {
+	// dropVanished calls the `exists` it is handed and holds no guard of its
+	// own, so the caller that hands it the function holds the stack guard
+	// (the runtime-stack-guards gate, `tools/stackguard-lint`).
+	StackGuard()
+	v.remember(p.dropVanished(exists))
+	return p.batch()
+}
+
 // batch resolves the pending set into the emitted batch, pairing a Removed
 // and a Created that share a pair key into one Renamed.
 func (p *pendingSet) batch() []change {
@@ -383,6 +416,7 @@ func (w *watcher) coalesce() {
 
 	pending := newPendingSet()
 	vanished := vanishedSet{}
+	exists := pathExists
 	var quiet, cap *time.Timer
 	var quietC, capC <-chan time.Time
 	flushTimersOff := func() {
@@ -402,11 +436,13 @@ func (w *watcher) coalesce() {
 		if pending.empty() {
 			return
 		}
-		vanished.remember(pending.dropVanished(pathExists))
-		b := pending.batch()
+		b := pending.closeBatch(vanished, exists)
 		pending = newPendingSet()
 		if len(b) > 0 {
 			w.pushBatch(b)
+		}
+		if w.afterFlush != nil {
+			w.afterFlush()
 		}
 	}
 	for {

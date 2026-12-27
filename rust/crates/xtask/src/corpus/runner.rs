@@ -469,6 +469,15 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
     let done = AtomicUsize::new(0);
     let total = cases.len();
     let n_workers = workers();
+    // A falsifier's MUTATED run only has to show the gate goes red. It stops
+    // taking new cases after the first UNEXPECTED red (a red case that is not
+    // BLOCKED): that case alone fails the run (`account`), so the verdict is
+    // the one a full run gives, for the reason a full run gives. A BLOCKED red
+    // never stops it, since it does not fail the run by itself. The baseline
+    // never sets this and builds every case.
+    let stop_at_first_red = crate::harness::mutated_run();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let unexpected_red = |case: &GenCase, v: &Verdict| v.is_red() && case.blocked.is_none();
 
     // WARM-UP: build the first case alone before the workers start. With a
     // cold Go build cache (a tag run cannot read a branch's cache) every worker
@@ -486,6 +495,9 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
         if verdict.is_red() {
             println!("  [{:>4}/{total}] {} {}", 1, verdict.label(), cases[0].id);
         }
+        if stop_at_first_red && unexpected_red(&cases[0], &verdict) {
+            stop.store(true, Ordering::SeqCst);
+        }
         results.lock().unwrap().push(CaseResult {
             id: cases[0].id.clone(),
             stratum: cases[0].stratum,
@@ -501,9 +513,14 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
             let results = &results;
             let done = &done;
             let sky = &sky;
+            let stop = &stop;
+            let unexpected_red = &unexpected_red;
             std::thread::Builder::new()
                 .name(format!("corpus-{w}"))
                 .spawn_scoped(s, move || loop {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
                     let i = next.fetch_add(1, Ordering::SeqCst);
                     if i >= total {
                         break;
@@ -515,6 +532,9 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
                     // otherwise breach the 5 GB disk-hygiene threshold.
                     let _ = std::fs::remove_dir_all(&dir);
                     let n = done.fetch_add(1, Ordering::SeqCst) + 1;
+                    if stop_at_first_red && unexpected_red(case, &verdict) {
+                        stop.store(true, Ordering::SeqCst);
+                    }
                     if verdict.is_red() {
                         println!("  [{n:>4}/{total}] {} {}", verdict.label(), case.id);
                     } else if n % 25 == 0 {
@@ -532,6 +552,13 @@ pub fn run_cases(root: &Path, cases: &[GenCase], scratch: &Path) -> Vec<CaseResu
 
     let mut out = results.into_inner().unwrap();
     out.sort_by(|a, b| a.id.cmp(&b.id));
+    if stop.load(Ordering::SeqCst) {
+        println!(
+            "  stopped after the first unexpected red: a mutated falsifier run only has \
+             to go red ({} of {total} case(s) ran)",
+            out.len()
+        );
+    }
     out
 }
 

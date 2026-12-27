@@ -896,6 +896,8 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     // anti-drift test stays total; they claim nothing.
     ("xtask:denominators", &[]),
     ("xtask:coverage-ledger", &[]),
+    // CI accounting: the release falsifier jobs match the measured cost plan.
+    ("xtask:ci-shards", &[]),
     // A release rule (#418), not product surface: a patch tag's CHANGELOG
     // section has no Breaking heading. It claims nothing.
     ("xtask:patch-semver", &[]),

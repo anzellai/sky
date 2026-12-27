@@ -13,6 +13,7 @@ mod bench_gen;
 mod build_run_gate;
 mod ci_excluded;
 mod ci_scan;
+mod ci_shards;
 mod coerce_floor_gate;
 mod config_matrix;
 mod config_migrate_gate;
@@ -35,6 +36,7 @@ mod kernel_shape;
 mod leak_gate;
 mod lsp_gate;
 mod oracle;
+mod par;
 mod patch_semver;
 mod perf_gate;
 mod reject_gate;
@@ -128,6 +130,7 @@ const GATES: &[(&str, GateFn)] = &[
         config_migrate_gate::run(args, &repo_root())
     }),
     ("harness", |args| harness::run(args, &repo_root())),
+    ("ci-shards", |args| ci_shards::run(args, &repo_root())),
     ("errloc", errloc),
     ("diff", diff_stub),
 ];

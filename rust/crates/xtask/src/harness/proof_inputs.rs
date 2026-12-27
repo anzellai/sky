@@ -565,12 +565,32 @@ fn inputs_with(
     // `xtask` modules the closure calls into. Their string literals name
     // fixtures exactly as a body's do (`shared_world_gate.rs` walks
     // `examples/`), so they are scanned below as Rust sources.
+    //
+    // TRANSITIVELY: a module the closure calls can call another
+    // (`illtyped.rs` runs its programs through `crate::par` and builds them
+    // with `crate::welltyped_gate`), and the gate's verdict depends on that
+    // one too. Each added module's own `crate::…` prefixes join the work list.
     let mut rust_sources: Vec<String> = Vec::new();
-    for m in module_prefixes(&code_only(&closure_text)) {
+    let mut modules: Vec<String> = module_prefixes(&code_only(&closure_text))
+        .into_iter()
+        .map(|m| m.to_string())
+        .collect();
+    let mut visited_modules: BTreeSet<String> = BTreeSet::new();
+    while let Some(m) = modules.pop() {
+        if !visited_modules.insert(m.clone()) {
+            continue;
+        }
         let file = format!("{XTASK_SRC}/{m}.rs");
         let dir = format!("{XTASK_SRC}/{m}");
         if tracked.names(&file) {
             paths.insert(file.clone());
+            if let Ok(text) = std::fs::read_to_string(root.join(&file)) {
+                modules.extend(
+                    module_prefixes(&code_only(&strip_rust_comments(&text)))
+                        .into_iter()
+                        .map(|x| x.to_string()),
+                );
+            }
             rust_sources.push(file);
         } else if m == "harness" {
             // `crate::harness::…` — the harness's own modules. Each is the
@@ -954,6 +974,28 @@ mod tests {
             .remove("t-gate")
             .unwrap()
             .expect("the inputs resolve")
+    }
+
+    /// The real `illtyped-deep` gate: its body calls `crate::illtyped`, which
+    /// runs the programs through `crate::par` and builds them with
+    /// `crate::welltyped_gate`. Both are inputs of its verdict, so both are in
+    /// its digest (they were not before the module walk was transitive).
+    #[test]
+    fn the_module_walk_follows_a_module_into_the_modules_it_calls() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let g = crate::harness::registry::find("illtyped-deep").expect("registered");
+        let inp = inputs_for(&root, g).expect("the inputs resolve");
+        for want in [
+            "rust/crates/xtask/src/illtyped.rs",
+            "rust/crates/xtask/src/par.rs",
+            "rust/crates/xtask/src/welltyped_gate.rs",
+        ] {
+            assert!(
+                inp.paths.contains(want),
+                "{want} missing from {:?}",
+                inp.paths
+            );
+        }
     }
 
     #[test]

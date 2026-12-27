@@ -171,9 +171,28 @@ Each record also carries what the release's verdict and the CI cost plan read:
   a value). It leaves out the run and the job, so two jobs on one image agree.
 - `cold` — the proof carried nothing (`--all`). `toolchain`, and `reuse_digest`:
   a hash of the inputs digest, the baseline's environment fingerprint and the
-  toolchain. A later digest-reuse path may carry a result only when this full
-  key matches exactly; a tag run and the nightly never carry
-  (`--assemble --require-cold`).
+  toolchain. `--verify-falsifiers --reuse` carries a recorded proof only when
+  this full key matches the gate's key on this checkout and this host exactly,
+  and stamps the carried record into the run (`cold: false`, `reused_from`:
+  the run that took it), so `--assemble` counts it. A dispatched release check
+  passes `--reuse`; a tag run and the nightly never carry (`--all`, and
+  `--assemble --require-cold`).
+- **Mutated runs stop at the first failure.** The falsifier runs a mutated
+  gate with `SKY_HARNESS_MUTATED=1` (a baseline and a suite run have it
+  removed). A mutated run only has to show the gate goes red, so the long
+  bodies (`illtyped`, `illtyped-deep`, `corpus-reject`, the corpus shards,
+  `shared-world`) stop taking cases after the first one that fails the gate by
+  itself (a BLOCKED corpus case never stops it). The baseline checks every
+  case and must report the exact assertion count, so the verdict, the count
+  and the proof are unchanged.
+- **The rebuild after a revert runs before the next child run.** A
+  Rust-source mutation is compiled into `xtask` (and a gate may build `sky`
+  under it); after the revert the harness rebuilds them before the next
+  baseline or mutated run, never later. With `--no-final-rebuild` the rebuild
+  after the LAST revert is skipped (the reverted source keeps a new mtime, so
+  any later cargo build recompiles it); only a CI job whose later steps run no
+  binary of the tree passes it
+  (`workflows_parse::no_binary_runs_after_a_proof_that_skips_its_final_rebuild`).
 
 ### Incremental proofs — a proof is re-taken only when its inputs change
 
@@ -247,22 +266,29 @@ can rot it. Both are now caught, at two depths:
   Rust-source mutation and runs every selected gate **twice** (baseline +
   mutated), so it is the deepest and slowest check here. It runs with `--all`
   in the nightly `falsifier-verification` job (`nightly-sweep.yml`, `--tier
-  t1`) and in the release workflow's `gate-falsifiers-*` jobs (groups 1 to 9,
-  with group 4 split into `gate-falsifiers-4-1` … `-4-4`, one per corpus shard
-  gate), whose `--only` lists together cover every registered gate of every
-  tier. It accepts
+  t1`) and in the release workflow's `gate-falsifiers-*` jobs, whose `--only`
+  lists together cover every registered gate of every tier. Those jobs are
+  generated: `xtask ci-shards --write` packs the gates by their measured proof
+  cost (`docs/perf/ci-gate-costs.json`, best fit decreasing under a per-job
+  cap, the PostgreSQL-service gates in their own jobs) into a marked block of
+  `release.yml`, and `ci-shards --check` (in the release's `gate-corpus` job
+  and in `cargo test -p xtask`) fails when the block, or a `needs:` list that
+  waits on it, differs from the plan. The proof's baseline is the gate's
+  verdict, so the release runs no `--tier` line. It accepts
   `--tier` / `--only` to verify one slice at a time; with neither it sweeps the
   whole registry. Locally it is incremental (above).
 
 - **The release verdict, from the proofs of the same run.** Each release job
   that runs `--verify-falsifiers` uploads its ledger as
   `falsifier-proofs-<job>-<attempt>`. The `suite-verdict` job runs
-  `xtask harness --assemble <dir> --require-cold`, and `release:` needs it. With
+  `xtask harness --assemble <dir>` (with `--require-cold` on a tag), and
+  `release:` needs it. With
   the registry as the row source it requires, for every registered gate (the
   self-tests apart, the canary included): exactly one record from this run
   (`--run-id`, default `GITHUB_RUN_ID`; a re-run job counts at its latest
   attempt, two different jobs proving one gate are refused), as declared
-  against exactly the declared mutations, taken cold, with an inputs digest
+  against exactly the declared mutations, taken cold on a tag (on a
+  dispatched check, cold or reused on an exact full input digest), with an inputs digest
   equal to the digest `suite-verdict` computes on its own checkout of the same
   commit, a baseline with the exact assertion count, and each mutated run in
   the same environment fingerprint as its green baseline (so a run that went

@@ -150,7 +150,14 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
     let mut n_shared = 0usize;
     let mut fallbacks: Vec<(String, Fallback)> = Vec::new();
 
+    // A falsifier's MUTATED run only has to show the gate goes red: it stops at
+    // the first divergence, which alone fails the gate. The baseline compares
+    // every item.
+    let stop_at_first_divergence = crate::harness::mutated_run();
     for item in &items {
+        if stop_at_first_divergence && !diverged.is_empty() {
+            break;
+        }
         // --- reference path: exactly what the gates do today ---
         let mut db = hir::SourceDb::new();
         for (n, p) in &stdlib {
