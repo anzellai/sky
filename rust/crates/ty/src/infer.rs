@@ -1,5 +1,6 @@
 //! Constraint generation + solving, interleaved (doc 06 §"`infer`"). Algorithm-W
 //! shaped: every sub-expression yields a [`TyVarId`], unifying against the slot
+//! (probe 3: a compiler-only change to time rust-ci; never merged)
 //! it flows into as it is built — the current Haskell solver is already
 //! value-threaded (`solveHelp`), so interleaving is the honest translation.
 //!
