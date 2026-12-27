@@ -68,7 +68,7 @@ slower: the measured runs above were all taken that way.
 
 ## Compiler-only pull request under 15 minutes (ci/pr-under-15)
 
-Three probe runs of one compiler-only change (a comment in
+The v0.35.1 baseline and three probe runs of one compiler-only change (a comment in
 `rust/crates/ty`), each with no other run of this repository in flight.
 "Wall" is from the run's creation to its last job.
 
