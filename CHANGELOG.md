@@ -16,6 +16,30 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **Std.Image: a small GIF with a huge logical screen no longer costs seconds
+  of CPU (#503).** A 90-byte GIF that declares an 8448 x 7673 screen with two
+  2 x 2 frames sat inside the decode limits, and every operation composed and
+  resized all 130 million screen pixels: 7 to 14 s of CPU for one fuzz input.
+  A GIF's logical screen costs four bytes to declare, so there is a new
+  limit: a screen over 16 megapixels must be at most 64 times the area of
+  its first frame, or the GIF is refused before any frame is composed, as an
+  `InvalidInput` in the domain `"image"` with the code `screen_not_covered`
+  and the attributes `limit` and `value`. A GIF whose first frame is the
+  whole picture, as in ordinary GIFs, is never near it. `dimensions` and
+  `frames` still read the header only and never refuse.
+- **Std.Image: a downscale reads each source pixel once.** It first averages
+  whole blocks of pixels (premultiplied) to between two and four times the
+  target size, then runs CatmullRom. The result matches a direct CatmullRom
+  within a few levels per channel. `trim` and `toAlpha` read the pixels
+  directly instead of through a call per pixel, and a still output of a GIF
+  composes its frame with no copy of the screen. A 100 megapixel resize takes
+  about 0.3 s instead of 1.1 s. The input from #503 is a `FuzzImage` seed, so
+  `go test` runs it on every change, under the race detector too.
+
 ## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
 
 ### Fixed

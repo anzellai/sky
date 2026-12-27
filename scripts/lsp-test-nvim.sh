@@ -93,6 +93,12 @@ SKYSHOP_DIR="$REPO_ROOT/examples/13-skyshop"
 
 failures=()
 total=0
+# A falsifier's MUTATED run (SKY_HARNESS_MUTATED=1, set by the harness on
+# that run only) has to show the suite goes red, and red is red after the
+# first failure (harness::mutated_run). It stops there: the cases after it
+# are not run, and the JSON reports the cases that ran, fewer than the gate
+# expects. A baseline and a suite run run every case.
+stop_early() { [ "${SKY_HARNESS_MUTATED:-}" = 1 ] && [ ${#failures[@]} -gt 0 ]; }
 
 for t in "${TESTS[@]}"; do
     out=$(nvim --headless -u NONE -l scripts/lsp-test-nvim.lua "$PROJECT_DIR" "$t" 2>&1)
@@ -105,9 +111,11 @@ for t in "${TESTS[@]}"; do
         failures+=("$t")
     fi
     echo "$result"
+    stop_early && break
 done
 
 for g in "${CORPUS_GROUPS[@]}"; do
+    stop_early && break
     out=$(nvim --headless -u NONE -l scripts/lsp-corpus-nvim.lua \
               "$CORPUS_DIR" "$g" "$REPO_ROOT" 2>&1)
     # Per-case lines. `-a` because nvim can emit non-UTF8 bytes on its message
@@ -172,13 +180,17 @@ run_case_group() {
     done <<< "$lines"
 }
 
-if [ ! -f "$SKYSHOP_DIR/sky-ffi/stripe.skyi" ]; then
-    echo "realffi: generating the examples/13-skyshop FFI surface (sky install)…"
-    ( cd "$SKYSHOP_DIR" && sky install ) >/dev/null 2>&1 \
-        || echo "realffi: sky install failed in $SKYSHOP_DIR" >&2
+if stop_early; then
+    echo "lsp-test-nvim: mutated run, stopping at the first failure"
+else
+    if [ ! -f "$SKYSHOP_DIR/sky-ffi/stripe.skyi" ]; then
+        echo "realffi: generating the examples/13-skyshop FFI surface (sky install)…"
+        ( cd "$SKYSHOP_DIR" && sky install ) >/dev/null 2>&1 \
+            || echo "realffi: sky install failed in $SKYSHOP_DIR" >&2
+    fi
+    out=$(nvim --headless -u NONE -l scripts/lsp-test-skyshop.lua "$SKYSHOP_DIR" 2>&1)
+    run_case_group realffi "$out"
 fi
-out=$(nvim --headless -u NONE -l scripts/lsp-test-skyshop.lua "$SKYSHOP_DIR" 2>&1)
-run_case_group realffi "$out"
 
 if [ -n "$JSON_OUT" ]; then
     {
