@@ -100,21 +100,25 @@ env:
   # space, it evicts every other cache entry (including the cargo ones) and
   # silently makes every job cache-cold.
   GO_CACHE_BUDGET_MB: '2048'
-  # The sky tests measured at 140 s or more (rust-ci runs 52023773742 and
-  # 52038072228, the max of the two). `test-sky` runs every OTHER sky test in
-  # 12 slices (`-E "not ($SKY_HEAVY_TESTS)" --partition slice:k/12`) and
+  # The sky tests measured at 140 s or more (rust-ci runs 52023773742,
+  # 52038072228 and 52124894297, the max of the three). `test-sky` runs every
+  # OTHER sky test in 13 slices (`-E "not ($SKY_HEAVY_TESTS)" --partition
+  # slice:k/13`) and
   # `test-sky-heavy` runs exactly these in 4 slices (`-E "$SKY_HEAVY_TESTS"
   # --partition slice:k/4`), so together they run the whole list once
   # (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`). One
-  # definition, here, for both jobs. Under `slice:k/12` alone a leg drew three
+  # definition, here, for both jobs. Under `slice:k/16` alone a leg drew three
   # of them (254 + 223 + 194 s) and took 430 s of test time against 180 s for
-  # the lightest; the 16 here sum to about 3,100 s, about 770 s per heavy leg.
+  # the lightest. Run 4 at a time in their own legs they took 116-225 s per
+  # leg (run 52124894297), so the 13 slices carry the rest. A renamed test
+  # drops out of this filter and so runs in a slice: never in no leg.
   SKY_HEAVY_TESTS: >-
     (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
     | (binary(ai_device_flow) & test(=a_web_app_build_splits_the_device_kernels_and_serves_the_offer))
     | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
     | (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
     | (binary(auto_codec_flow) & test(=generated_decoder_survives_native_fuzzing))
+    | (binary(build_stamp_flow) & test(=archive_build_with_ci_sha_then_plain_go_build_reports_the_commit))
     | (binary(build_stamp_flow) & test(=overrides_and_user_ldflags_take_precedence))
     | (binary(db_check_flow) & test(=sqlite_ledger_states_and_write_matches_gen))
     | (binary(go_build_cache_flow) & test(=every_go_build_trims_paths))
@@ -627,12 +631,17 @@ jobs:
       # nothing again); its test executables lose their debug sections and
       # keep their symbols, so a panic still names its function and its
       # file:line (that comes from the panic location, not from DWARF).
+      #
+      # The workspace crates are compiled with no debug info at all
+      # (scripts/ci/test-archive-cargo-config.sh): it is stripped below
+      # anyway, and those crates are rebuilt in every run (rust-cache keeps
+      # only the dependencies), so the cached dependencies stay fresh.
       - name: Build the sky crate's tests
-        run: cargo test -p sky --locked --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/sky-tests-build.jsonl"
+        run: cargo test -p sky --locked --no-run $(bash ../scripts/ci/test-archive-cargo-config.sh) --message-format=json-render-diagnostics > "$RUNNER_TEMP/sky-tests-build.jsonl"
       - name: Drop the debug sections from the test executables
         run: bash ../scripts/ci/strip-test-executables.sh "$RUNNER_TEMP/sky-tests-build.jsonl"
       - name: Archive the sky crate's tests (nextest)
-        run: cargo nextest archive -p sky --locked --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
+        run: cargo nextest archive -p sky --locked $(bash ../scripts/ci/test-archive-cargo-config.sh) --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
       - name: Retain the test archive for this run's slices
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -642,9 +651,9 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # ── test-sky: the sky crate's tests, in 12 nextest slices of one archive ──
+  # ── test-sky: the sky crate's tests, in 13 nextest slices of one archive ──
   # Each leg runs every test outside $SKY_HEAVY_TESTS whose index in the
-  # archive's list is k of 12 (`--partition slice:k/12`); `test-sky-heavy`
+  # archive's list is k of 13 (`--partition slice:k/13`); `test-sky-heavy`
   # runs the heavy tests. 16 slices plus one heavy leg was 17 legs on top of
   # 36 other Linux jobs, over the ~40 jobs GitHub runs at once, so legs queued
   # up to 2.4 min (rust-ci run 52023773742). No leg compiles: the archive is
@@ -656,7 +665,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']
+        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13']
     outputs:
       # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
       # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
@@ -709,10 +718,10 @@ jobs:
       # sky is a BIN-ONLY crate (no lib target), so it has no doctests — `cargo
       # test -p sky` never ran any, and nextest (unit + integration) covers
       # exactly what the old `cargo test -p sky` did.
-      - name: Tests — sky crate slice ${{ matrix.slice }} of 12, without the heavy tests (nextest archive; postgres-live + integration)
+      - name: Tests — sky crate slice ${{ matrix.slice }} of 13, without the heavy tests (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/12 -E "not ($SKY_HEAVY_TESTS)"
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/13 -E "not ($SKY_HEAVY_TESTS)"
       - name: Bound the Go caches before save
         if: always()
         working-directory: .

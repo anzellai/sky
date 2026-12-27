@@ -583,13 +583,13 @@ jobs:
       # writes), then archive the same build (fresh, nothing relinks).
       - name: Build the sky crate's tests
         working-directory: rust
-        run: cargo test -p sky --locked --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/sky-tests-build.jsonl"
+        run: cargo test -p sky --locked --no-run $(bash ../scripts/ci/test-archive-cargo-config.sh) --message-format=json-render-diagnostics > "$RUNNER_TEMP/sky-tests-build.jsonl"
       - name: Drop the debug sections from the test executables
         working-directory: rust
         run: bash ../scripts/ci/strip-test-executables.sh "$RUNNER_TEMP/sky-tests-build.jsonl"
       - name: Archive the sky crate's tests (nextest)
         working-directory: rust
-        run: cargo nextest archive -p sky --locked --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
+        run: cargo nextest archive -p sky --locked $(bash ../scripts/ci/test-archive-cargo-config.sh) --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
       - name: Retain the test archive for this run's slices
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
