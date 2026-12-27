@@ -106,9 +106,21 @@ func (tb *trimBox) add(src image.Image) {
 		tb.minX, tb.minY, tb.maxX, tb.maxY = b.Max.X, b.Max.Y, b.Min.X-1, b.Min.Y-1
 		tb.seen = true
 	}
+	nrgba, _ := src.(*image.NRGBA)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
+		var row []uint8
+		if nrgba != nil {
+			// One read of the pixels, no interface call per pixel (#503).
+			row = nrgba.Pix[nrgba.PixOffset(b.Min.X, y):][:4*b.Dx()]
+		}
 		for x := b.Min.X; x < b.Max.X; x++ {
-			c := color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
+			var c color.NRGBA
+			if row != nil {
+				i := 4 * (x - b.Min.X)
+				c = color.NRGBA{R: row[i], G: row[i+1], B: row[i+2], A: row[i+3]}
+			} else {
+				c = color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
+			}
 			if c.A == 0 || (c.R >= tb.t && c.G >= tb.t && c.B >= tb.t) {
 				continue
 			}
@@ -183,10 +195,30 @@ func toAlphaBytes(in string, kr, kg, kb int) any {
 		func(src image.Image) (image.Image, any) {
 			b := src.Bounds()
 			dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+			nrgba, _ := src.(*image.NRGBA)
+			// The last pixel and its answer: a run of one colour (a flat
+			// background, the empty part of a GIF screen) costs one
+			// colourToAlpha, not one per pixel (#503).
+			var last, lastOut color.NRGBA
+			have := false
 			for y := b.Min.Y; y < b.Max.Y; y++ {
+				var row []uint8
+				if nrgba != nil {
+					row = nrgba.Pix[nrgba.PixOffset(b.Min.X, y):][:4*b.Dx()]
+				}
+				out := dst.Pix[dst.PixOffset(0, y-b.Min.Y):][:4*b.Dx()]
 				for x := b.Min.X; x < b.Max.X; x++ {
-					c := color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
-					dst.SetNRGBA(x-b.Min.X, y-b.Min.Y, colourToAlpha(c, key))
+					i := 4 * (x - b.Min.X)
+					var c color.NRGBA
+					if row != nil {
+						c = color.NRGBA{R: row[i], G: row[i+1], B: row[i+2], A: row[i+3]}
+					} else {
+						c = color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
+					}
+					if !have || c != last {
+						last, lastOut, have = c, colourToAlpha(c, key), true
+					}
+					out[i], out[i+1], out[i+2], out[i+3] = lastOut.R, lastOut.G, lastOut.B, lastOut.A
 				}
 			}
 			return dst, nil

@@ -260,6 +260,8 @@ func TestImageGif_BombsRefusedBeforeDecode(t *testing.T) {
 	}{
 		{"1x1x100000", gifBlocks(1, 1, 1, 1, 100000), imageCodeTooManyFrames},
 		{"5000x5000x50", gifBlocks(5000, 5000, 5000, 5000, 50), imageCodeTooManyFramePixels},
+		// #503: a 64.8 megapixel screen with 2 x 2 frames.
+		{"8448x7673-2x2", gifBlocks(8448, 7673, 2, 2, 2), imageCodeScreenNotCovered},
 	}
 	for _, c := range cases {
 		for op, res := range map[string]func() any{

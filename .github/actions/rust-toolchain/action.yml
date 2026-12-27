@@ -1,0 +1,26 @@
+name: 'Rust toolchain (rust/rust-toolchain.toml)'
+description: >-
+  Install the Rust toolchain rust/rust-toolchain.toml pins, with its
+  components, and nothing else. Every cargo call under rust/ uses that file,
+  so installing `stable` first (dtolnay/rust-toolchain) downloaded a second
+  toolchain no workspace build used, and rustup then fetched the pinned one
+  at the first cargo call: about 20 s a job, twice the download. The
+  channel is read from the file, so raising it there is the one edit. The
+  runner's default toolchain is left as it is, for tools installed outside
+  rust/.
+
+inputs:
+  components:
+    description: Extra components, comma-separated (the file's are always installed).
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      env:
+        EXTRA: ${{ inputs.components }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: bash "$ACTION_DIR/../../../scripts/ci/install-rust-toolchain.sh" "$EXTRA"

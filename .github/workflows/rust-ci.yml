@@ -112,8 +112,16 @@ env:
   # the lightest. Run 4 at a time in their own legs they took 116-225 s per
   # leg (run 52124894297), so the 13 slices carry the rest. A renamed test
   # drops out of this filter and so runs in a slice: never in no leg.
+  # Five more (50-92 s each) since run 52132256391, where one slice drew all
+  # of them (397 s of test time, 7.5 min of job) and set the PR's wall time;
+  # the heavy tests now run in 5 legs.
   SKY_HEAVY_TESTS: >-
-    (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
+    (binary(ai_pipeline_flow) & test(=the_lifecycle_runs_through_the_cli_against_the_engine))
+    | (binary(go_graph_offline_flow) & test(=a_build_after_install_needs_no_network_when_a_dependency_raises_a_runtime_module))
+    | (binary(ai_train_flow) & test(=sky_ai_train_runs_reports_exports_and_cancels_in_test_mode))
+    | (binary(spa_split_flow) & test(=app_fields_in_any_form_build_with_a_server_branch))
+    | (binary(spa_error_redaction_flow) & test(=with_rpc_error_detail_sends_the_full_text_in_production))
+    |     (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
     | (binary(ai_device_flow) & test(=a_web_app_build_splits_the_device_kernels_and_serves_the_offer))
     | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
     | (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
@@ -152,6 +160,7 @@ jobs:
       docs: ${{ steps.plan.outputs.docs }}
       linux: ${{ steps.plan.outputs.linux }}
       macos: ${{ steps.plan.outputs.macos }}
+      mlx: ${{ steps.plan.outputs.mlx }}
       deselected: ${{ steps.plan.outputs.deselected }}
     steps:
       # A pull request checks out its MERGE commit; its first parent is the
@@ -215,9 +224,7 @@ jobs:
           python3 -I -B scripts/test-preflight-ci.py -v
           python3 -I -B scripts/ci/test-gate-costs-from-run.py -v
           python3 -I -B scripts/ci/test-ci-plan.py -v
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         id: rust-cache
         with:
@@ -283,9 +290,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -307,9 +312,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -347,9 +350,8 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
         with:
-          toolchain: stable
           components: clippy
       # PIN THE GO TOOLCHAIN. `cargo test --workspace --exclude ty` runs the
       # `project` crate's integration tests, and those shell out to a REAL
@@ -461,9 +463,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       # PIN THE GO TOOLCHAIN. `cargo test --workspace --exclude ty` runs the
       # `project` crate's integration tests, and those shell out to a REAL
       # `go build` on emitted Go — they are the only gate on the #164 / #166
@@ -560,9 +560,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -611,9 +609,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - name: Install cargo-nextest (prebuilt binary)
         run: |
           set -euo pipefail
@@ -679,9 +675,7 @@ jobs:
       # Some sky tests drive cargo (a release `sky` for a determinism check,
       # `cargo metadata`), so the toolchain stays; nothing here compiles the
       # test binaries.
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -739,7 +733,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4']
+        slice: ['1', '2', '3', '4', '5']
     outputs:
       go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
@@ -748,9 +742,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -780,10 +772,10 @@ jobs:
         with:
           name: sky-tests-${{ github.run_attempt }}
           path: ${{ runner.temp }}/archive
-      - name: Tests — sky crate heavy slice ${{ matrix.slice }} of 4 (nextest archive; postgres-live + integration)
+      - name: Tests — sky crate heavy slice ${{ matrix.slice }} of 5 (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/4 -E "$SKY_HEAVY_TESTS"
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/5 -E "$SKY_HEAVY_TESTS"
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -799,9 +791,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -830,9 +820,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -862,9 +850,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -881,9 +867,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -912,9 +896,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1131,9 +1113,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1213,9 +1193,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1273,9 +1251,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1333,9 +1309,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1422,9 +1396,7 @@ jobs:
       SKY_BIN: ${{ github.workspace }}/rust/target/debug/sky
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1480,9 +1452,7 @@ jobs:
       SKY_BIN: ${{ github.workspace }}/rust/target/debug/sky
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1542,9 +1512,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1687,9 +1655,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1771,9 +1737,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -1864,9 +1828,7 @@ jobs:
             echo "build-perf: no build-speed input changed; nothing to measure:"
             sed -n '1,20p' <<<"$changed"
           fi
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
         if: steps.paths.outputs.run == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.paths.outputs.run == 'true'
@@ -1996,9 +1958,7 @@ jobs:
             echo "build-perf: no build-speed input changed; nothing to measure:"
             sed -n '1,20p' <<<"$changed"
           fi
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
         if: steps.paths.outputs.run == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.paths.outputs.run == 'true'
@@ -2083,9 +2043,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -2566,9 +2524,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -2698,9 +2654,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -2755,9 +2709,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -2827,7 +2779,7 @@ jobs:
       SKY_AI_HOME: ${{ github.workspace }}/.sky-ai
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -2910,7 +2862,7 @@ jobs:
       SKY_AI_HOME: ${{ github.workspace }}/.sky-ai
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -2985,9 +2937,13 @@ jobs:
   # ai-trainer-bundles.yml artifact). GitHub's macOS runners have no usable
   # Metal device for MLX, so SKY_AI_ACCEL=cpu runs MLX on the CPU (the same
   # code path; slower). The Std.Ai home is cached on the pins.
+  # It runs only when one of its inputs changed (`mlx` group, ci-plan.py
+  # MLX_INPUTS) or a path the plan does not know: about 11 min of training,
+  # the job that set the wall time of a push to main. The release check
+  # (gate-ai-train-mlx) and the nightly run it on every run.
   ai-train-mlx-live:
     needs: plan
-    if: needs.plan.outputs.macos == 'true'
+    if: needs.plan.outputs.mlx == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -2998,7 +2954,7 @@ jobs:
       SKY_AI_ACCEL: cpu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
@@ -3068,9 +3024,7 @@ jobs:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: setup-go
         with:
@@ -3166,9 +3120,7 @@ jobs:
             echo "base=" >> "$GITHUB_OUTPUT"
             echo "changed=" >> "$GITHUB_OUTPUT"
           fi
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/rust-toolchain
       - name: 'Gate — supply chain (gitleaks, govulncheck, module ban, expiry; cargo-deny + OSV on a dependency change)'
         working-directory: .
         env:

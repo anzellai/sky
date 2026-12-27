@@ -885,8 +885,28 @@ fn cargo_target_dir_of(exe: &Path) -> Option<PathBuf> {
 /// `exe`, so the mutation only exists once it has been compiled into that
 /// path.
 fn rebuild_xtask(root: &Path, exe: &Path, budget: Duration) -> Result<(), String> {
-    cargo_build_into(root, exe, &["build", "--release", "-p", "xtask"], budget)
+    cargo_build_into(
+        root,
+        exe,
+        &["build", "--release", "-p", "xtask"],
+        build_budget(budget),
+    )
 }
+
+/// The bound on a rebuild around a mutated run. A rebuild compiles `xtask` or
+/// `sky`; its cost is the compile, not the gate, so a gate whose own run is
+/// short gets the same room to rebuild as any other: at least
+/// [`REBUILD_MIN_S`], or the gate's budget when that is longer. The gate's
+/// own runs (baseline and mutated) keep exactly the gate's budget.
+/// kernel-members (budget 120 s) went INCONCLUSIVE in release run
+/// 52162795310 because its 111 s rebuild of a previous run took 120 s there.
+fn build_budget(gate_budget: Duration) -> Duration {
+    gate_budget.max(Duration::from_secs(REBUILD_MIN_S))
+}
+
+/// See [`build_budget`]: a cold release build of `xtask` takes about 6 min on
+/// a runner, so 20 min is far above any rebuild and still bounded.
+const REBUILD_MIN_S: u64 = 1200;
 
 /// The artefacts besides `xtask` that a gate builds for itself and may have
 /// built UNDER a mutation, as `cargo` argument lists, in `target_dir`. The
@@ -931,7 +951,7 @@ fn rebuild_after_revert(
         rebuild_xtask(root, exe, budget)?;
     }
     for (target_dir, args) in post_revert_targets(root, exe, since) {
-        cargo_build_in(root, &target_dir, args, budget)?;
+        cargo_build_in(root, &target_dir, args, build_budget(budget))?;
     }
     Ok(())
 }
@@ -1080,6 +1100,20 @@ mod tests {
     /// The phase line is a parse contract with `scripts/ci/gate-costs-from-run.py`
     /// (and its offline test, `scripts/ci/test-gate-costs-from-run.py`, which
     /// carries the same line). A change to its shape must change both.
+    /// A rebuild around a mutated run is bounded by the compile, not by a short
+    /// gate's budget; a long gate keeps its own.
+    #[test]
+    fn a_rebuild_gets_at_least_the_rebuild_minimum() {
+        assert_eq!(
+            build_budget(Duration::from_secs(120)),
+            Duration::from_secs(REBUILD_MIN_S)
+        );
+        assert_eq!(
+            build_budget(Duration::from_secs(2400)),
+            Duration::from_secs(2400)
+        );
+    }
+
     #[test]
     fn the_phase_line_has_the_shape_the_cost_script_parses() {
         let m = Measured {

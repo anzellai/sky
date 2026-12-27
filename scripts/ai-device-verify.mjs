@@ -104,8 +104,23 @@ async function runProbe(app, engine, mode) {
       } catch (e) { /* a store-less context has nothing to clear */ }
     });
     await page.goto(`http://127.0.0.1:${PORT}/`);
-    const deadline = Date.now() + 15 * 60 * 1000;
+    const started = Date.now();
+    const deadline = started + 15 * 60 * 1000;
+    // A falsifier's MUTATED run (SKY_HARNESS_MUTATED=1, set by the harness on
+    // that run only) only has to show the gate goes red, and red is red after
+    // the first failed check (harness::mutated_run). The probe's first line,
+    // its status, comes within a second of the page load (0.9 s to the answer
+    // in release run 52140678431); a mutation that stops the worker never
+    // writes it, and the wait for the answer ran its whole 15 minutes (999 s
+    // of the ai-device-csp proof). So a mutated run stops waiting when no
+    // status line came in 120 s; the status check then fails. The baseline
+    // and every suite run keep the full wait and every check.
+    const failFast = process.env.SKY_HARNESS_MUTATED === "1";
     while (!/SKY-PROBE stream=/.test(app.log().slice(from)) && Date.now() < deadline) {
+      if (failFast && Date.now() - started > 120 * 1000 && !/SKY-PROBE status=/.test(app.log().slice(from))) {
+        console.log("ai-device-verify: mutated run, no status line in 120 s: stopping at the first failed check");
+        break;
+      }
       await page.waitForTimeout(250);
     }
     for (const v of await page.evaluate(() => window.__csp || [])) violations.push(v);

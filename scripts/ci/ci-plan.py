@@ -9,13 +9,19 @@ pass by not running.
 
 The rule (the maintainer's decision, 2026-12-26):
 
-* a push to main, a dispatched run and a merge-queue run: EVERY job;
+* a push to main, a dispatched run and a merge-queue run: EVERY job, but
+  one: the MLX native-trainer test (`ai-train-mlx-live`, group `mlx`, about
+  11 min of training on a macOS runner, the job that set the push's wall
+  time) runs only when a changed path is one of its inputs (MLX_INPUTS) or a
+  path the map does not know. The release check (`gate-ai-train-mlx`) and the
+  nightly run it on every run, so no release ships without it;
 * a pull request: the jobs the changed paths can affect.
   - only documentation (DOCS below): the `docs` group alone;
   - code the map knows (KNOWN_CODE): the Linux jobs, plus the macOS jobs when
     a path is Apple-specific (APPLE);
   - ANY other path (workflows, scripts, build files, a new top-level folder):
     every job, macOS included. An unknown path runs everything.
+  - the `mlx` group as on a push: one of its inputs, or an unknown path.
 
 The local half of the same policy is scripts/gates-for-change.sh, which maps
 changed paths to the narrowest local gates; this script maps them to CI jobs.
@@ -77,11 +83,11 @@ JOB_GROUPS = {
     "macos-determinism-2": "macos",
     "macos-runtime": "macos",
     "macos-conformance": "macos",
-    "ai-train-mlx-live": "macos",
+    "ai-train-mlx-live": "mlx",
 }
 # JOB_GROUPS: END
 
-GROUPS = ("docs", "linux", "macos")
+GROUPS = ("docs", "linux", "macos", "mlx")
 
 # Documentation a reader reads and no build embeds. `docs/errors/` (error
 # pages the compiler links and tests check), `docs/coverage/` and `docs/perf/`
@@ -105,6 +111,30 @@ APPLE = re.compile(
     re.IGNORECASE,
 )
 
+# The inputs of the MLX native-trainer test (rust/crates/sky/tests/
+# ai_train_native_live.rs): the test and its fixture, the Std.Ai stdlib and
+# runtime, the `sky ai` sources, the trainer bundle and its pins, the Go
+# module set. The compiler it builds the fixture with is checked on every
+# push by the Linux jobs, and this test by the release check and the nightly.
+MLX_INPUTS = re.compile(
+    r"^(rust/crates/sky/tests/ai_train|rust/crates/sky/tests/fixtures/ai-train/|"
+    r"rust/crates/sky/src/ai_|sky-stdlib/Std/Ai/|runtime-go/rt/ai_|runtime-go/go\.(mod|sum)$|"
+    r"scripts/ai/|\.github/actions/sky-trainer/)"
+)
+
+
+def mlx_selected(paths):
+    """The `mlx` group: a changed path is an input of the test, or is one the
+    map does not know (no paths read: run it)."""
+    if not paths:
+        return True
+    for p in paths:
+        if MLX_INPUTS.match(p):
+            return True
+        if not any(r.match(p) for r in DOCS) and not KNOWN_CODE.match(p):
+            return True
+    return False
+
 
 def groups_for(paths):
     """(set of groups, reason) for a pull request changing `paths`."""
@@ -123,6 +153,8 @@ def groups_for(paths):
             unknown.append(p)
     if unknown:
         return set(GROUPS), "unmapped path(s), so everything runs: " + ", ".join(unknown[:5])
+    if "macos" in out and mlx_selected(paths):
+        out.add("mlx")
     if out == {"docs"}:
         return out, "documentation only"
     return out, "mapped code paths"
@@ -130,7 +162,13 @@ def groups_for(paths):
 
 def plan(event, paths):
     """(groups, deselected jobs, reason)."""
-    if event != "pull_request":
+    if event == "push":
+        groups = set(GROUPS)
+        reason = "a push runs every job"
+        if not mlx_selected(paths):
+            groups.discard("mlx")
+            reason += " but the MLX native-trainer test (no input of it changed)"
+    elif event != "pull_request":
         groups, reason = set(GROUPS), f"a {event} run runs every job"
     else:
         groups, reason = groups_for(paths)
@@ -164,7 +202,7 @@ def main(argv):
             print(j, g)
         return 0
     paths = []
-    if a.event == "pull_request":
+    if a.event in ("pull_request", "push"):
         try:
             if a.files:
                 with open(a.files) as f:

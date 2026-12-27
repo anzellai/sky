@@ -41,13 +41,17 @@ Comments and other extensions are dropped. Written as `Jpeg`, `Png` or
 
 **Limits (decompression bombs).** A small file can claim a huge image. Every
 function that decodes reads the header first and refuses, before it decodes
-anything, an image over 100 megapixels (width x height), an animated GIF of more
-than 1,000 frames, or one of more than 250 million pixels in all its frames
-(width x height x frames). The refusal is an `InvalidInput` `Error` in the
-domain `"image"` (`Error.domain`) with the code `too_many_pixels`,
-`too_many_frames` or `too_many_frame_pixels` and the attributes `limit` and
-`value`. `dimensions` and `frames` read the header only and never refuse, so
-an app can check an upload first.
+anything, an image over 100 megapixels (width x height), an animated GIF of
+more than 1,000 frames, one of more than 250 million pixels in all its frames
+(width x height x frames), or a GIF whose logical screen is over 16
+megapixels and more than 64 times the area of its first frame. The refusal is
+an `InvalidInput` `Error` in the domain `"image"` (`Error.domain`) with the
+code `too_many_pixels`, `too_many_frames`, `too_many_frame_pixels` or
+`screen_not_covered` and the attributes `limit` and `value`. `dimensions` and
+`frames` read the header only and never refuse, so an app can check an upload
+first. A downscale reads each source pixel once (a block average to a few
+times the target size, then CatmullRom), so the limits bound the work as well
+as the memory.
 
 To clean up a logo on a white square: `trim` cuts the white margin, `whiteToAlpha`
 makes the white transparent (keeping soft edges smooth), and `resizeToFit Png`

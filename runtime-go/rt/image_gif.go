@@ -61,14 +61,16 @@ type gifScanResult struct {
 	frames        []gifFrameInfo
 }
 
-// gifScanLimits: maxFrames <= 0 or maxFramePixels <= 0 disables that check.
+// gifScanLimits: maxFrames <= 0 or maxFramePixels <= 0 disables that check;
+// screenCover false disables the logical-screen coverage check.
 type gifScanLimits struct {
 	maxFrames      int
 	maxFramePixels int64
+	screenCover    bool
 	stopAfter      int // > 0: stop once this many frames are found
 }
 
-var gifDefaultLimits = gifScanLimits{maxFrames: imageMaxFrames, maxFramePixels: imageMaxFramePixels}
+var gifDefaultLimits = gifScanLimits{maxFrames: imageMaxFrames, maxFramePixels: imageMaxFramePixels, screenCover: true}
 
 var errGifTruncated = errors.New("truncated GIF")
 
@@ -193,6 +195,9 @@ func gifScan(op string, data []byte, lim gifScanLimits) (*gifScanResult, any) {
 			gce = nil
 			s.frames = append(s.frames, f)
 			n := len(s.frames)
+			if bad := gifCheckCover(op, s, lim); bad != nil {
+				return nil, bad
+			}
 			if lim.maxFrames > 0 && n > lim.maxFrames {
 				return nil, imageLimitErr(op, imageCodeTooManyFrames, "frames (or more)",
 					int64(lim.maxFrames), int64(n))
@@ -214,6 +219,42 @@ func gifScan(op string, data []byte, lim gifScanLimits) (*gifScanResult, any) {
 		return bad("no image")
 	}
 	return s, nil
+}
+
+// gifCheckCover applies the logical-screen coverage limit when the first
+// frame is found. The logical screen costs a GIF four bytes to declare, but
+// every operation composes every frame onto the whole screen and processes
+// it: a 90-byte GIF with an 8448 x 7673 screen and 2 x 2 frames cost seconds
+// of CPU per call (#503). A screen over imageMinUncoveredScreen pixels must
+// be at most imageMaxScreenCover times the first frame's area (the part of it
+// on the screen). Ordinary GIFs, whose first frame is the whole picture, are
+// never near it.
+func gifCheckCover(op string, s *gifScanResult, lim gifScanLimits) any {
+	if !lim.screenCover || len(s.frames) != 1 {
+		return nil
+	}
+	screen := int64(s.width) * int64(s.height)
+	if screen <= imageMinUncoveredScreen {
+		return nil
+	}
+	r := s.frames[0].rect.Intersect(image.Rect(0, 0, s.width, s.height))
+	covered := int64(r.Dx()) * int64(r.Dy())
+	if covered > 0 && screen <= imageMaxScreenCover*covered {
+		return nil
+	}
+	ratio := screen
+	if covered > 0 {
+		ratio = (screen + covered - 1) / covered
+	}
+	return imageDomainErr(imageCodeScreenNotCovered,
+		op+": the GIF's logical screen is "+strconv.Itoa(s.width)+"x"+strconv.Itoa(s.height)+
+			" and its first frame covers "+strconv.FormatInt(covered, 10)+" of its pixels, "+
+			strconv.FormatInt(ratio, 10)+" times less, over the limit of "+
+			strconv.FormatInt(imageMaxScreenCover, 10)+" ("+imageCodeScreenNotCovered+")",
+		[][2]string{
+			{"limit", strconv.FormatInt(imageMaxScreenCover, 10)},
+			{"value", strconv.FormatInt(ratio, 10)},
+		})
 }
 
 // decodeFrame decodes frame i alone: a GIF of the header, the frame's
@@ -251,7 +292,7 @@ func newGifComposer(w, h int) *gifComposer {
 
 // compose draws a frame (its opaque pixels) and returns a copy of the
 // screen; the frame's disposal is applied to the screen afterwards.
-func (c *gifComposer) compose(frame *image.Paletted, disposal byte) *image.NRGBA {
+func (c *gifComposer) compose(frame *image.Paletted, disposal byte, last bool) *image.NRGBA {
 	r := frame.Rect.Intersect(c.screen.Rect)
 	if disposal == gifDisposalPrevious {
 		c.saved = image.NewNRGBA(r)
@@ -277,6 +318,11 @@ func (c *gifComposer) compose(frame *image.Paletted, disposal byte) *image.NRGBA
 			d := dst[4*x : 4*x+4 : 4*x+4]
 			d[0], d[1], d[2], d[3] = col.R, col.G, col.B, col.A
 		}
+	}
+	if last {
+		// No frame follows: the screen itself is the answer, with no copy
+		// and no disposal (#503: a still output of a GIF composes once).
+		return c.screen
 	}
 	out := image.NewNRGBA(c.screen.Rect)
 	copy(out.Pix, c.screen.Pix)
@@ -309,7 +355,7 @@ func gifEachFrame(op string, data []byte, s *gifScanResult, fn func(i int, compo
 			return Err[any, any](ErrInvalidInput(op + ": not a decodable GIF: frame " +
 				strconv.Itoa(i+1) + ": " + err.Error()))
 		}
-		if bad := fn(i, c.compose(frame, s.frames[i].disposal)); bad != nil {
+		if bad := fn(i, c.compose(frame, s.frames[i].disposal, i == len(s.frames)-1)); bad != nil {
 			return bad
 		}
 	}
@@ -320,7 +366,7 @@ func gifEachFrame(op string, data []byte, s *gifScanResult, fn func(i int, compo
 // still output (JPEG, PNG, WebP) of a GIF shows.
 func gifFirstFrame(op string, data []byte) (image.Image, any) {
 	StackGuard()
-	s, bad := gifScan(op, data, gifScanLimits{stopAfter: 1})
+	s, bad := gifScan(op, data, gifScanLimits{screenCover: true, stopAfter: 1})
 	if bad != nil {
 		return nil, bad
 	}

@@ -707,6 +707,18 @@ mod tests {
             std::fs::create_dir_all(&reference).unwrap();
             let rf = reference.join("main.0123.wasm");
             std::fs::copy(&f, &rf).unwrap();
+            // gzip writes the input's mtime into its header. `fs::copy` gives
+            // the copy the time of the copy, so across a second boundary the
+            // reference differed from the output in bytes 4-7 (release run
+            // 52169856232). The reference is gzip run on the same file, so it
+            // gets the same mtime.
+            let mtime = std::fs::metadata(&f).unwrap().modified().unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&rf)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
             assert!(Command::new(tool.program)
                 .args(tool.args)
                 .arg(&rf)

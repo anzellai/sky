@@ -38,8 +38,6 @@ import (
 	"image/png"
 
 	_ "golang.org/x/image/webp" // register the WebP decoder (lossy and lossless)
-
-	"golang.org/x/image/draw"
 )
 
 // defaultJpegQuality is the JPEG quality for the "preserve" format and the
@@ -222,9 +220,7 @@ func resizeBytes(in, outFormat string, quality, maxW, maxH int) any {
 			if tw == sw && th == sh {
 				return src, nil
 			}
-			rgba := image.NewRGBA(image.Rect(0, 0, tw, th))
-			draw.CatmullRom.Scale(rgba, rgba.Bounds(), src, b, draw.Over, nil)
-			return rgba, nil
+			return imageScale(src, tw, th), nil
 		})
 }
 

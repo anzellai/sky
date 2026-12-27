@@ -11,6 +11,7 @@ SPEC.loader.exec_module(plan)
 LINUX = {j for j, g in plan.JOB_GROUPS.items() if g == "linux"}
 MACOS = {j for j, g in plan.JOB_GROUPS.items() if g == "macos"}
 DOCS = {j for j, g in plan.JOB_GROUPS.items() if g == "docs"}
+MLX = {j for j, g in plan.JOB_GROUPS.items() if g == "mlx"}
 
 
 class Plan(unittest.TestCase):
@@ -19,17 +20,38 @@ class Plan(unittest.TestCase):
         return groups, set(deselected), reason
 
     def test_main_and_dispatch_run_everything(self):
-        for event in ("push", "workflow_dispatch", "merge_group"):
+        for event in ("workflow_dispatch", "merge_group"):
             groups, desel, _ = self.run_plan(event, ["docs/README.md"])
             self.assertEqual(groups, set(plan.GROUPS), event)
             self.assertEqual(desel, set(), event)
+        # A push runs every job; the MLX test only when one of its inputs, or
+        # an unknown path, changed (or the paths could not be read).
+        for paths in ([], ["sky-stdlib/Std/Ai/Train.sky"], ["runtime-go/rt/ai_train.go"],
+                      ["rust/crates/sky/tests/ai_train_native_live.rs"],
+                      [".github/workflows/rust-ci.yml"], ["scripts/build.sh"]):
+            groups, desel, _ = self.run_plan("push", paths)
+            self.assertEqual(groups, set(plan.GROUPS), paths)
+            self.assertEqual(desel, set(), paths)
+        for paths in (["docs/README.md"], ["rust/crates/ty/src/lib.rs", "sky-stdlib/Sky/Core/List.sky"]):
+            groups, desel, reason = self.run_plan("push", paths)
+            self.assertEqual(groups, set(plan.GROUPS) - {"mlx"}, paths)
+            self.assertEqual(desel, MLX, paths)
+            self.assertIn("MLX", reason)
+        self.assertEqual(MLX, {"ai-train-mlx-live"})
+
+    def test_a_pull_request_runs_mlx_only_with_macos_and_an_input(self):
+        groups, _, _ = self.run_plan("pull_request", ["runtime-go/rt/webview_darwin.go"])
+        self.assertIn("macos", groups)
+        self.assertNotIn("mlx", groups)
+        groups, _, _ = self.run_plan("pull_request", ["runtime-go/rt/ai_train_mlx.go"])
+        self.assertIn("mlx", groups)
 
     def test_docs_only_runs_the_docs_group_alone(self):
         groups, desel, reason = self.run_plan(
             "pull_request", ["docs/skyui/overview.md", "README.md", "examples/13-skyshop/README.md"]
         )
         self.assertEqual(groups, {"docs"})
-        self.assertEqual(desel, LINUX | MACOS)
+        self.assertEqual(desel, LINUX | MACOS | MLX)
         self.assertIn("documentation", reason)
 
     def test_the_docs_files_gates_read_are_not_documentation(self):
@@ -41,7 +63,7 @@ class Plan(unittest.TestCase):
     def test_a_stdlib_change_runs_linux_not_macos(self):
         groups, desel, _ = self.run_plan("pull_request", ["sky-stdlib/Sky/Core/List.sky"])
         self.assertEqual(groups, {"docs", "linux"})
-        self.assertEqual(desel, MACOS)
+        self.assertEqual(desel, MACOS | MLX)
 
     def test_an_apple_path_adds_macos(self):
         for p in ("runtime-go/rt/webview_darwin.go", "rust/crates/sky/src/native_ios.rs",
