@@ -962,6 +962,10 @@ jobs:
           restore-keys: build-perf-linux-
       - name: Install brotli, jq and time
         run: bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" brotli jq time
+      # A runner too slow to finish the measure fails here in about a minute,
+      # classified SLOW-RUNNER, before the release build (#500).
+      - name: Is this runner fast enough to measure? (reference workload vs the budget)
+        run: bash scripts/ci/check-runner-speed.sh docs/perf/build-budget.json
       - name: Build and install the compiler (sky-out/sky)
         run: bash scripts/build.sh
       - name: 'Gate — build speed within budget (medians of 3, as a ratio to the reference workload)'
