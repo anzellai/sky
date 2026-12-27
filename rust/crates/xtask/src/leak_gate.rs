@@ -239,6 +239,13 @@ pub fn run_gate(root: &Path, profile: Profile, only: &[String]) -> Report {
         for f in r.failures {
             rep.failures.push(format!("{}: {f}", r.name));
         }
+        // A falsifier's mutated run only has to go red, and red is red after
+        // the first app that fails (`harness::mutated_run`): the apps after it
+        // are not run, so the run reports fewer assertions than the gate
+        // expects. A baseline, a suite run and `xtask leak-gate` run them all.
+        if crate::harness::mutated_run() && !rep.failures.is_empty() {
+            break;
+        }
     }
     rep
 }
