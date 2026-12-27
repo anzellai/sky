@@ -22,4 +22,5 @@ runs:
       shell: bash
       env:
         EXTRA: ${{ inputs.components }}
-      run: bash "$GITHUB_WORKSPACE/scripts/ci/install-rust-toolchain.sh" "$EXTRA"
+        ACTION_DIR: ${{ github.action_path }}
+      run: bash "$ACTION_DIR/../../../scripts/ci/install-rust-toolchain.sh" "$EXTRA"
