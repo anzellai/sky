@@ -12,7 +12,8 @@
 //
 // A refusal is an `Error` of kind InvalidInput in the domain "image" with a
 // code that names the limit (too_many_pixels, too_many_frames,
-// too_many_frame_pixels) and the attributes `limit` and `value`.
+// too_many_frame_pixels, screen_not_covered) and the attributes `limit` and
+// `value`.
 //
 //go:build !js
 
@@ -33,10 +34,17 @@ const (
 	// imageMaxFramePixels bounds width x height x frames of one animated GIF,
 	// the work an animation costs: 250 million pixels in all.
 	imageMaxFramePixels = 250_000_000
+	// imageMaxScreenCover bounds how much larger than its first frame a GIF's
+	// logical screen may be, once the screen is over imageMinUncoveredScreen
+	// pixels (16 megapixels): the screen is composed and processed for every
+	// frame, whatever the frames cover (#503).
+	imageMaxScreenCover     = 64
+	imageMinUncoveredScreen = 16_000_000
 
 	imageCodeTooManyPixels      = "too_many_pixels"
 	imageCodeTooManyFrames      = "too_many_frames"
 	imageCodeTooManyFramePixels = "too_many_frame_pixels"
+	imageCodeScreenNotCovered   = "screen_not_covered"
 )
 
 // imageDomainErr builds `Err InvalidInput` in the domain "image".

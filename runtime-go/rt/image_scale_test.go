@@ -25,13 +25,56 @@ func TestImageScaleBoundsKernelInputIssue503(t *testing.T) {
 	if kx, ky := imageReduceFactors(30, 30, 16, 16); kx != 1 || ky != 1 {
 		t.Fatalf("a small downscale is not pre-reduced: got %d,%d", kx, ky)
 	}
-	// The reproduction from the issue answers, and its fuzz seed exists.
+	// The fuzz seed of the issue exists (FuzzImage runs it on every go test).
 	seed, err := os.ReadFile("testdata/fuzz/FuzzImage/618f414e523c4d35")
 	if err != nil {
 		t.Fatalf("the #503 fuzz seed is missing: %v", err)
 	}
 	if !strings.Contains(string(seed), "NETSCAPE2.0") {
 		t.Fatal("the #503 fuzz seed is not the GIF from the issue")
+	}
+}
+
+// #503: the reproduction from the issue is refused before any frame is
+// composed, as screen_not_covered, by every operation that decodes.
+func TestImageGifScreenCoverIssue503(t *testing.T) {
+	in := "GIF89a\x00!\xf9\x1d\x00\x00\x00!\xff\vNETSCAPE2.0\x03\x01\x00\x00\x00!\x9d\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x02\x00\x02\x00\x80\x00\xff\xf7\xff\xff\xff\x02\x02\x84Q\x00!\xf9\x04\x00\x05\x00\x00\x00,\xff\xff\xff\xf5\x02\x00\x02\x00\x80\x00\x00\x00\xff\xff\xff\x02\x02\x84Q\x00"
+	for _, format := range []string{"preserve", "png", "jpeg", "gif", "webpLossless"} {
+		if code := imageDomainCode(t, forceImageTask(t, Image_resize(format, 80, 16, 16, in))); code != imageCodeScreenNotCovered {
+			t.Fatalf("resize %s: code %q, want %s", format, code, imageCodeScreenNotCovered)
+		}
+	}
+	if code := imageDomainCode(t, forceImageTask(t, Image_toAlpha(255, 255, 255, in))); code != imageCodeScreenNotCovered {
+		t.Fatalf("toAlpha: code %q", code)
+	}
+	// dimensions and frames read the header only and never refuse.
+	if got := okInt(t, forceImageTask(t, Image_frames(in))); got != 2 {
+		t.Fatalf("frames = %d, want 2", got)
+	}
+}
+
+// The coverage limit at its edges: a screen up to 16 megapixels is never
+// refused; above it, a first frame of 1/64 of the screen is enough, less is
+// refused; a first frame off the screen covers nothing.
+func TestImageGifScreenCoverEdges(t *testing.T) {
+	scan := func(w, h int, r image.Rectangle) *gifScanResult {
+		return &gifScanResult{width: w, height: h, frames: []gifFrameInfo{{rect: r}}}
+	}
+	lim := gifScanLimits{screenCover: true}
+	if bad := gifCheckCover("t", scan(4000, 4000, image.Rect(0, 0, 1, 1)), lim); bad != nil {
+		t.Fatal("a 16 megapixel screen was refused")
+	}
+	if bad := gifCheckCover("t", scan(8000, 4000, image.Rect(0, 0, 1000, 500)), lim); bad != nil {
+		t.Fatal("a first frame of 1/64 of the screen was refused")
+	}
+	if bad := gifCheckCover("t", scan(8000, 4000, image.Rect(0, 0, 1000, 499)), lim); bad == nil {
+		t.Fatal("a first frame under 1/64 of the screen was accepted")
+	}
+	if bad := gifCheckCover("t", scan(8000, 4000, image.Rect(9000, 0, 9500, 4000)), lim); bad == nil {
+		t.Fatal("a first frame off the screen was accepted")
+	}
+	if bad := gifCheckCover("t", scan(8000, 4000, image.Rect(0, 0, 1, 1)), gifScanLimits{}); bad != nil {
+		t.Fatal("the check ran with screenCover off (frames must never refuse)")
 	}
 }
 
