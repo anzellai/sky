@@ -3,6 +3,8 @@
   "factor": 1.25,
   "slack_s": 2,
   "slack_bytes": 67108864,
+  "max_runner_slowdown": 2.5,
+  "max_runner_slowdown_note": "The slow-runner guard (#500). A measuring run with --budget, and the --check-runner step CI runs before it builds the compiler, exits 3 (SLOW-RUNNER) when a reference workload takes more than this many times the platform's reference.wall_s. The ratio form passes a slow runner, but the measure's wall time grows with it: rust-ci run 52013933140 drew a runner whose reference took 60.89 s (6.6 x 9.2 s) and was cancelled at its 40-minute timeout with no verdict. On 60 healthy build-perf and build-perf-2 runs (rust-ci 51845813493 to 52038072228, 2026-12-25 to 2026-12-27) the reference took 7.73 to 15.43 s (0.84 to 1.68 x), so 2.5 x leaves 1.5 x of headroom over the slowest healthy runner and stops the 6.6 x one.",
   "platforms": {
     "darwin-arm64": {
       "machine": {

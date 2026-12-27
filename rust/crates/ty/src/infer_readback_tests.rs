@@ -615,78 +615,135 @@ fn table_readback_matches_owned_readback_corpora_and_generated() {
 /// (`FORCE_OWNED_SCHEMES`, the reference), each program of the reject and
 /// accept corpora, the generated programs and the examples gets the same
 /// diagnostics, text and order. F14 of the round 2 grill.
+///
+/// The programs are independent, so they are checked on one worker thread
+/// per core: run one after another, this test alone took 520-763 s on a CI
+/// runner and was the tail of rust-ci's `test-ty` job, the slowest Linux job
+/// of the run (rust-ci runs 52124894297 and 52127264067). The flag is
+/// thread-local and each check builds its own world, so a worker sees only
+/// its own runs. Every program is still checked both ways, and the
+/// mismatches are reported in program order.
 #[test]
 fn checker_diagnostics_match_owned_schemes() {
-    on_big_stack(|| {
-        let root = repo_root();
-        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut files = Vec::new();
-        crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
-        crate::reject_corpus::collect_sky(&crate_dir.join("tests/accept"), &mut files);
-        let mut programs: Vec<(String, Vec<(String, syntax::Parse)>)> = Vec::new();
-        for f in &files {
-            let src = std::fs::read_to_string(f).unwrap();
-            programs.push((
-                f.file_name().unwrap().to_string_lossy().to_string(),
-                vec![parse_named(&src)],
-            ));
-        }
-        for (label, src) in generated() {
-            programs.push((label, vec![parse_named(&src)]));
-        }
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
-            .unwrap()
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.join("src").is_dir())
-            // USER RULE (anzellai/sky#299): excluded from CI in general.
-            .filter(|p| !p.ends_with("76-ai-shell-command"))
+    enum Source {
+        File(PathBuf),
+        Generated(String),
+        Example(PathBuf),
+    }
+    let root = repo_root();
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    crate::reject_corpus::collect_sky(&crate_dir.join("tests/reject/corpus"), &mut files);
+    crate::reject_corpus::collect_sky(&crate_dir.join("tests/accept"), &mut files);
+    let mut programs: Vec<(String, Source)> = Vec::new();
+    for f in files {
+        programs.push((
+            f.file_name().unwrap().to_string_lossy().to_string(),
+            Source::File(f),
+        ));
+    }
+    for (label, src) in generated() {
+        programs.push((label, Source::Generated(src)));
+    }
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples"))
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("src").is_dir())
+        // USER RULE (anzellai/sky#299): excluded from CI in general.
+        .filter(|p| !p.ends_with("76-ai-shell-command"))
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        programs.push((
+            d.file_name().unwrap().to_string_lossy().to_string(),
+            Source::Example(d.join("src")),
+        ));
+    }
+    // One slot per program: the diagnostic codes its view run reported, and
+    // its mismatch, if any.
+    type Outcome = (Vec<String>, Option<String>);
+    let slots: Vec<std::sync::Mutex<Option<Outcome>>> = programs
+        .iter()
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, programs.len().max(1));
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                std::thread::Builder::new()
+                    .stack_size(512 * 1024 * 1024)
+                    .spawn_scoped(scope, || loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((label, source)) = programs.get(i) else {
+                            break;
+                        };
+                        let mods = match source {
+                            Source::File(f) => {
+                                vec![parse_named(&std::fs::read_to_string(f).unwrap())]
+                            }
+                            Source::Generated(src) => vec![parse_named(src)],
+                            Source::Example(src) => crate::reject_corpus::load_dir(src, "src"),
+                        };
+                        // One program db for both runs: resolution does not
+                        // read the flag, and each check builds its own world.
+                        let (db, ids) = program(mods);
+                        let run = |owned: bool| {
+                            crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(owned));
+                            let out = crate::check_modules(&db, &ids);
+                            crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(false));
+                            out.diagnostics
+                                .iter()
+                                .map(|d| format!("{d:?}"))
+                                .collect::<Vec<_>>()
+                        };
+                        let view = run(false);
+                        let owned = run(true);
+                        let codes = view
+                            .iter()
+                            .filter_map(|d| {
+                                d.find("code: Code(\"")
+                                    .map(|i| d[i + 12..i + 17].to_string())
+                            })
+                            .collect();
+                        let bad = (view != owned).then(|| {
+                            let line = view
+                                .iter()
+                                .zip(owned.iter())
+                                .find(|(a, b)| a != b)
+                                .map(|(a, b)| format!("view: {a}\n  owned: {b}"))
+                                .unwrap_or_else(|| {
+                                    format!("{} vs {} diagnostics", view.len(), owned.len())
+                                });
+                            format!("{label}: {line}")
+                        });
+                        *slots[i].lock().unwrap() = Some((codes, bad));
+                    })
+                    .expect("spawn")
+            })
             .collect();
-        dirs.sort();
-        for d in &dirs {
-            programs.push((
-                d.file_name().unwrap().to_string_lossy().to_string(),
-                crate::reject_corpus::load_dir(&d.join("src"), "src"),
-            ));
+        for h in handles {
+            h.join().expect("a checker worker panicked");
         }
-        let mut bad = Vec::new();
-        let mut codes: std::collections::BTreeSet<String> = Default::default();
-        for (label, mods) in programs {
-            // One program db for both runs: resolution does not read the
-            // flag, and each check builds its own world.
-            let (db, ids) = program(mods);
-            let run = |owned: bool| {
-                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(owned));
-                let out = crate::check_modules(&db, &ids);
-                crate::infer::FORCE_OWNED_SCHEMES.with(|f| f.set(false));
-                out.diagnostics
-                    .iter()
-                    .map(|d| format!("{d:?}"))
-                    .collect::<Vec<_>>()
-            };
-            let view = run(false);
-            let owned = run(true);
-            for d in &view {
-                if let Some(i) = d.find("code: Code(\"") {
-                    codes.insert(d[i + 12..i + 17].to_string());
-                }
-            }
-            if view != owned {
-                let line = view
-                    .iter()
-                    .zip(owned.iter())
-                    .find(|(a, b)| a != b)
-                    .map(|(a, b)| format!("view: {a}\n  owned: {b}"))
-                    .unwrap_or_else(|| format!("{} vs {} diagnostics", view.len(), owned.len()));
-                bad.push(format!("{label}: {line}"));
-            }
-        }
-        // Not vacuous: the corpora reach the annotation gate, the arity gate
-        // and the `Dict` key scan.
-        for c in ["E2001", "E2008"] {
-            assert!(codes.contains(c), "no {c} diagnostic: {codes:?}");
-        }
-        assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     });
+    let mut bad = Vec::new();
+    let mut codes: std::collections::BTreeSet<String> = Default::default();
+    for (slot, (label, _)) in slots.into_iter().zip(&programs) {
+        let (c, b) = slot
+            .into_inner()
+            .unwrap()
+            .unwrap_or_else(|| panic!("{label}: no worker checked this program"));
+        codes.extend(c);
+        bad.extend(b);
+    }
+    // Not vacuous: the corpora reach the annotation gate, the arity gate
+    // and the `Dict` key scan.
+    for c in ["E2001", "E2008"] {
+        assert!(codes.contains(c), "no {c} diagnostic: {codes:?}");
+    }
+    assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The precedence a caller reads a def's scheme by (F15 of the round 2

@@ -13465,7 +13465,14 @@ fn a_spa_backend_with_code_static_config_serves_in_the_deploy_layout() {
     let logo = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>brand-logo</title></svg>";
     std::fs::create_dir_all(proj.join("brand")).unwrap();
     std::fs::write(proj.join("brand/logo.svg"), logo).unwrap();
-    let code_port = free_port();
+    // The test HOLDS the code's port until the end, so nothing else can bind
+    // it. It used to pick a free port and later assert that nothing listened
+    // there, and another process on the runner took the port in between
+    // (release run 52134641307, gate-core-sky 1: "the code's `port` must not
+    // be bound" with the backend on PORT). A backend that tried the code's
+    // port now cannot bind it and does not start.
+    let code_listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let code_port = code_listener.local_addr().unwrap().port();
     let main = proj.join("src/Main.sky");
     let src = std::fs::read_to_string(&main).unwrap();
     let from = "        |> App.withNotFound NotFoundPage\n";
@@ -13553,17 +13560,17 @@ fn a_spa_backend_with_code_static_config_serves_in_the_deploy_layout() {
     let brand_body = curl_body_p(port, "/brand/logo.svg");
     let wasm_st = curl_status_ctype(port, &format!("/{wasm}"));
     let manifest = curl_body_p(port, "/sky-precompress.json");
-    let code_port_bound = std::net::TcpStream::connect(("127.0.0.1", code_port)).is_ok();
     let all = logs();
     drop(child);
+    drop(code_listener);
     let _ = std::fs::remove_dir_all(&proj);
     assert!(
         all.contains(&format!(":{port}")),
         "the backend listens on the operator's PORT:\n{all}"
     );
     assert!(
-        !code_port_bound,
-        "the code's `port` must not be bound when PORT is set:\n{all}"
+        !all.contains(&format!(":{code_port}")),
+        "the code's `port` must not be used when PORT is set (the test holds it, so a backend that tried it could not start):\n{all}"
     );
     let (code, ctype) = page.expect("GET /");
     assert!(

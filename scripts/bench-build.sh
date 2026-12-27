@@ -64,6 +64,15 @@
 #                   budgeted key must be measured.
 #   --write-budget  write this run's medians (prime excluded) as this
 #                   platform's budget entry
+#   --check-runner  with --budget: time the reference workload once and exit 3
+#                   (SLOW-RUNNER) when it is above the budget's reference for
+#                   this platform x `max_runner_slowdown`. CI runs it before
+#                   the release build, so a runner too slow to finish the
+#                   measure in its job timeout fails in a minute with that
+#                   reason (#500). Every measuring run with --budget applies
+#                   the same check to each reference it times.
+#   --reference-wall S  with --check-runner: classify S seconds instead of
+#                   measuring (the test seam for the check)
 #   --report FILE   measure nothing; compare / write the budget from a report
 #                   an earlier run wrote with --out
 #   --sky / --tree  measure another compiler; it must be fresh for --tree (the
@@ -94,6 +103,8 @@ WRITE_BUDGET=""
 WORK=""
 FROM_REPORT=""
 BUDGET_SUBSET=0
+CHECK_RUNNER=0
+REFERENCE_WALL=""
 BUILD_TIMEOUT="${BENCH_BUILD_TIMEOUT:-3600}"
 
 while [ "$#" -gt 0 ]; do
@@ -110,13 +121,27 @@ while [ "$#" -gt 0 ]; do
         --work) WORK="$2"; shift 2 ;;
         --report) FROM_REPORT="$2"; shift 2 ;;
         --budget-subset) BUDGET_SUBSET=1; shift ;;
+        --check-runner) CHECK_RUNNER=1; shift ;;
+        --reference-wall) REFERENCE_WALL="$2"; shift 2 ;;
         -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
         *) echo "bench-build: unknown argument '$1' (see --help)" >&2; exit 2 ;;
     esac
 done
 
 require_tool jq "install jq (apt-get install jq / brew install jq)"
-if [ -z "$FROM_REPORT" ]; then
+if [ "$CHECK_RUNNER" = 1 ] && [ -z "$BUDGET" ]; then
+    echo "bench-build: --check-runner needs --budget (the reference it compares with)" >&2
+    exit 2
+fi
+if [ -n "$REFERENCE_WALL" ] && [ "$CHECK_RUNNER" = 0 ]; then
+    echo "bench-build: --reference-wall is only valid with --check-runner" >&2
+    exit 2
+fi
+if [ "$CHECK_RUNNER" = 1 ]; then
+    # The runner check times one `go build` of the Go std packages; it needs
+    # neither the compiler nor cargo.
+    [ -n "$REFERENCE_WALL" ] || require_tool go "install Go (https://go.dev/dl/)"
+elif [ -z "$FROM_REPORT" ]; then
     # Only a measuring run builds and times anything; --report compares a
     # finished report and needs jq alone.
     require_tool go "install Go (https://go.dev/dl/)"
@@ -268,7 +293,54 @@ measure_reference() {
         '{label: $label, wall_s: $wall, cpu_s: (($user + $sys) * 100 | round / 100)}' >> "$REFS"
     printf '  %-22s %-7s %-5s  wall %7.2fs  cpu %7.2fs\n' reference "$label" "" "$wall" \
         "$(awk -v u="$user" -v s="$sys" 'BEGIN { print u + s }')"
+    check_runner_speed "$wall" "$label"
 }
+
+# check_runner_speed <reference-wall-s> <label>: the slow-runner guard (#500).
+# The budget is a RATIO to the reference workload, so a slow runner passes it,
+# but the measure's wall time grows with the runner: rust-ci run 52013933140
+# drew a runner whose reference took 60.89 s (6.6 x the linux budget's 9.2 s)
+# and was cancelled at its 40-minute job timeout in rep 2, with no verdict.
+# A runner whose reference is above the budget's reference x
+# `max_runner_slowdown` cannot finish in its timeout, so the run stops at
+# once with exit 3 and says why, instead of being cut off unclassified. It is
+# a refusal, never a pass: the build speed was not measured. With no budget,
+# or a budget with no limit, a measuring run does not check (--check-runner
+# then fails: it has nothing to check against).
+check_runner_speed() {
+    local wall="$1" label="$2" limit ref
+    [ -n "$BUDGET" ] || return 0
+    limit="$(jq -r '.max_runner_slowdown // empty' "$BUDGET")"
+    ref="$(jq -r --arg p "$PLATFORM" '.platforms[$p].reference.wall_s // empty' "$BUDGET")"
+    if [ -z "$limit" ] || [ -z "$ref" ]; then
+        if [ "$CHECK_RUNNER" = 1 ]; then
+            echo "FAIL: --check-runner: $BUDGET has no max_runner_slowdown or no $PLATFORM reference" >&2
+            exit 1
+        fi
+        return 0
+    fi
+    local times
+    times="$(awk -v w="$wall" -v r="$ref" 'BEGIN { printf "%.2f", w / r }')"
+    if awk -v w="$wall" -v r="$ref" -v l="$limit" 'BEGIN { exit !(w > r * l) }'; then
+        local msg="the reference workload ($label) took ${wall}s on this runner, ${times} x the $PLATFORM budget's ${ref}s, above the limit of ${limit} x (max_runner_slowdown in $BUDGET). The runner is too slow for the measure to finish in its job timeout, so build speed was NOT measured. This is the runner, not the change; the measure needs another runner (#500)."
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            echo "::error title=Slow runner::$msg"
+        fi
+        echo "SLOW-RUNNER: $msg" >&2
+        exit 3
+    fi
+    echo "bench-build: runner speed ($label): reference ${wall}s is ${times} x the $PLATFORM budget's ${ref}s (limit ${limit} x)"
+}
+
+if [ "$CHECK_RUNNER" = 1 ]; then
+    if [ -n "$REFERENCE_WALL" ]; then
+        check_runner_speed "$REFERENCE_WALL" "given"
+    else
+        : > "$REFS"
+        measure_reference "check"
+    fi
+    exit 0
+fi
 
 # run_case <case-id> <pristine-dir> <edit-file> <edit-from> <edit-to> -- <sky build args...>
 run_case() {

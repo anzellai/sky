@@ -256,3 +256,95 @@ fn the_committed_linux_budget_is_in_ratio_form() {
         );
     }
 }
+
+/// Run `--check-runner --reference-wall <wall>` against `budget`; return
+/// (exit code, stdout + stderr).
+fn check_runner(dir: &Path, name: &str, wall: f64, budget: &Value) -> (i32, String) {
+    let bp = dir.join(format!("{name}.budget.json"));
+    std::fs::write(&bp, serde_json::to_vec_pretty(budget).unwrap()).unwrap();
+    let out = Command::new("bash")
+        .arg("scripts/bench-build.sh")
+        .arg("--check-runner")
+        .arg("--budget")
+        .arg(&bp)
+        .arg("--reference-wall")
+        .arg(wall.to_string())
+        .current_dir(repo_root())
+        .output()
+        .expect("run scripts/bench-build.sh (bash on PATH?)");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap_or(-1), text)
+}
+
+/// The slow-runner guard (#500). rust-ci run 52013933140 drew a runner whose
+/// reference workload took 60.89 s against the budget's 9.2 s and was
+/// cancelled at its job timeout with no verdict; the workaround was a 70-minute
+/// timeout. The script now refuses such a runner at once, with exit 3 and a
+/// SLOW-RUNNER line, so the job keeps a tight timeout. A healthy runner (the
+/// slowest of 60 runs measured 15.43 s) passes. The fixture carries the same
+/// reference under every platform key, so the test runs on Linux and macOS.
+#[test]
+fn a_runner_far_slower_than_the_reference_is_refused_as_slow() {
+    let dir = scratch().join("slow-runner");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut b = budget(PKGS, true);
+    b["max_runner_slowdown"] = json!(2.5);
+    let linux = b["platforms"]["linux-x86_64"].clone();
+    for p in ["linux-arm64", "darwin-arm64", "darwin-x86_64"] {
+        b["platforms"][p] = linux.clone();
+    }
+    // REF_S is 12 s: 2.5 x is 30 s.
+    let (code, text) = check_runner(&dir, "healthy", REF_S * 1.68, &b);
+    assert_eq!(
+        code, 0,
+        "a 1.68x runner (the slowest healthy one) must pass:\n{text}"
+    );
+    assert!(
+        text.contains("limit 2.5 x"),
+        "the pass names the limit:\n{text}"
+    );
+    let (code, text) = check_runner(&dir, "slow", REF_S * 6.6, &b);
+    assert_eq!(
+        code, 3,
+        "a 6.6x runner (run 52013933140) must be refused:\n{text}"
+    );
+    assert!(
+        text.contains("SLOW-RUNNER"),
+        "the refusal is classified:\n{text}"
+    );
+    assert!(
+        text.contains("NOT measured"),
+        "the refusal says nothing was measured:\n{text}"
+    );
+    let (code, _) = check_runner(&dir, "edge", REF_S * 2.5, &b);
+    assert_eq!(
+        code, 0,
+        "exactly the limit passes; only above it is refused"
+    );
+    // A budget with no limit has nothing to check against: a refusal, not a pass.
+    let mut none = b.clone();
+    none.as_object_mut().unwrap().remove("max_runner_slowdown");
+    let (code, text) = check_runner(&dir, "nolimit", REF_S, &none);
+    assert_ne!(code, 0, "--check-runner without a limit must fail:\n{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The committed budget carries the slow-runner limit, and it lies between the
+/// slowest healthy runner measured (1.68 x) and the one that timed out (6.6 x).
+#[test]
+fn the_committed_budget_bounds_the_runner_slowdown() {
+    let text = std::fs::read_to_string(repo_root().join("docs/perf/build-budget.json"))
+        .expect("read docs/perf/build-budget.json");
+    let b: Value = serde_json::from_str(&text).expect("the budget parses");
+    let limit = b["max_runner_slowdown"]
+        .as_f64()
+        .expect("docs/perf/build-budget.json has max_runner_slowdown (#500)");
+    assert!(
+        (1.68..6.6).contains(&limit),
+        "max_runner_slowdown {limit} must pass the slowest healthy runner (1.68 x) and stop run 52013933140 (6.6 x)"
+    );
+}

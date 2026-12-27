@@ -2131,6 +2131,9 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             .unwrap_or_default();
         let mut slices: Vec<(u32, u32, String)> = Vec::new();
         let mut heavy_legs: std::collections::BTreeSet<String> = Default::default();
+        // The heavy tests split over legs of their own (`-E "$SKY_HEAVY_TESTS"
+        // --partition slice:k/H`): every k in 1..=H once, like the slices.
+        let mut heavy_slices: Vec<(u32, u32, String)> = Vec::new();
         let mut sliced_without_heavy: std::collections::BTreeSet<String> = Default::default();
         for (name, job) in jobs {
             let name = name.as_str();
@@ -2150,8 +2153,25 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
                     }
                     // The heavy leg: exactly the tests the slices leave out
                     // (`-E "$SKY_HEAVY_TESTS"` beside `-E "not ($SKY_HEAVY_TESTS)"`).
-                    if line.contains(r#"-E "$SKY_HEAVY_TESTS""#) && !line.contains("--partition") {
-                        heavy_legs.insert(name.to_string());
+                    if line.contains(r#"-E "$SKY_HEAVY_TESTS""#) {
+                        let toks: Vec<&str> = line.split_whitespace().collect();
+                        match toks.iter().position(|t| *t == "--partition") {
+                            None => {
+                                heavy_legs.insert(name.to_string());
+                            }
+                            Some(i) => {
+                                let (k, h) = toks[i + 1]
+                                    .strip_prefix("slice:")
+                                    .and_then(|r| r.split_once('/'))
+                                    .unwrap_or_else(|| panic!("{file}: `{name}` splits the heavy tests with `{}`; use `slice:k/H`", toks[i + 1]));
+                                heavy_slices.push((
+                                    k.parse().expect("k"),
+                                    h.parse().expect("H"),
+                                    name.to_string(),
+                                ));
+                                heavy_legs.insert(name.to_string());
+                            }
+                        }
                         continue;
                     }
                     if line.contains(r#"not ($SKY_HEAVY_TESTS)"#) {
@@ -2183,13 +2203,52 @@ fn every_sky_nextest_split_runs_every_slice_once_in_a_gating_job() {
             !slices.is_empty(),
             "{file}: no sliced sky nextest run found — the parse is wrong"
         );
-        // Slices that leave the heavy tests out need the heavy leg in the same
-        // job, so together they run every test once.
-        for j in &sliced_without_heavy {
+        // Slices that leave the heavy tests out need a heavy leg that runs
+        // them, gated, under the SAME filter: one workflow-level definition
+        // that no job overrides.
+        if !sliced_without_heavy.is_empty() {
             assert!(
-                heavy_legs.contains(j),
-                "{file}: `{j}`'s slices leave out $SKY_HEAVY_TESTS but no leg runs them"
+                heavy_legs.iter().any(|j| gating.contains(j)),
+                "{file}: {sliced_without_heavy:?} leave out $SKY_HEAVY_TESTS but no gating leg runs them (legs: {heavy_legs:?})"
             );
+            assert!(
+                doc["env"]["SKY_HEAVY_TESTS"]
+                    .as_str()
+                    .is_some_and(|v| !v.trim().is_empty()),
+                "{file}: SKY_HEAVY_TESTS must be defined once, in the workflow-level `env`"
+            );
+            for j in sliced_without_heavy.iter().chain(heavy_legs.iter()) {
+                assert!(
+                    jobs[j.as_str()]["env"]["SKY_HEAVY_TESTS"].is_null()
+                        && jobs[j.as_str()]["steps"].as_array().into_iter().flatten().all(|s| s["env"]["SKY_HEAVY_TESTS"].is_null()),
+                    "{file}: `{j}` redefines SKY_HEAVY_TESTS; the slices and the heavy legs must read one definition"
+                );
+            }
+            if !heavy_slices.is_empty() {
+                let h = heavy_slices[0].1;
+                let mut ks: Vec<u32> = heavy_slices
+                    .iter()
+                    .map(|(k, m, _)| {
+                        assert_eq!(
+                            *m, h,
+                            "{file}: heavy slices disagree on H: {heavy_slices:?}"
+                        );
+                        *k
+                    })
+                    .collect();
+                ks.sort();
+                assert_eq!(
+                    ks,
+                    (1..=h).collect::<Vec<u32>>(),
+                    "{file}: heavy slices must be 1..={h}, each exactly once: {heavy_slices:?}"
+                );
+                for (_, _, j) in &heavy_slices {
+                    assert!(
+                        gating.contains(j),
+                        "{file}: heavy slice job `{j}` is not in `{fan_in}: needs:`"
+                    );
+                }
+            }
         }
         let n = slices[0].1;
         assert!(

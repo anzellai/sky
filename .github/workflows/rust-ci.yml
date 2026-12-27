@@ -100,6 +100,36 @@ env:
   # space, it evicts every other cache entry (including the cargo ones) and
   # silently makes every job cache-cold.
   GO_CACHE_BUDGET_MB: '2048'
+  # The sky tests measured at 140 s or more (rust-ci runs 52023773742,
+  # 52038072228 and 52124894297, the max of the three). `test-sky` runs every
+  # OTHER sky test in 13 slices (`-E "not ($SKY_HEAVY_TESTS)" --partition
+  # slice:k/13`) and
+  # `test-sky-heavy` runs exactly these in 4 slices (`-E "$SKY_HEAVY_TESTS"
+  # --partition slice:k/4`), so together they run the whole list once
+  # (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`). One
+  # definition, here, for both jobs. Under `slice:k/16` alone a leg drew three
+  # of them (254 + 223 + 194 s) and took 430 s of test time against 180 s for
+  # the lightest. Run 4 at a time in their own legs they took 116-225 s per
+  # leg (run 52124894297), so the 13 slices carry the rest. A renamed test
+  # drops out of this filter and so runs in a slice: never in no leg.
+  SKY_HEAVY_TESTS: >-
+    (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
+    | (binary(ai_device_flow) & test(=a_web_app_build_splits_the_device_kernels_and_serves_the_offer))
+    | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
+    | (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
+    | (binary(auto_codec_flow) & test(=generated_decoder_survives_native_fuzzing))
+    | (binary(build_stamp_flow) & test(=archive_build_with_ci_sha_then_plain_go_build_reports_the_commit))
+    | (binary(build_stamp_flow) & test(=overrides_and_user_ldflags_take_precedence))
+    | (binary(db_check_flow) & test(=sqlite_ledger_states_and_write_matches_gen))
+    | (binary(go_build_cache_flow) & test(=every_go_build_trims_paths))
+    | (binary(hof_dispatch_shape) & test(=hof_callback_costs_no_reflect_allocation_per_element))
+    | (binary(hof_dispatch_shape) & test(=list_hof_over_a_known_element_type_does_not_allocate_per_element))
+    | (binary(pinned_repros_flow) & test(=every_pinned_repro_builds_and_prints_its_expected_stdout))
+    | (binary(recursion_depth_guard_flow) & test(=every_emitted_frame_is_at_most_64_kib))
+    | (binary(recursion_depth_guard_flow) & test(=every_measured_recursion_frame_fits_the_limit))
+    | (binary(spa_lowering_error_flow) & test(=check_and_build_agree_wherever_the_lowering_error_sits))
+    | (binary(spa_split_front_end_memory) & test(=large_spa_split_front_end_memory))
+    | (binary(stdlib_type_name_capture_flow) & test(=a_project_type_named_like_any_stdlib_type_never_captures_a_stdlib_value))
 
 defaults:
   run:
@@ -593,8 +623,25 @@ jobs:
           workspaces: rust
           shared-key: sky-linux
           save-if: 'false'
+      # The archive held 4.0 GB of binaries, 90 % of it DWARF (the sky binary:
+      # 380 MB, 38 MB without), and each leg wrote all of it to disk before
+      # its first test: 8-15 s on most runners, 190 s on one (rust-ci run
+      # 52023773742, leg 1). The build below is the one the archive step
+      # reuses (same `cargo test --no-run` flags, so it is fresh and links
+      # nothing again); its test executables lose their debug sections and
+      # keep their symbols, so a panic still names its function and its
+      # file:line (that comes from the panic location, not from DWARF).
+      #
+      # The workspace crates are compiled with no debug info at all
+      # (scripts/ci/test-archive-cargo-config.sh): it is stripped below
+      # anyway, and those crates are rebuilt in every run (rust-cache keeps
+      # only the dependencies), so the cached dependencies stay fresh.
+      - name: Build the sky crate's tests
+        run: cargo test -p sky --locked --no-run $(bash ../scripts/ci/test-archive-cargo-config.sh) --message-format=json-render-diagnostics > "$RUNNER_TEMP/sky-tests-build.jsonl"
+      - name: Drop the debug sections from the test executables
+        run: bash ../scripts/ci/strip-test-executables.sh "$RUNNER_TEMP/sky-tests-build.jsonl"
       - name: Archive the sky crate's tests (nextest)
-        run: cargo nextest archive -p sky --locked --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
+        run: cargo nextest archive -p sky --locked $(bash ../scripts/ci/test-archive-cargo-config.sh) --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
       - name: Retain the test archive for this run's slices
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -604,12 +651,13 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # ── test-sky: the sky crate's tests, in 16 nextest slices of one archive ──
-  # Each leg runs every test whose index in the archive's list is k of 16
-  # (`--partition slice:k/16`; 12 legs ran 8 min each after a 5 min archive
-  # build, rust-ci run 52000425109), so the legs together run the whole list once
-  # (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`). No leg
-  # compiles: the archive is from `build-tests` in this run.
+  # ── test-sky: the sky crate's tests, in 13 nextest slices of one archive ──
+  # Each leg runs every test outside $SKY_HEAVY_TESTS whose index in the
+  # archive's list is k of 13 (`--partition slice:k/13`); `test-sky-heavy`
+  # runs the heavy tests. 16 slices plus one heavy leg was 17 legs on top of
+  # 36 other Linux jobs, over the ~40 jobs GitHub runs at once, so legs queued
+  # up to 2.4 min (rust-ci run 52023773742). No leg compiles: the archive is
+  # from `build-tests` in this run.
   test-sky:
     needs: [plan, build-tests]
     if: needs.plan.outputs.linux == 'true'
@@ -617,7 +665,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', 'heavy']
+        slice: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13']
     outputs:
       # ci-green reads this (T1 tier budget): `warm` on an exact Go cache hit,
       # else `cold:<key>`. See T1_COLD_CEILING_SECONDS.
@@ -670,22 +718,72 @@ jobs:
       # sky is a BIN-ONLY crate (no lib target), so it has no doctests — `cargo
       # test -p sky` never ran any, and nextest (unit + integration) covers
       # exactly what the old `cargo test -p sky` did.
-      # The four longest sky tests (4-5 min each: rust-ci run 52007688907)
-      # run in their own leg (`heavy`), so the slice that happens to draw two
-      # of them no longer sets the job's wall time. The 16 slices run every
-      # other test: `-E "not (...)"` with the same filter, so the 17 legs run
-      # the whole list once (`every_sky_nextest_split_runs_every_slice_once_in_a_gating_job`).
-      - name: Tests — sky crate leg ${{ matrix.slice }} of 16 slices + heavy (nextest archive; postgres-live + integration)
+      - name: Tests — sky crate slice ${{ matrix.slice }} of 13, without the heavy tests (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-          SKY_HEAVY_TESTS: test(=large_spa_split_front_end_memory) | test(=the_vulnerable_fixture_app_fails_the_audit) | test(=overrides_and_user_ldflags_take_precedence) | test(=generated_decoder_survives_native_fuzzing)
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/13 -E "not ($SKY_HEAVY_TESTS)"
+      - name: Bound the Go caches before save
+        if: always()
+        working-directory: .
+        run: bash scripts/ci/bound-go-cache.sh
+
+  # ── test-sky-heavy: the sky tests measured at 140 s or more, in 4 slices ──
+  # The same archive and the same steps as `test-sky`; each leg runs the heavy
+  # tests whose index in the filtered list is k of 4 (about 4 each, 730-860 s
+  # of test time per leg on the runs that measured them). They run 4 at a time
+  # on the 4 cores, so a leg takes about as long as its longest test.
+  test-sky-heavy:
+    needs: [plan, build-tests]
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ['1', '2', '3', '4']
+    outputs:
+      go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
+    timeout-minutes: 45
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      - name: Cache Go build + module cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-linux-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-linux-
+      - name: PostgreSQL + sqlite3 for the live tests
         run: |
           set -euo pipefail
-          if [ "${{ matrix.slice }}" = heavy ]; then
-            cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite -E "$SKY_HEAVY_TESTS"
-          else
-            cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/16 -E "not ($SKY_HEAVY_TESTS)"
-          fi
+          bash "$GITHUB_WORKSPACE/scripts/ci/resolve-postgres.sh"
+          bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" sqlite3 brotli
+      - name: Install cargo-nextest (prebuilt binary)
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sky-tests-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archive
+      - name: Tests — sky crate heavy slice ${{ matrix.slice }} of 4 (nextest archive; postgres-live + integration)
+        env:
+          SKY_LIVE_TESTS: require
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/4 -E "$SKY_HEAVY_TESTS"
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -1801,6 +1899,14 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         working-directory: .
         run: bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" brotli jq time
+      # A runner too slow to finish the measure in this job's timeout fails
+      # here in about a minute, classified SLOW-RUNNER (#500), before the
+      # release build. The budget is a ratio, so it passes a slow runner, but
+      # the job's wall time grows with the runner.
+      - name: Is this runner fast enough to measure? (reference workload vs the budget)
+        if: steps.paths.outputs.run == 'true'
+        working-directory: .
+        run: bash scripts/ci/check-runner-speed.sh docs/perf/build-budget.json
       - name: Build and install the compiler (sky-out/sky)
         if: steps.paths.outputs.run == 'true'
         working-directory: .
@@ -1850,9 +1956,12 @@ jobs:
     # the runner: rust-ci run 52013933140 drew a runner 5.8x slower than usual
     # (the reference workload took 60.9 s, against 10.5 s in run 52005899093;
     # the release build 14.6 min against 2.4) and was cancelled at 40 min in
-    # its second rep (#500). 70 holds three reps on such a runner; a normal
-    # run takes 10-14 min.
-    timeout-minutes: 70
+    # its second rep (#500). The runner check before the build now refuses a
+    # runner whose reference is above 2.5x the budget's (max_runner_slowdown
+    # in docs/perf/build-budget.json), and the measure re-checks each rep, so
+    # no admitted runner is slower than 2.5x. A normal run takes 10 min; 40
+    # holds a 2.5x runner with a cache-cold release build, as for build-perf.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1922,6 +2031,14 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         working-directory: .
         run: bash "$GITHUB_WORKSPACE/scripts/ci/ensure-tools.sh" brotli jq time
+      # A runner too slow to finish the measure in this job's timeout fails
+      # here in about a minute, classified SLOW-RUNNER (#500), before the
+      # release build. The budget is a ratio, so it passes a slow runner, but
+      # the job's wall time grows with the runner.
+      - name: Is this runner fast enough to measure? (reference workload vs the budget)
+        if: steps.paths.outputs.run == 'true'
+        working-directory: .
+        run: bash scripts/ci/check-runner-speed.sh docs/perf/build-budget.json
       - name: Build and install the compiler (sky-out/sky)
         if: steps.paths.outputs.run == 'true'
         working-directory: .
@@ -2490,8 +2607,6 @@ jobs:
       # (macos-runtime), conformance, and the `project` crate's unit tests,
       # which hold `cfg(target_os = "macos")` code (timings, child exit,
       # memory).
-      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
-        run: cargo test -p project --lib --locked
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2677,6 +2792,12 @@ jobs:
           cargo build --release -p sky --locked
           source ../scripts/lib/cargo-target.sh
           SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh
+      # Here, not in macos-determinism: that job ran a 294 s workspace build,
+      # repro shard 0 (358 s) and these tests (108 s compile, 141 s run) for
+      # 16.5 min, the longest macOS job on a push to main (rust-ci run
+      # 52038072228); this one ran 5.5 min.
+      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
+        run: cargo test -p project --lib --locked
 
   # ── Std.Ai: the real managed engine, zero configuration ─────────────────
   # ai_local_live.rs builds a Sky program whose code names only the pinned
@@ -3098,6 +3219,7 @@ jobs:
       - test-rest
       - test-rest-3
       - test-sky
+      - test-sky-heavy
       - runtime-rt
       - parity-accept
       - parity-reject
@@ -3200,10 +3322,10 @@ jobs:
           # REST-API name contains a space (a `matrix` leg reports as
           # `name (leg)`) could never match one. That is why the licence gate is
           # two explicitly-named jobs rather than one two-legged matrix.
-          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 test-rest-3 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 build-tests test-sky runtime-rt licence-gate-linux'
+          SETUP_INDEPENDENT_JOBS: 'leak-gate supply-chain no-session-links test-ty test-ty-2 test-rest test-rest-2 test-rest-3 parity-accept parity-reject repro repro-2 codegen-build behaviour-docs config-gates config-gates-2 lsp-fuzz integration-postgres integration-postgres-2 integration-postgres-3 ai-local-live ai-train-live build-perf build-perf-2 build-corpus build-corpus-2 build-corpus-3 build-corpus-4 erasure-fuzz erasure-fuzz-2 build-tests test-sky test-sky-heavy runtime-rt licence-gate-linux'
           # `plan` is the tier's root (a few seconds): every job needs it.
           IGNORE_JOBS: 'ci-green plan'
-          CHAIN_JOBS: 'build-tests>test-sky'
+          CHAIN_JOBS: 'build-tests>test-sky build-tests>test-sky-heavy'
           MACOS_JOBS: 'macos-determinism macos-determinism-2 macos-runtime macos-conformance ai-train-mlx-live'
         run: |
           set -euo pipefail
