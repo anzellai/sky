@@ -16,4 +16,4 @@ jobs:
       issues: read
       # Used only on public repositories, where the scan uploads SARIF to code scanning.
       security-events: write
-    uses: anzellai/piv/.github/workflows/piv.yml@6bdce9834921780482ab50d6a3dc0eb8a297b1c4 # v1.0.0
+    uses: anzellai/piv/.github/workflows/piv.yml@51c9223edc9a2df4d49e365a357cfcdc8f3f18a9 # v1.1.0

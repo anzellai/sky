@@ -93,7 +93,8 @@ Stop after three rounds and ask the owner.
 - Write the failing test first.
 - Make it pass.
 - Break each rule once on purpose, and see its test fail. This proves the test can fail.
-- Keep each commit small. Use a Conventional Commits title of 72 characters or fewer.
+- Keep each commit small. Use a Conventional Commits title of 100 characters or fewer, or
+  the repository's own `title_max`.
 
 ### 6. Final review (R1 and R2)
 
@@ -161,7 +162,7 @@ The `piv / rules` job runs these checks. Each has a passing and a failing fixtur
 | Check | What fails it |
 | ----- | ------------- |
 | `tier` | Nothing. It computes the tier for the others. A bad `piv.toml` on the base fails the run. |
-| `commit-title` | A commit or pull request title that is not Conventional Commits, or is over 72 characters. |
+| `commit-title` | A commit or pull request title that is not Conventional Commits, or is longer than `title_max`, 100 by default. |
 | `plan` | An R1 or R2 pull request with no plan, or a plan that lacks a section. |
 | `review-record` | An R1 or R2 pull request with no matching final record, or an R2 one with no design record. |
 | `managed-files` | `.piv/PIV.md` or the `AGENTS.md` pointer block differs from the kit. |
@@ -195,6 +196,7 @@ dir = "docs/plans"
 [checks]
 off = ["personal-mail"]      # hard checks cannot be listed here
 prose = true
+title_max = 100              # longest title, 50 to 200
 
 [secrets]
 allow = ["examples/**/.env.test"]
