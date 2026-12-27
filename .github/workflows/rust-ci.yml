@@ -2598,8 +2598,6 @@ jobs:
       # (macos-runtime), conformance, and the `project` crate's unit tests,
       # which hold `cfg(target_os = "macos")` code (timings, child exit,
       # memory).
-      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
-        run: cargo test -p project --lib --locked
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2785,6 +2783,12 @@ jobs:
           cargo build --release -p sky --locked
           source ../scripts/lib/cargo-target.sh
           SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh
+      # Here, not in macos-determinism: that job ran a 294 s workspace build,
+      # repro shard 0 (358 s) and these tests (108 s compile, 141 s run) for
+      # 16.5 min, the longest macOS job on a push to main (rust-ci run
+      # 52038072228); this one ran 5.5 min.
+      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
+        run: cargo test -p project --lib --locked
 
   # ── Std.Ai: the real managed engine, zero configuration ─────────────────
   # ai_local_live.rs builds a Sky program whose code names only the pinned
