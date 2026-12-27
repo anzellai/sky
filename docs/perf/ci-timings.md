@@ -65,3 +65,39 @@ span shows.
 
 When a release check and a pull request run share the runners, both are
 slower: the measured runs above were all taken that way.
+
+## Compiler-only pull request under 15 minutes (ci/pr-under-15)
+
+Three probe runs of one compiler-only change (a comment in
+`rust/crates/ty`), each with no other run of this repository in flight.
+"Wall" is from the run's creation to its last job.
+
+| Run | Change on top of v0.35.1 | Wall | Job-minutes | Slowest job |
+|---|---|---|---|---|
+| [52023773742](https://github.com/anzellai/sky/actions/runs/52023773742) | none (v0.35.1 baseline) | 16.1 min | 372 (53 jobs) | sky slice 14, 8.5 min after waiting until minute 7.2 |
+| [52124894297](https://github.com/anzellai/sky/actions/runs/52124894297) | 12 sky slices + 4 heavy legs, stripped test archive | 14.6 min | 347 (52 jobs) | sky slice 11, 8.0 min |
+| [52127264067](https://github.com/anzellai/sky/actions/runs/52127264067) | + 13 slices, archive crates built with `debug=0` | 15.1 min | 359 (53 jobs) | test-ty, 14.5 min (one 763 s test) |
+| [52130100324](https://github.com/anzellai/sky/actions/runs/52130100324) | + that test checks its programs on one worker per core | 14.4 min | 358 (53 jobs) | test-sky-heavy 1, 9.4 min (a runner that took 176 s to download a 90 MB artifact) |
+
+What each change did, measured in these runs:
+
+- The sky test archive was 844 MB of zstd holding 4.0 GB of binaries, 90 %
+  of it DWARF. Stripped of debug sections it is 90 MB (3793 MiB to 352 MiB
+  of binaries); a leg extracts it in under 1 s (8-15 s before, 190 s on one
+  runner). `build-tests` builds in 3 min 27 s with `debug=0` for the
+  workspace crates, against 5 min 5 s with full debug info in run
+  52124894297, and the archive step after it relinks nothing (0.13 s).
+- The sky tests measured at 140 s or more run in `test-sky-heavy` (4 legs);
+  every other sky test runs in 13 slices. The longest leg went from 430 s of
+  test time to 293 s.
+- `checker_diagnostics_match_owned_schemes` alone took 520-763 s and set
+  `test-ty`'s length (up to 14.5 min). Checked on one worker per core, test-ty
+  took 7.9 min.
+
+What still sets the wall on a free runner: `build-perf-2` (9.6-13.7 min,
+three repetitions of the web:app build measure, which scale with the
+runner), `config-gates-2` (the shared-world gate, about 9.5 min after a
+3 min compiler build), `lsp-fuzz` (the Neovim parity gate) and `test-ty-2`
+(the ty integration test binaries, run one after another by `cargo test`),
+each 10-13.7 min. A runner with slow disk or network adds minutes to
+whichever job draws it.
