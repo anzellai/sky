@@ -1792,10 +1792,19 @@ jobs:
   # go_floor.rs SECURE_FLOOR). GOTOOLCHAIN=local keeps Go from switching to the
   # toolchain line's release. tests/workflows_parse.rs holds both rules.
   gate-stress:
+    # The macOS leg runs as two jobs: the stress runs (x40 and x15, about
+    # 14 min) and the plain rt tests (about 10 min), not one of 26 min
+    # (release run 52162795310).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            part: stress
+          - os: macos-latest
+            part: stress
+          - os: macos-latest
+            part: rt
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -1810,11 +1819,13 @@ jobs:
         with:
           node-version: '22'
       - name: Timing-dependent rt tests x40 under -race, GOMAXPROCS=2
+        if: matrix.part == 'stress'
         run: bash scripts/ci/go-test-stress.sh 40 2
       - name: Timing-dependent rt tests x15 under -race, GOMAXPROCS=1
+        if: matrix.part == 'stress'
         run: bash scripts/ci/go-test-stress.sh 15 1
       - name: rt tests on macOS (the release's second-platform Go runtime leg)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.part == 'rt'
         working-directory: runtime-go
         env:
           SKY_LIVE_TESTS: skip
