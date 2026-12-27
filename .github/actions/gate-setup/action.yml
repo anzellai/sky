@@ -69,9 +69,7 @@ runs:
       shell: bash
       run: bash scripts/ci/reclaim-runner-disk.sh
 
-    - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      with:
-        toolchain: stable
+    - uses: ./.github/actions/rust-toolchain
 
     # Pin the Go toolchain (the same reason the build job does): the gates shell
     # out to a real `go build`, and an unpinned toolchain silently tests
