@@ -2152,6 +2152,10 @@ Image.reduceFrames 2 upload
 **Limits.** Every function that decodes reads the header first and refuses,
 before decoding anything, an image over 100 megapixels, an animated GIF of more
 than 1,000 frames, or one of more than 250 million pixels over all its frames.
+The work is bounded by the same limits: a downscale reads each source pixel
+once (a block average to a few times the target size, then CatmullRom), so a
+small file that declares a large image cannot cost more than the image the
+limits allow.
 The refusal is `InvalidInput` in the domain `"image"` with the code
 `too_many_pixels`, `too_many_frames` or `too_many_frame_pixels` and the
 attributes `limit` and `value`. `dimensions` and `frames` read the header only

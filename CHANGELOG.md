@@ -16,6 +16,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **Std.Image: a small GIF with a huge logical screen no longer costs seconds
+  of CPU (#503).** A 90-byte GIF that declares an 8448 x 7673 screen with two
+  2 x 2 frames sits inside the decode limits, and each resize read all 130
+  million composed pixels through CatmullRom's wide downscale kernel: 7 to
+  14 s of CPU for one fuzz input. A downscale now first averages whole blocks
+  of pixels (premultiplied, one read of each source pixel) to between two and
+  four times the target size, then runs CatmullRom. The result matches a direct CatmullRom within a
+  few levels per channel. `trim` and `toAlpha` read the pixels directly instead of through a
+  call per pixel, and a still output of a GIF composes its frame with no copy
+  of the screen. A 100 megapixel resize takes about 0.3 s instead of 1.1 s,
+  and the reproduction from the issue runs in 1.4 s instead of 6 s. The
+  limits do not change. The input is a `FuzzImage` seed, so `go test` runs
+  it on every change.
+
 ## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
 
 ### Fixed

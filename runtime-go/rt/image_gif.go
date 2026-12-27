@@ -251,7 +251,7 @@ func newGifComposer(w, h int) *gifComposer {
 
 // compose draws a frame (its opaque pixels) and returns a copy of the
 // screen; the frame's disposal is applied to the screen afterwards.
-func (c *gifComposer) compose(frame *image.Paletted, disposal byte) *image.NRGBA {
+func (c *gifComposer) compose(frame *image.Paletted, disposal byte, last bool) *image.NRGBA {
 	r := frame.Rect.Intersect(c.screen.Rect)
 	if disposal == gifDisposalPrevious {
 		c.saved = image.NewNRGBA(r)
@@ -277,6 +277,11 @@ func (c *gifComposer) compose(frame *image.Paletted, disposal byte) *image.NRGBA
 			d := dst[4*x : 4*x+4 : 4*x+4]
 			d[0], d[1], d[2], d[3] = col.R, col.G, col.B, col.A
 		}
+	}
+	if last {
+		// No frame follows: the screen itself is the answer, with no copy
+		// and no disposal (#503: a still output of a GIF composes once).
+		return c.screen
 	}
 	out := image.NewNRGBA(c.screen.Rect)
 	copy(out.Pix, c.screen.Pix)
@@ -309,7 +314,7 @@ func gifEachFrame(op string, data []byte, s *gifScanResult, fn func(i int, compo
 			return Err[any, any](ErrInvalidInput(op + ": not a decodable GIF: frame " +
 				strconv.Itoa(i+1) + ": " + err.Error()))
 		}
-		if bad := fn(i, c.compose(frame, s.frames[i].disposal)); bad != nil {
+		if bad := fn(i, c.compose(frame, s.frames[i].disposal, i == len(s.frames)-1)); bad != nil {
 			return bad
 		}
 	}
