@@ -73,6 +73,17 @@
 #                   the same check to each reference it times.
 #   --reference-wall S  with --check-runner: classify S seconds instead of
 #                   measuring (the test seam for the check)
+#   --shard K/N     with --budget: measure only part K (0-based) of N of this
+#                   platform's budgeted cases (the sorted case ids, the part
+#                   before the "/": every id whose index mod N is K) and
+#                   require every budgeted key of those cases. The N parts
+#                   together are the budget's whole case list, so N jobs with
+#                   K = 0..N-1 measure exactly what one full run measures,
+#                   each against its own reference workload. A case of
+#                   --cases that is in another part is not built. The
+#                   BENCH_SHARD variable gives the same K/N when there is no
+#                   --shard (CI sets it from the job matrix, so the command is
+#                   the nightly's own).
 #   --report FILE   measure nothing; compare / write the budget from a report
 #                   an earlier run wrote with --out
 #   --sky / --tree  measure another compiler; it must be fresh for --tree (the
@@ -103,6 +114,7 @@ WRITE_BUDGET=""
 WORK=""
 FROM_REPORT=""
 BUDGET_SUBSET=0
+SHARD="${BENCH_SHARD:-}"
 CHECK_RUNNER=0
 REFERENCE_WALL=""
 BUILD_TIMEOUT="${BENCH_BUILD_TIMEOUT:-3600}"
@@ -121,6 +133,7 @@ while [ "$#" -gt 0 ]; do
         --work) WORK="$2"; shift 2 ;;
         --report) FROM_REPORT="$2"; shift 2 ;;
         --budget-subset) BUDGET_SUBSET=1; shift ;;
+        --shard) SHARD="$2"; shift 2 ;;
         --check-runner) CHECK_RUNNER=1; shift ;;
         --reference-wall) REFERENCE_WALL="$2"; shift 2 ;;
         -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
@@ -132,6 +145,17 @@ require_tool jq "install jq (apt-get install jq / brew install jq)"
 if [ "$CHECK_RUNNER" = 1 ] && [ -z "$BUDGET" ]; then
     echo "bench-build: --check-runner needs --budget (the reference it compares with)" >&2
     exit 2
+fi
+if [ -n "$SHARD" ]; then
+    if ! [[ "$SHARD" =~ ^([0-9]+)/([0-9]+)$ ]] \
+        || [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
+        echo "bench-build: --shard wants K/N with 0 <= K < N, got '$SHARD'" >&2
+        exit 2
+    fi
+    if [ -z "$BUDGET" ] || [ "$BUDGET_SUBSET" = 1 ]; then
+        echo "bench-build: --shard needs --budget (the case list it splits) and no --budget-subset" >&2
+        exit 2
+    fi
 fi
 if [ -n "$REFERENCE_WALL" ] && [ "$CHECK_RUNNER" = 0 ]; then
     echo "bench-build: --reference-wall is only valid with --check-runner" >&2
@@ -346,6 +370,7 @@ fi
 run_case() {
     local case_id="$1" pristine="$2" edit_file="$3" edit_from="$4" edit_to="$5"
     shift 6
+    in_shard "$case_id" || return 0
     local rep=1
     while [ "$rep" -le "$REPS" ]; do
         local base="$WORK/r$rep/$case_id"
@@ -377,6 +402,27 @@ run_case() {
 }
 
 # ---- the cases ---------------------------------------------------------------
+
+# SHARD_IDS: the case ids this part measures (--shard), from the budget's
+# sorted case list for this platform. Empty when there is no --shard.
+SHARD_IDS=""
+if [ -n "$SHARD" ]; then
+    k="${SHARD%/*}" n="${SHARD#*/}"
+    SHARD_IDS="$(jq -r --arg p "$PLATFORM" --argjson k "$k" --argjson n "$n" '
+        [.platforms[$p].budget // {} | keys[] | split("/")[0]] | unique
+        | to_entries | map(select(.key % $n == $k) | .value) | join(" ")' "$BUDGET")"
+    if [ -z "$SHARD_IDS" ]; then
+        echo "FAIL: --shard $SHARD: the $PLATFORM budget in $BUDGET has no case in this part" >&2
+        exit 1
+    fi
+    echo "bench-build: --shard $SHARD measures: $SHARD_IDS"
+fi
+# in_shard <case-id>: true when this run measures that case.
+in_shard() {
+    [ -z "$SHARD_IDS" ] && return 0
+    case " $SHARD_IDS " in *" $1 "*) return 0 ;; esac
+    return 1
+}
 
 # Environment assignments every timed build of the current case gets.
 CASE_ENVS=()
@@ -417,6 +463,7 @@ measure_cases() {
                 done
                 ;;
             skyshop)
+                in_shard skyshop-web || continue
                 shop="$WORK/src-skyshop"
                 copy_project "$ROOT/examples/13-skyshop" "$shop"
                 rm -rf "$shop/.skydeps" "$shop/sky-ffi"
@@ -534,7 +581,7 @@ fi
 # RSS does not depend on the CPU's speed and stays absolute.
 if [ -n "$BUDGET" ]; then
     verdict="$(jq -r --slurpfile r "$REPORT" --arg platform "$PLATFORM" \
-        --argjson subset "$BUDGET_SUBSET" '
+        --argjson subset "$BUDGET_SUBSET" --arg shard "$SHARD_IDS" '
         (.factor // 1.5) as $f
         | (.slack_s // 0) as $ss
         | (.slack_bytes // 0) as $sb
@@ -555,6 +602,8 @@ if [ -n "$BUDGET" ]; then
             | ($p.budget | to_entries
                | if $subset == 1 then map(select((.key | split("/")[0]) as $c
                                                  | $measured | index($c)))
+                 elif $shard != "" then map(select((.key | split("/")[0]) as $c
+                                                 | $shard | split(" ") | index($c)))
                  else . end) as $entries
             | if $subset == 1 and ($entries | length) == 0 then
                 "NO-CASE: --budget-subset, but this run measured no budgeted case"

@@ -4,17 +4,22 @@
   "method": "proof_s: time from a gate's `harness: proving` line to its last mutation line (baseline, mutated runs and rebuilds). suite_s: the `(Ns)` of its `harness: <gate> -> <State>` line. phases_s: the `harness: phases` lines. plan_*: the max over the runs times safety_factor, rounded up.",
   "safety_factor": 1.15,
   "runs": [
-    "51937605338"
+    "51937605338",
+    "52140678431"
   ],
   "gates": {
     "ai-device-blob-allowlist": {
       "proof_s": {
-        "51937605338": 39
+        "51937605338": 39,
+        "52140678431": 35
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -24,6 +29,12 @@
             "rebuild": 0,
             "mutated": 36,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 33,
+            "revert_rebuild": 0
           }
         }
       },
@@ -32,11 +43,15 @@
     },
     "ai-device-csp": {
       "proof_s": {
-        "51937605338": 1101
+        "51937605338": 1101,
+        "52140678431": 1096
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-ai-device-web"
+        ],
+        "52140678431": [
           "gate-ai-device-web"
         ]
       },
@@ -47,6 +62,12 @@
             "rebuild": 0,
             "mutated": 1004,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 10,
+            "rebuild": 0,
+            "mutated": 999,
+            "revert_rebuild": 0
           }
         }
       },
@@ -55,12 +76,16 @@
     },
     "ai-device-decide": {
       "proof_s": {
-        "51937605338": 32
+        "51937605338": 32,
+        "52140678431": 17
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-5"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
@@ -70,6 +95,12 @@
             "rebuild": 0,
             "mutated": 4,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 13,
+            "rebuild": 0,
+            "mutated": 3,
+            "revert_rebuild": 0
           }
         }
       },
@@ -78,12 +109,16 @@
     },
     "ai-device-digest": {
       "proof_s": {
-        "51937605338": 38
+        "51937605338": 38,
+        "52140678431": 35
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -93,6 +128,12 @@
             "rebuild": 0,
             "mutated": 36,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 33,
+            "revert_rebuild": 0
           }
         }
       },
@@ -101,11 +142,15 @@
     },
     "ai-device-ios-sim": {
       "proof_s": {
-        "51937605338": 374
+        "51937605338": 374,
+        "52140678431": 398
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-ai-device-native"
+        ],
+        "52140678431": [
           "gate-ai-device-native"
         ]
       },
@@ -116,20 +161,30 @@
             "rebuild": 1,
             "mutated": 219,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 176,
+            "rebuild": 1,
+            "mutated": 221,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 431,
+      "plan_proof_s": 458,
       "plan_suite_s": null
     },
     "ai-device-no-silent-fallback": {
       "proof_s": {
-        "51937605338": 30
+        "51937605338": 30,
+        "52140678431": 34
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -139,19 +194,29 @@
             "rebuild": 0,
             "mutated": 28,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 32,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 35,
+      "plan_proof_s": 40,
       "plan_suite_s": null
     },
     "ai-device-partition": {
       "proof_s": {
-        "51937605338": 271
+        "51937605338": 271,
+        "52140678431": 488
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-7"
+        ],
+        "52140678431": [
           "gate-falsifiers-7"
         ]
       },
@@ -162,19 +227,29 @@
             "rebuild": 75,
             "mutated": 115,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 301,
+            "rebuild": 75,
+            "mutated": 113,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 312,
+      "plan_proof_s": 562,
       "plan_suite_s": null
     },
     "ai-device-privacy": {
       "proof_s": {
-        "51937605338": 107
+        "51937605338": 107,
+        "52140678431": 109
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-ai-device-web"
+        ],
+        "52140678431": [
           "gate-ai-device-web"
         ]
       },
@@ -185,20 +260,30 @@
             "rebuild": 0,
             "mutated": 98,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 9,
+            "rebuild": 0,
+            "mutated": 100,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 124,
+      "plan_proof_s": 126,
       "plan_suite_s": null
     },
     "ai-serve-hot-load": {
       "proof_s": {
-        "51937605338": 39
+        "51937605338": 39,
+        "52140678431": 36
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -208,6 +293,12 @@
             "rebuild": 0,
             "mutated": 37,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 3,
+            "rebuild": 0,
+            "mutated": 34,
+            "revert_rebuild": 0
           }
         }
       },
@@ -216,12 +307,16 @@
     },
     "ai-stream-pieces": {
       "proof_s": {
-        "51937605338": 38
+        "51937605338": 38,
+        "52140678431": 35
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -231,6 +326,12 @@
             "rebuild": 0,
             "mutated": 36,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 33,
+            "revert_rebuild": 0
           }
         }
       },
@@ -239,12 +340,16 @@
     },
     "ai-train-exactly-once": {
       "proof_s": {
-        "51937605338": 36
+        "51937605338": 36,
+        "52140678431": 35
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -254,6 +359,12 @@
             "rebuild": 0,
             "mutated": 19,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 17,
+            "rebuild": 0,
+            "mutated": 18,
+            "revert_rebuild": 0
           }
         }
       },
@@ -262,12 +373,16 @@
     },
     "ai-train-resume": {
       "proof_s": {
-        "51937605338": 30
+        "51937605338": 30,
+        "52140678431": 34
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -277,20 +392,30 @@
             "rebuild": 0,
             "mutated": 28,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 33,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 35,
+      "plan_proof_s": 40,
       "plan_suite_s": null
     },
     "analytics-prune-errors-are-reported": {
       "proof_s": {
-        "51937605338": 117
+        "51937605338": 117,
+        "52140678431": 42
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -300,6 +425,12 @@
             "rebuild": 0,
             "mutated": 29,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 40,
+            "revert_rebuild": 0
           }
         }
       },
@@ -308,12 +439,16 @@
     },
     "analytics-retention-survives-a-panic": {
       "proof_s": {
-        "51937605338": 118
+        "51937605338": 118,
+        "52140678431": 133
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -323,20 +458,30 @@
             "rebuild": 0,
             "mutated": 41,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 88,
+            "rebuild": 0,
+            "mutated": 45,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 136,
+      "plan_proof_s": 153,
       "plan_suite_s": null
     },
     "apps-bundled": {
       "proof_s": {
-        "51937605338": 132
+        "51937605338": 132,
+        "52140678431": 61
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-13"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -346,6 +491,12 @@
             "rebuild": 0,
             "mutated": 8,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 20,
+            "rebuild": 0,
+            "mutated": 9,
+            "revert_rebuild": 0
           }
         }
       },
@@ -354,12 +505,16 @@
     },
     "apps-dispatch": {
       "proof_s": {
-        "51937605338": 191
+        "51937605338": 191,
+        "52140678431": 88
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-11"
+        ],
+        "52140678431": [
+          "gate-falsifiers-9"
         ]
       },
       "phases_s": {
@@ -369,6 +524,12 @@
             "rebuild": 0,
             "mutated": 46,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 17,
+            "rebuild": 0,
+            "mutated": 47,
+            "revert_rebuild": 0
           }
         }
       },
@@ -377,12 +538,16 @@
     },
     "apps-dispatch-destructive": {
       "proof_s": {
-        "51937605338": 4
+        "51937605338": 4,
+        "52140678431": 38
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-6"
         ]
       },
       "phases_s": {
@@ -392,19 +557,29 @@
             "rebuild": 0,
             "mutated": 0,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 5,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 5,
+      "plan_proof_s": 44,
       "plan_suite_s": null
     },
     "apps-dispatch-postgres": {
       "proof_s": {
-        "51937605338": 45
+        "51937605338": 45,
+        "52140678431": 53
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -415,20 +590,30 @@
             "rebuild": 0,
             "mutated": 22,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 27,
+            "rebuild": 0,
+            "mutated": 26,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 52,
+      "plan_proof_s": 61,
       "plan_suite_s": null
     },
     "apps-ffi-scale": {
       "proof_s": {
-        "51937605338": 528
+        "51937605338": 528,
+        "52140678431": 248
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-8"
+        ],
+        "52140678431": [
+          "gate-falsifiers-4"
         ]
       },
       "phases_s": {
@@ -438,6 +623,12 @@
             "rebuild": 0,
             "mutated": 121,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 150,
+            "rebuild": 0,
+            "mutated": 98,
+            "revert_rebuild": 0
           }
         }
       },
@@ -446,11 +637,15 @@
     },
     "apps-fieldbook": {
       "proof_s": {
-        "51937605338": 35
+        "51937605338": 35,
+        "52140678431": 41
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -461,19 +656,29 @@
             "rebuild": 0,
             "mutated": 3,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 4,
+            "rebuild": 0,
+            "mutated": 4,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 41,
+      "plan_proof_s": 48,
       "plan_suite_s": null
     },
     "apps-fleet": {
       "proof_s": {
-        "51937605338": 125
+        "51937605338": 125,
+        "52140678431": 130
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -484,20 +689,30 @@
             "rebuild": 28,
             "mutated": 77,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 20,
+            "rebuild": 33,
+            "mutated": 77,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 144,
+      "plan_proof_s": 150,
       "plan_suite_s": null
     },
     "apps-ledger": {
       "proof_s": {
-        "51937605338": 29
+        "51937605338": 29,
+        "52140678431": 40
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -507,19 +722,29 @@
             "rebuild": 0,
             "mutated": 13,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 27,
+            "rebuild": 0,
+            "mutated": 13,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 34,
+      "plan_proof_s": 46,
       "plan_suite_s": null
     },
     "apps-ledger-postgres": {
       "proof_s": {
-        "51937605338": 91
+        "51937605338": 91,
+        "52140678431": 106
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -530,20 +755,30 @@
             "rebuild": 0,
             "mutated": 13,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 16,
+            "rebuild": 0,
+            "mutated": 15,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 105,
+      "plan_proof_s": 122,
       "plan_suite_s": null
     },
     "apps-relay": {
       "proof_s": {
-        "51937605338": 25
+        "51937605338": 25,
+        "52140678431": 177
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-7"
+        ],
+        "52140678431": [
+          "gate-falsifiers-3"
         ]
       },
       "phases_s": {
@@ -553,6 +788,12 @@
             "rebuild": 0,
             "mutated": 8,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 18,
+            "rebuild": 0,
+            "mutated": 7,
+            "revert_rebuild": 0
           }
         },
         "apps-relay.disable-rate-limiting": {
@@ -561,20 +802,30 @@
             "rebuild": 0,
             "mutated": 8,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 18,
+            "rebuild": 0,
+            "mutated": 8,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 29,
+      "plan_proof_s": 204,
       "plan_suite_s": null
     },
     "build-growth-linear": {
       "proof_s": {
-        "51937605338": 458
+        "51937605338": 458,
+        "52140678431": 395
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-8"
+        ],
+        "52140678431": [
+          "gate-falsifiers-3"
         ]
       },
       "phases_s": {
@@ -584,6 +835,12 @@
             "rebuild": 75,
             "mutated": 131,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 173,
+            "rebuild": 55,
+            "mutated": 93,
+            "revert_rebuild": 0
           }
         }
       },
@@ -592,12 +849,16 @@
     },
     "build-new-dir-compiles-nothing": {
       "proof_s": {
-        "51937605338": 350
+        "51937605338": 350,
+        "52140678431": 434
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-11"
+        ],
+        "52140678431": [
+          "gate-falsifiers-5"
         ]
       },
       "phases_s": {
@@ -607,15 +868,22 @@
             "rebuild": 53,
             "mutated": 127,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 190,
+            "rebuild": 63,
+            "mutated": 155,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 403,
+      "plan_proof_s": 500,
       "plan_suite_s": null
     },
     "canary": {
       "proof_s": {
-        "51937605338": 0
+        "51937605338": 0,
+        "52140678431": 0
       },
       "suite_s": {},
       "jobs": {
@@ -641,11 +909,35 @@
           "gate-falsifiers-9",
           "gate-falsifiers-pg-1",
           "gate-leak"
+        ],
+        "52140678431": [
+          "gate-ai-device-native",
+          "gate-ai-device-web",
+          "gate-emit-diff",
+          "gate-falsifiers-1",
+          "gate-falsifiers-10",
+          "gate-falsifiers-11",
+          "gate-falsifiers-2",
+          "gate-falsifiers-3",
+          "gate-falsifiers-4",
+          "gate-falsifiers-5",
+          "gate-falsifiers-6",
+          "gate-falsifiers-7",
+          "gate-falsifiers-8",
+          "gate-falsifiers-9",
+          "gate-falsifiers-pg-1",
+          "gate-leak"
         ]
       },
       "phases_s": {
         "canary.noop": {
           "51937605338": {
+            "baseline": 0,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
             "baseline": 0,
             "rebuild": 0,
             "mutated": 0,
@@ -658,18 +950,28 @@
     },
     "cli-verbs": {
       "proof_s": {
-        "51937605338": 242
+        "51937605338": 242,
+        "52140678431": 192
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-7"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
         "cli-verbs.break-an-expectation": {
           "51937605338": {
             "baseline": 240,
+            "rebuild": 0,
+            "mutated": 1,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 165,
             "rebuild": 0,
             "mutated": 1,
             "revert_rebuild": 0
@@ -681,12 +983,16 @@
     },
     "config-matrix": {
       "proof_s": {
-        "51937605338": 208
+        "51937605338": 208,
+        "52140678431": 196
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-6"
+        ],
+        "52140678431": [
+          "gate-falsifiers-9"
         ]
       },
       "phases_s": {
@@ -696,6 +1002,12 @@
             "rebuild": 0,
             "mutated": 145,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 60,
+            "rebuild": 0,
+            "mutated": 136,
+            "revert_rebuild": 0
           }
         }
       },
@@ -704,17 +1016,27 @@
     },
     "config-migrate": {
       "proof_s": {
-        "51937605338": 0
+        "51937605338": 0,
+        "52140678431": 0
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-5"
+        ],
+        "52140678431": [
           "gate-falsifiers-5"
         ]
       },
       "phases_s": {
         "config-migrate.hide-a-real-legacy-key": {
           "51937605338": {
+            "baseline": 0,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
             "baseline": 0,
             "rebuild": 0,
             "mutated": 0,
@@ -727,17 +1049,27 @@
     },
     "config-migration": {
       "proof_s": {
-        "51937605338": 0
+        "51937605338": 0,
+        "52140678431": 0
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-5"
+        ],
+        "52140678431": [
           "gate-falsifiers-5"
         ]
       },
       "phases_s": {
         "config-migration.drop-a-builder-label": {
           "51937605338": {
+            "baseline": 0,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
             "baseline": 0,
             "rebuild": 0,
             "mutated": 0,
@@ -750,12 +1082,16 @@
     },
     "config-surface": {
       "proof_s": {
-        "51937605338": 62
+        "51937605338": 62,
+        "52140678431": 96
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-6"
         ]
       },
       "phases_s": {
@@ -765,20 +1101,30 @@
             "rebuild": 62,
             "mutated": 0,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 0,
+            "rebuild": 96,
+            "mutated": 0,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 72,
+      "plan_proof_s": 111,
       "plan_suite_s": null
     },
     "conformance": {
       "proof_s": {
-        "51937605338": 162
+        "51937605338": 162,
+        "52140678431": 151
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-10"
+        ],
+        "52140678431": [
+          "gate-falsifiers-9"
         ]
       },
       "phases_s": {
@@ -788,6 +1134,12 @@
             "rebuild": 0,
             "mutated": 72,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 96,
+            "rebuild": 0,
+            "mutated": 55,
+            "revert_rebuild": 0
           }
         }
       },
@@ -796,12 +1148,16 @@
     },
     "console-analytics-queries-are-bounded": {
       "proof_s": {
-        "51937605338": 42
+        "51937605338": 42,
+        "52140678431": 108
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -811,20 +1167,30 @@
             "rebuild": 0,
             "mutated": 38,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 73,
+            "rebuild": 0,
+            "mutated": 34,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 49,
+      "plan_proof_s": 125,
       "plan_suite_s": null
     },
     "corpus-1": {
       "proof_s": {
-        "51937605338": 321
+        "51937605338": 321,
+        "52140678431": 484
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-5"
+        ],
+        "52140678431": [
+          "gate-falsifiers-6"
         ]
       },
       "phases_s": {
@@ -834,6 +1200,12 @@
             "rebuild": 25,
             "mutated": 2,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 281,
+            "rebuild": 32,
+            "mutated": 3,
+            "revert_rebuild": 0
           }
         },
         "corpus-1.wrong-stdlib-expectation": {
@@ -842,19 +1214,29 @@
             "rebuild": 51,
             "mutated": 44,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 281,
+            "rebuild": 69,
+            "mutated": 67,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 370,
+      "plan_proof_s": 557,
       "plan_suite_s": null
     },
     "corpus-2": {
       "proof_s": {
-        "51937605338": 332
+        "51937605338": 332,
+        "52140678431": 445
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-6"
+        ],
+        "52140678431": [
           "gate-falsifiers-6"
         ]
       },
@@ -865,6 +1247,12 @@
             "rebuild": 25,
             "mutated": 2,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 247,
+            "rebuild": 32,
+            "mutated": 2,
+            "revert_rebuild": 0
           }
         },
         "corpus-2.wrong-stdlib-expectation": {
@@ -873,20 +1261,30 @@
             "rebuild": 51,
             "mutated": 55,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 247,
+            "rebuild": 64,
+            "mutated": 65,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 382,
+      "plan_proof_s": 512,
       "plan_suite_s": null
     },
     "corpus-3": {
       "proof_s": {
-        "51937605338": 362
+        "51937605338": 362,
+        "52140678431": 450
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-10"
+        ],
+        "52140678431": [
+          "gate-falsifiers-2"
         ]
       },
       "phases_s": {
@@ -896,6 +1294,12 @@
             "rebuild": 32,
             "mutated": 2,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 249,
+            "rebuild": 33,
+            "mutated": 3,
+            "revert_rebuild": 0
           }
         },
         "corpus-3.wrong-stdlib-expectation": {
@@ -904,20 +1308,30 @@
             "rebuild": 63,
             "mutated": 55,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 249,
+            "rebuild": 69,
+            "mutated": 65,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 417,
+      "plan_proof_s": 518,
       "plan_suite_s": null
     },
     "corpus-4": {
       "proof_s": {
-        "51937605338": 335
+        "51937605338": 335,
+        "52140678431": 357
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-12"
+        ],
+        "52140678431": [
+          "gate-falsifiers-5"
         ]
       },
       "phases_s": {
@@ -925,6 +1339,12 @@
           "51937605338": {
             "baseline": 206,
             "rebuild": 25,
+            "mutated": 2,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 223,
+            "rebuild": 26,
             "mutated": 2,
             "revert_rebuild": 0
           }
@@ -935,20 +1355,30 @@
             "rebuild": 50,
             "mutated": 51,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 223,
+            "rebuild": 53,
+            "mutated": 52,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 386,
+      "plan_proof_s": 411,
       "plan_suite_s": null
     },
     "corpus-emit-shape": {
       "proof_s": {
-        "51937605338": 150
+        "51937605338": 150,
+        "52140678431": 195
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-5"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -958,6 +1388,12 @@
             "rebuild": 26,
             "mutated": 6,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 9,
+            "rebuild": 32,
+            "mutated": 8,
+            "revert_rebuild": 0
           }
         },
         "corpus-emit-shape.assert-the-wrong-field-order": {
@@ -965,6 +1401,12 @@
             "baseline": 6,
             "rebuild": 50,
             "mutated": 6,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 9,
+            "rebuild": 64,
+            "mutated": 9,
             "revert_rebuild": 0
           }
         },
@@ -974,20 +1416,30 @@
             "rebuild": 50,
             "mutated": 6,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 9,
+            "rebuild": 64,
+            "mutated": 9,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 173,
+      "plan_proof_s": 225,
       "plan_suite_s": null
     },
     "corpus-isolation": {
       "proof_s": {
-        "51937605338": 122
+        "51937605338": 122,
+        "52140678431": 213
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -997,19 +1449,29 @@
             "rebuild": 24,
             "mutated": 50,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 81,
+            "rebuild": 32,
+            "mutated": 68,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 141,
+      "plan_proof_s": 245,
       "plan_suite_s": null
     },
     "corpus-manifest": {
       "proof_s": {
-        "51937605338": 0
+        "51937605338": 0,
+        "52140678431": 83
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-5"
+        ],
+        "52140678431": [
           "gate-falsifiers-5"
         ]
       },
@@ -1020,20 +1482,30 @@
             "rebuild": 0,
             "mutated": 0,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 0,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 0,
+      "plan_proof_s": 96,
       "plan_suite_s": null
     },
     "corpus-reject": {
       "proof_s": {
-        "51937605338": 227
+        "51937605338": 227,
+        "52140678431": 200
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-2"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
@@ -1041,6 +1513,12 @@
           "51937605338": {
             "baseline": 88,
             "rebuild": 27,
+            "mutated": 2,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 73,
+            "rebuild": 25,
             "mutated": 2,
             "revert_rebuild": 0
           }
@@ -1051,12 +1529,24 @@
             "rebuild": 53,
             "mutated": 2,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 73,
+            "rebuild": 49,
+            "mutated": 1,
+            "revert_rebuild": 0
           }
         },
         "corpus-reject.break-the-twin": {
           "51937605338": {
             "baseline": 88,
             "rebuild": 53,
+            "mutated": 2,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 73,
+            "rebuild": 48,
             "mutated": 2,
             "revert_rebuild": 0
           }
@@ -1067,12 +1557,16 @@
     },
     "corpus-witness": {
       "proof_s": {
-        "51937605338": 163
+        "51937605338": 163,
+        "52140678431": 158
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-9"
         ]
       },
       "phases_s": {
@@ -1082,6 +1576,12 @@
             "rebuild": 23,
             "mutated": 57,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 54,
+            "rebuild": 25,
+            "mutated": 54,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1090,12 +1590,16 @@
     },
     "coverage-ledger": {
       "proof_s": {
-        "51937605338": 1
+        "51937605338": 1,
+        "52140678431": 2
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-7"
+        ],
+        "52140678431": [
+          "gate-falsifiers-4"
         ]
       },
       "phases_s": {
@@ -1105,19 +1609,29 @@
             "rebuild": 0,
             "mutated": 1,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 1,
+            "rebuild": 0,
+            "mutated": 1,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 2,
+      "plan_proof_s": 3,
       "plan_suite_s": null
     },
     "emit-diff": {
       "proof_s": {
-        "51937605338": 696
+        "51937605338": 696,
+        "52140678431": 579
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-emit-diff"
+        ],
+        "52140678431": [
           "gate-emit-diff"
         ]
       },
@@ -1128,6 +1642,12 @@
             "rebuild": 77,
             "mutated": 97,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 427,
+            "rebuild": 66,
+            "mutated": 85,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1136,12 +1656,16 @@
     },
     "erasure-path-uses-an-index": {
       "proof_s": {
-        "51937605338": 235
+        "51937605338": 235,
+        "52140678431": 95
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-14"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
@@ -1151,6 +1675,12 @@
             "rebuild": 0,
             "mutated": 40,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 65,
+            "rebuild": 0,
+            "mutated": 29,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1159,11 +1689,15 @@
     },
     "fmt-clean": {
       "proof_s": {
-        "51937605338": 9
+        "51937605338": 9,
+        "52140678431": 10
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-10"
+        ],
+        "52140678431": [
           "gate-falsifiers-10"
         ]
       },
@@ -1174,20 +1708,30 @@
             "rebuild": 0,
             "mutated": 5,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 5,
+            "rebuild": 0,
+            "mutated": 5,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 11,
+      "plan_proof_s": 12,
       "plan_suite_s": null
     },
     "fuzz-decoder-seeds": {
       "proof_s": {
-        "51937605338": 37
+        "51937605338": 37,
+        "52140678431": 34
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -1197,6 +1741,12 @@
             "rebuild": 0,
             "mutated": 35,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 32,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1205,12 +1755,16 @@
     },
     "illtyped": {
       "proof_s": {
-        "51937605338": 176
+        "51937605338": 176,
+        "52140678431": 172
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-13"
+        ],
+        "52140678431": [
+          "gate-falsifiers-7"
         ]
       },
       "phases_s": {
@@ -1220,6 +1774,12 @@
             "rebuild": 107,
             "mutated": 3,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 65,
+            "rebuild": 104,
+            "mutated": 4,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1228,12 +1788,16 @@
     },
     "illtyped-deep": {
       "proof_s": {
-        "51937605338": 559
+        "51937605338": 559,
+        "52140678431": 478
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-1"
+        ],
+        "52140678431": [
+          "gate-falsifiers-3"
         ]
       },
       "phases_s": {
@@ -1241,6 +1805,12 @@
           "51937605338": {
             "baseline": 480,
             "rebuild": 77,
+            "mutated": 2,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 400,
+            "rebuild": 75,
             "mutated": 2,
             "revert_rebuild": 0
           }
@@ -1251,18 +1821,28 @@
     },
     "jobs-complete-failure-is-reported": {
       "proof_s": {
-        "51937605338": 47
+        "51937605338": 47,
+        "52140678431": 1
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-12"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
         "jobs-complete.discard-the-store-error": {
           "51937605338": {
             "baseline": 21,
+            "rebuild": 0,
+            "mutated": 1,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 1,
             "rebuild": 0,
             "mutated": 1,
             "revert_rebuild": 0
@@ -1274,12 +1854,16 @@
     },
     "kernel-members": {
       "proof_s": {
-        "51937605338": 108
+        "51937605338": 108,
+        "52140678431": 112
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-14"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -1289,20 +1873,30 @@
             "rebuild": 107,
             "mutated": 0,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 0,
+            "rebuild": 111,
+            "mutated": 0,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 125,
+      "plan_proof_s": 129,
       "plan_suite_s": null
     },
     "kernel-shape": {
       "proof_s": {
-        "51937605338": 123
+        "51937605338": 123,
+        "52140678431": 192
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -1312,19 +1906,29 @@
             "rebuild": 0,
             "mutated": 29,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 41,
+            "rebuild": 0,
+            "mutated": 42,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 142,
+      "plan_proof_s": 221,
       "plan_suite_s": null
     },
     "leak-idle": {
       "proof_s": {
-        "51937605338": 1005
+        "51937605338": 1005,
+        "52140678431": 883
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-leak"
+        ],
+        "52140678431": [
           "gate-leak"
         ]
       },
@@ -1335,6 +1939,12 @@
             "rebuild": 0,
             "mutated": 331,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 325,
+            "rebuild": 0,
+            "mutated": 273,
+            "revert_rebuild": 0
           }
         },
         "leak-idle.spin-when-idle": {
@@ -1342,6 +1952,12 @@
             "baseline": 346,
             "rebuild": 0,
             "mutated": 328,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 325,
+            "rebuild": 0,
+            "mutated": 284,
             "revert_rebuild": 0
           }
         }
@@ -1351,12 +1967,16 @@
     },
     "live-time-every-mutex-survives-a-panic": {
       "proof_s": {
-        "51937605338": 45
+        "51937605338": 45,
+        "52140678431": 42
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -1366,6 +1986,12 @@
             "rebuild": 0,
             "mutated": 44,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 40,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1374,12 +2000,16 @@
     },
     "lsp": {
       "proof_s": {
-        "51937605338": 1073
+        "51937605338": 1073,
+        "52140678431": 1151
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-3"
+        ],
+        "52140678431": [
+          "gate-falsifiers-1"
         ]
       },
       "phases_s": {
@@ -1389,6 +2019,12 @@
             "rebuild": 0,
             "mutated": 260,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 549,
+            "rebuild": 0,
+            "mutated": 269,
+            "revert_rebuild": 0
           }
         },
         "lsp.ffi-hover-drops-the-signature": {
@@ -1397,19 +2033,29 @@
             "rebuild": 48,
             "mutated": 258,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 549,
+            "rebuild": 60,
+            "mutated": 272,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 1234,
+      "plan_proof_s": 1324,
       "plan_suite_s": null
     },
     "oracle": {
       "proof_s": {
-        "51937605338": 195
+        "51937605338": 195,
+        "52140678431": 134
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-9"
+        ],
+        "52140678431": [
           "gate-falsifiers-9"
         ]
       },
@@ -1420,6 +2066,12 @@
             "rebuild": 32,
             "mutated": 107,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 37,
+            "rebuild": 25,
+            "mutated": 73,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1428,12 +2080,16 @@
     },
     "oracle-deep": {
       "proof_s": {
-        "51937605338": 600
+        "51937605338": 600,
+        "52140678431": 624
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-9"
+        ],
+        "52140678431": [
+          "gate-falsifiers-2"
         ]
       },
       "phases_s": {
@@ -1443,20 +2099,30 @@
             "rebuild": 32,
             "mutated": 274,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 268,
+            "rebuild": 32,
+            "mutated": 323,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 690,
+      "plan_proof_s": 718,
       "plan_suite_s": null
     },
     "periodic-loops-recover-per-cycle": {
       "proof_s": {
-        "51937605338": 31
+        "51937605338": 31,
+        "52140678431": 34
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-15"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -1466,20 +2132,30 @@
             "rebuild": 0,
             "mutated": 29,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 32,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 36,
+      "plan_proof_s": 40,
       "plan_suite_s": null
     },
     "reject": {
       "proof_s": {
-        "51937605338": 338
+        "51937605338": 338,
+        "52140678431": 281
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-14"
+        ],
+        "52140678431": [
+          "gate-falsifiers-5"
         ]
       },
       "phases_s": {
@@ -1489,6 +2165,12 @@
             "rebuild": 0,
             "mutated": 77,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 67,
+            "rebuild": 0,
+            "mutated": 66,
+            "revert_rebuild": 0
           }
         },
         "reject.tuple-covers": {
@@ -1496,6 +2178,12 @@
             "baseline": 77,
             "rebuild": 106,
             "mutated": 77,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 67,
+            "rebuild": 84,
+            "mutated": 64,
             "revert_rebuild": 0
           }
         }
@@ -1505,17 +2193,27 @@
     },
     "roundtrip": {
       "proof_s": {
-        "51937605338": 0
+        "51937605338": 0,
+        "52140678431": 0
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-5"
+        ],
+        "52140678431": [
           "gate-falsifiers-5"
         ]
       },
       "phases_s": {
         "roundtrip.error-node": {
           "51937605338": {
+            "baseline": 0,
+            "rebuild": 0,
+            "mutated": 0,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
             "baseline": 0,
             "rebuild": 0,
             "mutated": 0,
@@ -1528,12 +2226,16 @@
     },
     "runtime-stack-guards": {
       "proof_s": {
-        "51937605338": 256
+        "51937605338": 256,
+        "52140678431": 179
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-14"
+        ],
+        "52140678431": [
+          "gate-falsifiers-8"
         ]
       },
       "phases_s": {
@@ -1543,6 +2245,12 @@
             "rebuild": 0,
             "mutated": 64,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 134,
+            "rebuild": 0,
+            "mutated": 45,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1551,12 +2259,16 @@
     },
     "shared-world": {
       "proof_s": {
-        "51937605338": 321
+        "51937605338": 321,
+        "52140678431": 531
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-4"
+        ],
+        "52140678431": [
+          "gate-falsifiers-6"
         ]
       },
       "phases_s": {
@@ -1566,20 +2278,30 @@
             "rebuild": 24,
             "mutated": 4,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 491,
+            "rebuild": 34,
+            "mutated": 6,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 370,
+      "plan_proof_s": 611,
       "plan_suite_s": null
     },
     "sky-fmt-check": {
       "proof_s": {
-        "51937605338": 19
+        "51937605338": 19,
+        "52140678431": 16
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-5"
         ]
       },
       "phases_s": {
@@ -1589,6 +2311,12 @@
             "rebuild": 0,
             "mutated": 9,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 9,
+            "rebuild": 0,
+            "mutated": 8,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1597,12 +2325,16 @@
     },
     "sky-suites": {
       "proof_s": {
-        "51937605338": 290
+        "51937605338": 290,
+        "52140678431": 427
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-11"
+        ],
+        "52140678431": [
+          "gate-falsifiers-7"
         ]
       },
       "phases_s": {
@@ -1612,20 +2344,30 @@
             "rebuild": 0,
             "mutated": 122,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 248,
+            "rebuild": 0,
+            "mutated": 179,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 334,
+      "plan_proof_s": 492,
       "plan_suite_s": null
     },
     "sky-verify": {
       "proof_s": {
-        "51937605338": 454
+        "51937605338": 454,
+        "52140678431": 448
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-13"
+        ],
+        "52140678431": [
+          "gate-falsifiers-4"
         ]
       },
       "phases_s": {
@@ -1635,6 +2377,12 @@
             "rebuild": 0,
             "mutated": 188,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 269,
+            "rebuild": 0,
+            "mutated": 178,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1643,11 +2391,15 @@
     },
     "spa-diff-fuzz": {
       "proof_s": {
-        "51937605338": 664
+        "51937605338": 664,
+        "52140678431": 771
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -1658,6 +2410,12 @@
             "rebuild": 68,
             "mutated": 1,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 78,
+            "mutated": 1,
+            "revert_rebuild": 0
           }
         },
         "spa-diff-fuzz.drop-read-field": {
@@ -1665,6 +2423,12 @@
             "baseline": 15,
             "rebuild": 137,
             "mutated": 2,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 156,
+            "mutated": 3,
             "revert_rebuild": 0
           }
         },
@@ -1674,6 +2438,12 @@
             "rebuild": 135,
             "mutated": 11,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 157,
+            "mutated": 14,
+            "revert_rebuild": 0
           }
         },
         "spa-diff-fuzz.async-arm-drops-write": {
@@ -1681,6 +2451,12 @@
             "baseline": 15,
             "rebuild": 136,
             "mutated": 12,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 151,
+            "mutated": 14,
             "revert_rebuild": 0
           }
         },
@@ -1690,20 +2466,30 @@
             "rebuild": 135,
             "mutated": 11,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 152,
+            "mutated": 14,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 764,
+      "plan_proof_s": 887,
       "plan_suite_s": null
     },
     "spa-forge": {
       "proof_s": {
-        "51937605338": 298
+        "51937605338": 298,
+        "52140678431": 481
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-12"
+        ],
+        "52140678431": [
+          "gate-falsifiers-7"
         ]
       },
       "phases_s": {
@@ -1713,6 +2499,12 @@
             "rebuild": 0,
             "mutated": 39,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 133,
+            "rebuild": 0,
+            "mutated": 46,
+            "revert_rebuild": 0
           }
         },
         "spa-forge.tag-mac-ignored": {
@@ -1720,6 +2512,12 @@
             "baseline": 95,
             "rebuild": 0,
             "mutated": 37,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 133,
+            "rebuild": 0,
+            "mutated": 44,
             "revert_rebuild": 0
           }
         },
@@ -1729,6 +2527,12 @@
             "rebuild": 0,
             "mutated": 43,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 133,
+            "rebuild": 0,
+            "mutated": 51,
+            "revert_rebuild": 0
           }
         },
         "spa-forge.unsent-msg-allowed": {
@@ -1736,6 +2540,12 @@
             "baseline": 95,
             "rebuild": 0,
             "mutated": 42,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 133,
+            "rebuild": 0,
+            "mutated": 51,
             "revert_rebuild": 0
           }
         },
@@ -1745,20 +2555,30 @@
             "rebuild": 0,
             "mutated": 42,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 133,
+            "rebuild": 0,
+            "mutated": 52,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 343,
+      "plan_proof_s": 554,
       "plan_suite_s": null
     },
     "spa-wasm-server-only": {
       "proof_s": {
-        "51937605338": 160
+        "51937605338": 160,
+        "52140678431": 66
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-8"
+        ],
+        "52140678431": [
+          "gate-falsifiers-10"
         ]
       },
       "phases_s": {
@@ -1768,6 +2588,12 @@
             "rebuild": 0,
             "mutated": 47,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 21,
+            "rebuild": 0,
+            "mutated": 45,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1776,12 +2602,16 @@
     },
     "stdlib-bodies": {
       "proof_s": {
-        "51937605338": 57
+        "51937605338": 57,
+        "52140678431": 62
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-4"
         ]
       },
       "phases_s": {
@@ -1791,19 +2621,29 @@
             "rebuild": 0,
             "mutated": 28,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 31,
+            "rebuild": 0,
+            "mutated": 31,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 66,
+      "plan_proof_s": 72,
       "plan_suite_s": null
     },
     "store-query-postgres": {
       "proof_s": {
-        "51937605338": 37
+        "51937605338": 37,
+        "52140678431": 44
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-pg-1"
+        ],
+        "52140678431": [
           "gate-falsifiers-pg-1"
         ]
       },
@@ -1814,20 +2654,30 @@
             "rebuild": 0,
             "mutated": 24,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 16,
+            "rebuild": 0,
+            "mutated": 29,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 43,
+      "plan_proof_s": 51,
       "plan_suite_s": null
     },
     "strict-runtime-narrowing": {
       "proof_s": {
-        "51937605338": 37
+        "51937605338": 37,
+        "52140678431": 34
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-16"
+        ],
+        "52140678431": [
+          "gate-falsifiers-11"
         ]
       },
       "phases_s": {
@@ -1837,6 +2687,12 @@
             "rebuild": 0,
             "mutated": 36,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 2,
+            "rebuild": 0,
+            "mutated": 32,
+            "revert_rebuild": 0
           }
         }
       },
@@ -1845,12 +2701,16 @@
     },
     "verify-cli": {
       "proof_s": {
-        "51937605338": 72
+        "51937605338": 72,
+        "52140678431": 94
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
           "gate-falsifiers-12"
+        ],
+        "52140678431": [
+          "gate-falsifiers-2"
         ]
       },
       "phases_s": {
@@ -1860,19 +2720,29 @@
             "rebuild": 0,
             "mutated": 33,
             "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 61,
+            "rebuild": 0,
+            "mutated": 33,
+            "revert_rebuild": 0
           }
         }
       },
-      "plan_proof_s": 83,
+      "plan_proof_s": 109,
       "plan_suite_s": null
     },
     "xwing-vectors": {
       "proof_s": {
-        "51937605338": 121
+        "51937605338": 121,
+        "52140678431": 61
       },
       "suite_s": {},
       "jobs": {
         "51937605338": [
+          "gate-falsifiers-9"
+        ],
+        "52140678431": [
           "gate-falsifiers-9"
         ]
       },
@@ -1882,6 +2752,12 @@
             "baseline": 50,
             "rebuild": 0,
             "mutated": 39,
+            "revert_rebuild": 0
+          },
+          "52140678431": {
+            "baseline": 33,
+            "rebuild": 0,
+            "mutated": 28,
             "revert_rebuild": 0
           }
         }
@@ -1893,7 +2769,8 @@
   "jobs": {
     "build (macos-latest, sky-darwin-arm64, 30)": {
       "minutes": {
-        "51937605338": 4.3
+        "51937605338": 4.3,
+        "52140678431": 4.3
       },
       "steps_s": {
         "51937605338": {
@@ -1916,13 +2793,35 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 1
+        },
+        "52140678431": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 3,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 8,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 207,
+          "Build sky-ffi-inspect (Go)": 11,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 2,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 2
         }
       },
       "plan_minutes": 4.9
     },
     "build (ubuntu-24.04-arm, sky-linux-arm64, aarch64-unknown-linux-gnu, 30)": {
       "minutes": {
-        "51937605338": 3.5
+        "51937605338": 3.5,
+        "52140678431": 3.7
       },
       "steps_s": {
         "51937605338": {
@@ -1945,13 +2844,35 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 6,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 7,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 28,
+          "Build sky compiler (cargo)": 150,
+          "Build sky-ffi-inspect (Go)": 8,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 1,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 5,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 4.0
+      "plan_minutes": 4.3
     },
     "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)": {
       "minutes": {
-        "51937605338": 5.6
+        "51937605338": 5.6,
+        "52140678431": 5.7
       },
       "steps_s": {
         "51937605338": {
@@ -1974,13 +2895,35 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 11,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 36,
+          "Build sky compiler (cargo)": 190,
+          "Build sky-ffi-inspect (Go)": 11,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 1,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 5,
+          "Package": 6,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 1,
+          "Reference app SBOM (sky doc --evidence sbom)": 61,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
         }
       },
-      "plan_minutes": 6.4
+      "plan_minutes": 6.6
     },
     "build (windows-latest, sky-windows-x64, .exe, 45)": {
       "minutes": {
-        "51937605338": 7.3
+        "51937605338": 7.3,
+        "52140678431": 7.2
       },
       "steps_s": {
         "51937605338": {
@@ -2003,22 +2946,46 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 8,
+          "Tag, workspace version and CHANGELOG agree": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 22,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 4,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 14,
+          "Install zig and cargo-zigbuild (Linux glibc floor)": 0,
+          "Build sky compiler (cargo)": 352,
+          "Build sky-ffi-inspect (Go)": 23,
+          "Smoke-test binary": 0,
+          "Linux binaries need no glibc above SKY_GLIBC_FLOOR": 0,
+          "sky --version runs in debian:12 (the floor's oldest distribution)": 0,
+          "Package": 4,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Reference app SBOM (sky doc --evidence sbom)": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.4
     },
     "docker": {
       "minutes": {
-        "51937605338": -0.0
+        "51937605338": -0.0,
+        "52140678431": -0.0
       },
       "steps_s": {
-        "51937605338": {}
+        "51937605338": {},
+        "52140678431": {}
       },
       "plan_minutes": -0.0
     },
     "gate-ai-device-android": {
       "minutes": {
-        "51937605338": 14.7
+        "51937605338": 14.7,
+        "52140678431": 11.7
       },
       "steps_s": {
         "51937605338": {
@@ -2035,13 +3002,29 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 8,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Restore the Go build + module cache (saved on main only)": 15,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 14,
+          "Enable KVM for the emulator": 0,
+          "Build sky and the Android engine from the pinned source": 414,
+          "Android emulator on-device run": 236,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 16.9
     },
     "gate-ai-device-native": {
       "minutes": {
-        "51937605338": 29.5
+        "51937605338": 29.5,
+        "52140678431": 30.9
       },
       "steps_s": {
         "51937605338": {
@@ -2062,13 +3045,33 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 3
+        },
+        "52140678431": {
+          "Set up job": 4,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 3,
+          "Restore the Go build + module cache (saved on main only)": 31,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 22,
+          "Restore the iOS engine built from these sources (written on main only)": 3,
+          "Build sky": 278,
+          "Build the iOS engine from the pinned source (cache miss only)": 0,
+          "Install the iOS engine": 48,
+          "iOS simulator and desktop:mac on-device runs": 838,
+          "Falsifier verification (the iOS simulator gate)": 606,
+          "Retain falsifier proof ledger": 2,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 3
         }
       },
-      "plan_minutes": 33.9
+      "plan_minutes": 35.5
     },
     "gate-ai-device-web": {
       "minutes": {
-        "51937605338": 29.2
+        "51937605338": 29.2,
+        "52140678431": 28.9
       },
       "steps_s": {
         "51937605338": {
@@ -2086,13 +3089,30 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 135,
+          "Run ./.github/actions/playwright-setup": 37,
+          "Restore the Std.Ai home (the server's engine)": 0,
+          "Build the web engine from the pinned source": 160,
+          "Std.Ai.Device browser e2e (Chromium + WebKit, strict CSP, synthetic model)": 69,
+          "Falsifier verification (the device browser gates)": 1328,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 33.6
     },
     "gate-ai-local": {
       "minutes": {
-        "51937605338": 4.9
+        "51937605338": 4.9,
+        "52140678431": 5.2
       },
       "steps_s": {
         "51937605338": {
@@ -2106,13 +3126,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 51,
+          "Restore the Std.Ai engine and development model (saved on main only)": 4,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Std.Ai live end to end (real llama-server, zero configuration)": 246,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 5.6
+      "plan_minutes": 6.0
     },
     "gate-ai-train": {
       "minutes": {
-        "51937605338": 8.3
+        "51937605338": 8.3,
+        "52140678431": 7.3
       },
       "steps_s": {
         "51937605338": {
@@ -2128,13 +3161,28 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 44,
+          "Restore the Std.Ai home (engine, model, CPython, trainers; saved on main only)": 5,
+          "sqlite3 and brotli for the sky crate's tests": 0,
+          "Run ./.github/actions/sky-trainer": 0,
+          "Std.Ai.Train live (the Fake trainer in the runtime, the native trainer on the tiny model)": 325,
+          "The Unsloth driver's Python suites under the pinned CPython": 60,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 9.5
     },
     "gate-ai-train-mlx": {
       "minutes": {
-        "51937605338": 18.2
+        "51937605338": 18.2,
+        "52140678431": 16.1
       },
       "steps_s": {
         "51937605338": {
@@ -2151,13 +3199,29 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 4
+        },
+        "52140678431": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 18,
+          "Restore the Std.Ai home (engine, model, trainer, base; saved on main only)": 16,
+          "brotli for the sky crate's tests": 1,
+          "Run ./.github/actions/sky-trainer": 0,
+          "Std.Ai.Train live (MLX on Apple silicon)": 901,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 3
         }
       },
       "plan_minutes": 20.9
     },
     "gate-ai-unsloth": {
       "minutes": {
-        "51937605338": 6.8
+        "51937605338": 6.8,
+        "52140678431": 6.8
       },
       "steps_s": {
         "51937605338": {
@@ -2172,13 +3236,27 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "The Std.Ai home under the runner's temp directory": 0,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Free disk for the CUDA wheels": 140,
+          "Build the compiler": 165,
+          "Install the Unsloth toolchain from its hash lock": 84,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 7.8
     },
     "gate-app": {
       "minutes": {
-        "51937605338": 13.7
+        "51937605338": 13.7,
+        "52140678431": 16.9
       },
       "steps_s": {
         "51937605338": {
@@ -2191,13 +3269,25 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 183,
+          "pgvector for the real-DB e2e leg": 8,
+          "Heavy real-DB e2e leg (sky crate `#[ignore]`d tests)": 813,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 15.8
+      "plan_minutes": 19.4
     },
     "gate-build-memory": {
       "minutes": {
-        "51937605338": 11.2
+        "51937605338": 11.2,
+        "52140678431": 13.6
       },
       "steps_s": {
         "51937605338": {
@@ -2209,13 +3299,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 41,
+          "Gate \u2014 a large web:app build peaks at most 2.9 GB in order, and within the leg plan and 4.4 GB by default (whole process tree)": 767,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 12.9
+      "plan_minutes": 15.6
     },
     "gate-build-perf": {
       "minutes": {
-        "51937605338": 42.0
+        "51937605338": 42.0,
+        "52140678431": 46.5
       },
       "steps_s": {
         "51937605338": {
@@ -2234,13 +3335,32 @@
           "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 16,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Cache the Sky Go build cache": 13,
+          "Install brotli, jq and time": 0,
+          "Is this runner fast enough to measure? (reference workload vs the budget)": 19,
+          "Build and install the compiler (sky-out/sky)": 211,
+          "Gate \u2014 build speed within budget (medians of 3, as a ratio to the reference workload)": 2501,
+          "Keep the measurements": 1,
+          "Bound the Go caches before save": 9,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 48.3
+      "plan_minutes": 53.5
     },
     "gate-build-tests": {
       "minutes": {
-        "51937605338": 6.1
+        "51937605338": 6.1,
+        "52140678431": 3.8
       },
       "steps_s": {
         "51937605338": {
@@ -2254,13 +3374,28 @@
           "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 10,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 14,
+          "Build the sky crate's tests": 187,
+          "Drop the debug sections from the test executables": 2,
+          "Archive the sky crate's tests (nextest)": 2,
+          "Retain the test archive for this run's slices": 2,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 7.0
     },
     "gate-buildrun (0)": {
       "minutes": {
-        "51937605338": 7.0
+        "51937605338": 7.0,
+        "52140678431": 5.1
       },
       "steps_s": {
         "51937605338": {
@@ -2272,13 +3407,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 137,
+          "Codegen build + run (shard 0/2)": 160,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.0
     },
     "gate-buildrun (1)": {
       "minutes": {
-        "51937605338": 8.5
+        "51937605338": 8.5,
+        "52140678431": 10.7
       },
       "steps_s": {
         "51937605338": {
@@ -2290,13 +3436,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 196,
+          "Codegen build + run (shard 1/2)": 428,
+          "Bound the Go caches before save": 12,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 9.8
+      "plan_minutes": 12.3
     },
     "gate-codeql (actions, none, 10)": {
       "minutes": {
-        "51937605338": 0.5
+        "51937605338": 0.5,
+        "52140678431": 0.6
       },
       "steps_s": {
         "51937605338": {
@@ -2313,13 +3470,29 @@
           "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 8,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 20,
+          "Gate \u2014 CodeQL actions: no HIGH or CRITICAL result": 1,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
+          "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 0.6
+      "plan_minutes": 0.7
     },
     "gate-codeql (go, manual, 40)": {
       "minutes": {
-        "51937605338": 3.6
+        "51937605338": 3.6,
+        "52140678431": 3.9
       },
       "steps_s": {
         "51937605338": {
@@ -2337,13 +3510,30 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 14,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 113,
+          "Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 78,
+          "Gate \u2014 CodeQL go: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 16,
+          "Post Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
+          "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 1,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 4.1
+      "plan_minutes": 4.5
     },
     "gate-codeql (javascript-typescript, none, 20)": {
       "minutes": {
-        "51937605338": 1.1
+        "51937605338": 1.1,
+        "52140678431": 1.1
       },
       "steps_s": {
         "51937605338": {
@@ -2361,13 +3551,30 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Write the runtime's embedded browser JavaScript out for analysis": 9,
+          "Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 10,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 37,
+          "Gate \u2014 CodeQL javascript-typescript: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 1,
+          "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 1.3
     },
     "gate-codeql (rust, none, 70)": {
       "minutes": {
-        "51937605338": 7.2
+        "51937605338": 7.2,
+        "52140678431": 4.8
       },
       "steps_s": {
         "51937605338": {
@@ -2384,13 +3591,29 @@
           "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Write the runtime's embedded browser JavaScript out for analysis": 0,
+          "Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 7,
+          "Build the Go code CodeQL analyses (runtime-go, tools/)": 0,
+          "Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 271,
+          "Gate \u2014 CodeQL rust: no HIGH or CRITICAL result": 0,
+          "Falsifier \u2014 CodeQL finds exec.Command on request input": 0,
+          "Post Run github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
+          "Post Run github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.3
     },
     "gate-coerce-floor": {
       "minutes": {
-        "51937605338": 8.6
+        "51937605338": 8.6,
+        "52140678431": 6.8
       },
       "steps_s": {
         "51937605338": {
@@ -2403,13 +3626,25 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 165,
+          "Generate the FFI surface of the five FFI examples (sky install)": 100,
+          "Gate - coerce-floor over the whole corpus (every golden row measured)": 128,
+          "Bound the Go caches before save": 9,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 9.9
     },
     "gate-core": {
       "minutes": {
-        "51937605338": 15.8
+        "51937605338": 15.8,
+        "52140678431": 16.1
       },
       "steps_s": {
         "51937605338": {
@@ -2421,13 +3656,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 156,
+          "Workspace tests (every crate except sky and ty)": 802,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 18.2
+      "plan_minutes": 18.5
     },
     "gate-core-sky (1)": {
       "minutes": {
-        "51937605338": 5.9
+        "51937605338": 5.9,
+        "52140678431": 6.6
       },
       "steps_s": {
         "51937605338": {
@@ -2441,13 +3687,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 54,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 5,
+          "sky crate tests, slice 1/12 (nextest archive)": 327,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 6.8
+      "plan_minutes": 7.6
     },
     "gate-core-sky (10)": {
       "minutes": {
-        "51937605338": 6.7
+        "51937605338": 6.7,
+        "52140678431": 6.8
       },
       "steps_s": {
         "51937605338": {
@@ -2461,13 +3720,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 42,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 3,
+          "sky crate tests, slice 10/12 (nextest archive)": 356,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 7.7
+      "plan_minutes": 7.8
     },
     "gate-core-sky (11)": {
       "minutes": {
-        "51937605338": 7.0
+        "51937605338": 7.0,
+        "52140678431": 5.4
       },
       "steps_s": {
         "51937605338": {
@@ -2481,13 +3753,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 46,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 3,
+          "sky crate tests, slice 11/12 (nextest archive)": 269,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.0
     },
     "gate-core-sky (12)": {
       "minutes": {
-        "51937605338": 7.6
+        "51937605338": 7.6,
+        "52140678431": 7.1
       },
       "steps_s": {
         "51937605338": {
@@ -2501,13 +3786,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 50,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 4,
+          "sky crate tests, slice 12/12 (nextest archive)": 366,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.7
     },
     "gate-core-sky (2)": {
       "minutes": {
-        "51937605338": 7.2
+        "51937605338": 7.2,
+        "52140678431": 6.8
       },
       "steps_s": {
         "51937605338": {
@@ -2521,13 +3819,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 46,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 2,
+          "sky crate tests, slice 2/12 (nextest archive)": 355,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.3
     },
     "gate-core-sky (3)": {
       "minutes": {
-        "51937605338": 7.8
+        "51937605338": 7.8,
+        "52140678431": 6.4
       },
       "steps_s": {
         "51937605338": {
@@ -2541,13 +3852,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 49,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 5,
+          "sky crate tests, slice 3/12 (nextest archive)": 320,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 9.0
     },
     "gate-core-sky (4)": {
       "minutes": {
-        "51937605338": 6.8
+        "51937605338": 6.8,
+        "52140678431": 6.2
       },
       "steps_s": {
         "51937605338": {
@@ -2561,13 +3885,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run ./.github/actions/gate-setup": 55,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 7,
+          "sky crate tests, slice 4/12 (nextest archive)": 298,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 7.8
     },
     "gate-core-sky (5)": {
       "minutes": {
-        "51937605338": 5.3
+        "51937605338": 5.3,
+        "52140678431": 5.1
       },
       "steps_s": {
         "51937605338": {
@@ -2581,13 +3918,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 46,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 2,
+          "sky crate tests, slice 5/12 (nextest archive)": 250,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 6.1
     },
     "gate-core-sky (6)": {
       "minutes": {
-        "51937605338": 7.7
+        "51937605338": 7.7,
+        "52140678431": 6.1
       },
       "steps_s": {
         "51937605338": {
@@ -2601,13 +3951,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 66,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 6,
+          "sky crate tests, slice 6/12 (nextest archive)": 282,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 8.9
     },
     "gate-core-sky (7)": {
       "minutes": {
-        "51937605338": 8.7
+        "51937605338": 8.7,
+        "52140678431": 8.1
       },
       "steps_s": {
         "51937605338": {
@@ -2621,13 +3984,26 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 53,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 2,
+          "sky crate tests, slice 7/12 (nextest archive)": 424,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 10.0
     },
     "gate-core-sky (8)": {
       "minutes": {
-        "51937605338": 6.7
+        "51937605338": 6.7,
+        "52140678431": 6.6
       },
       "steps_s": {
         "51937605338": {
@@ -2641,13 +4017,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 55,
+          "Install cargo-nextest (prebuilt binary)": 1,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 6,
+          "sky crate tests, slice 8/12 (nextest archive)": 325,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 7.7
     },
     "gate-core-sky (9)": {
       "minutes": {
-        "51937605338": 7.2
+        "51937605338": 7.2,
+        "52140678431": 7.4
       },
       "steps_s": {
         "51937605338": {
@@ -2661,13 +4050,26 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 43,
+          "Install cargo-nextest (prebuilt binary)": 0,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 2,
+          "sky crate tests, slice 9/12 (nextest archive)": 396,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 8.3
+      "plan_minutes": 8.5
     },
     "gate-core-ty": {
       "minutes": {
-        "51937605338": 18.5
+        "51937605338": 18.5,
+        "52140678431": 21.9
       },
       "steps_s": {
         "51937605338": {
@@ -2678,13 +4080,23 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 42,
+          "Tests \u2014 ty (unit, corpus accept/reject/infer, doctests)": 1270,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 21.3
+      "plan_minutes": 25.2
     },
     "gate-corpus": {
       "minutes": {
-        "51937605338": 13.3
+        "51937605338": 13.3,
+        "52140678431": 19.9
       },
       "steps_s": {
         "51937605338": {
@@ -2700,13 +4112,28 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 189,
+          "Corpus gates": 675,
+          "Coverage ratchets and the falsifier job plan": 2,
+          "Collection perf gate (xtask perf-gate)": 29,
+          "Live docs (full-module doc examples still compile)": 112,
+          "Deep expressions at the release optimisation level": 183,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 15.3
+      "plan_minutes": 22.9
     },
     "gate-emit-diff": {
       "minutes": {
-        "51937605338": 25.6
+        "51937605338": 25.6,
+        "52140678431": 20.5
       },
       "steps_s": {
         "51937605338": {
@@ -2722,13 +4149,28 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 1
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 147,
+          "Install the Linux desktop headers the Fyne example builds against": 9,
+          "Generate the FFI surface of every example that declares a dependency (sky install)": 224,
+          "Choose the emit-diff base (build the base tag with this tree's runtime and stdlib when they changed)": 115,
+          "Falsifier verification (emit-diff)": 717,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 11,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 29.4
     },
     "gate-example-e2e": {
       "minutes": {
-        "51937605338": 9.3
+        "51937605338": 9.3,
+        "52140678431": 11.4
       },
       "steps_s": {
         "51937605338": {
@@ -2744,13 +4186,28 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 158,
+          "Install jq, lsof, sqlite3": 0,
+          "Example behavioural contracts": 468,
+          "Install LibreOffice (headless)": 16,
+          "Std.Office files open in LibreOffice": 4,
+          "Production defaults with nothing configured (0.0.0.0, ENV unset)": 32,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 10.7
+      "plan_minutes": 13.1
     },
     "gate-falsifiers-1": {
       "minutes": {
-        "51937605338": 14.6
+        "51937605338": 14.6,
+        "52140678431": 23.6
       },
       "steps_s": {
         "51937605338": {
@@ -2762,13 +4219,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 176,
+          "Falsifier verification (falsifiers-1)": 1233,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 16.8
+      "plan_minutes": 27.1
     },
     "gate-falsifiers-10": {
       "minutes": {
-        "51937605338": 14.3
+        "51937605338": 14.3,
+        "52140678431": 21.4
       },
       "steps_s": {
         "51937605338": {
@@ -2780,13 +4248,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 177,
+          "Falsifier verification (falsifiers-10)": 1103,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 16.4
+      "plan_minutes": 24.6
     },
     "gate-falsifiers-11": {
       "minutes": {
-        "51937605338": 17.9
+        "51937605338": 17.9,
+        "52140678431": 12.8
       },
       "steps_s": {
         "51937605338": {
@@ -2794,6 +4273,16 @@
           "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
           "Run ./.github/actions/gate-setup": 173,
           "Falsifier verification (falsifiers-11)": 891,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 159,
+          "Falsifier verification (falsifiers-11)": 602,
           "Retain falsifier proof ledger": 1,
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
@@ -2894,7 +4383,8 @@
     },
     "gate-falsifiers-2": {
       "minutes": {
-        "51937605338": 8.4
+        "51937605338": 8.4,
+        "52140678431": 24.4
       },
       "steps_s": {
         "51937605338": {
@@ -2906,13 +4396,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 174,
+          "Falsifier verification (falsifiers-2)": 1280,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 1
         }
       },
-      "plan_minutes": 9.7
+      "plan_minutes": 28.1
     },
     "gate-falsifiers-3": {
       "minutes": {
-        "51937605338": 22.4
+        "51937605338": 22.4,
+        "52140678431": 20.8
       },
       "steps_s": {
         "51937605338": {
@@ -2924,13 +4425,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 135,
+          "Falsifier verification (falsifiers-3)": 1105,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 25.8
     },
     "gate-falsifiers-4": {
       "minutes": {
-        "51937605338": 9.2
+        "51937605338": 9.2,
+        "52140678431": 17.4
       },
       "steps_s": {
         "51937605338": {
@@ -2942,13 +4454,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 196,
+          "Falsifier verification (falsifiers-4)": 840,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 10.6
+      "plan_minutes": 20.0
     },
     "gate-falsifiers-5": {
       "minutes": {
-        "51937605338": 12.6
+        "51937605338": 12.6,
+        "52140678431": 25.9
       },
       "steps_s": {
         "51937605338": {
@@ -2960,13 +4483,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run ./.github/actions/gate-setup": 153,
+          "Falsifier verification (falsifiers-5)": 1392,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 14.5
+      "plan_minutes": 29.8
     },
     "gate-falsifiers-6": {
       "minutes": {
-        "51937605338": 13.6
+        "51937605338": 13.6,
+        "52140678431": 30.9
       },
       "steps_s": {
         "51937605338": {
@@ -2978,13 +4512,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 173,
+          "Falsifier verification (falsifiers-6)": 1677,
+          "Retain falsifier proof ledger": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 15.6
+      "plan_minutes": 35.5
     },
     "gate-falsifiers-7": {
       "minutes": {
-        "51937605338": 17.1
+        "51937605338": 17.1,
+        "52140678431": 33.6
       },
       "steps_s": {
         "51937605338": {
@@ -2996,13 +4541,24 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 175,
+          "Falsifier verification (falsifiers-7)": 1833,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 19.7
+      "plan_minutes": 38.6
     },
     "gate-falsifiers-8": {
       "minutes": {
-        "51937605338": 23.9
+        "51937605338": 23.9,
+        "52140678431": 15.1
       },
       "steps_s": {
         "51937605338": {
@@ -3014,13 +4570,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 151,
+          "Falsifier verification (falsifiers-8)": 744,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 27.5
     },
     "gate-falsifiers-9": {
       "minutes": {
-        "51937605338": 20.1
+        "51937605338": 20.1,
+        "52140678431": 16.9
       },
       "steps_s": {
         "51937605338": {
@@ -3032,13 +4599,24 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 156,
+          "Falsifier verification (falsifiers-9)": 850,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 23.1
     },
     "gate-falsifiers-pg-1": {
       "minutes": {
-        "51937605338": 21.8
+        "51937605338": 21.8,
+        "52140678431": 23.8
       },
       "steps_s": {
         "51937605338": {
@@ -3052,13 +4630,26 @@
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Stop containers": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Initialize containers": 21,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 172,
+          "Falsifier verification (falsifiers-pg-1)": 1228,
+          "Retain falsifier proof ledger": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 25.1
+      "plan_minutes": 27.4
     },
     "gate-fuzz-1": {
       "minutes": {
-        "51937605338": 12.1
+        "51937605338": 12.1,
+        "52140678431": 13.2
       },
       "steps_s": {
         "51937605338": {
@@ -3070,13 +4661,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Fuzz the decoders of untrusted input (shard 1/3)": 783,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 13.9
+      "plan_minutes": 15.2
     },
     "gate-fuzz-2": {
       "minutes": {
-        "51937605338": 12.1
+        "51937605338": 12.1,
+        "52140678431": 11.8
       },
       "steps_s": {
         "51937605338": {
@@ -3088,13 +4690,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Fuzz the decoders of untrusted input (shard 2/3)": 700,
+          "Keep the crashing inputs": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 13.9
     },
     "gate-fuzz-3": {
       "minutes": {
-        "51937605338": 12.9
+        "51937605338": 12.9,
+        "52140678431": 14.9
       },
       "steps_s": {
         "51937605338": {
@@ -3107,13 +4720,25 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run ./.github/actions/gate-setup": 194,
+          "Fuzz the decoders of untrusted input (shard 3/3)": 681,
+          "Fuzz Std.Markdown (sky fuzz, coverage-guided)": 17,
+          "Keep the crashing inputs": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 14.8
+      "plan_minutes": 17.1
     },
     "gate-image": {
       "minutes": {
-        "51937605338": 0.8
+        "51937605338": 0.8,
+        "52140678431": 0.8
       },
       "steps_s": {
         "51937605338": {
@@ -3124,13 +4749,23 @@
           "Gate \u2014 Trivy: no fixed HIGH or CRITICAL vulnerability in the image": 16,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 1,
+          "Build the image from the release archive": 24,
+          "Gate \u2014 Trivy: no fixed HIGH or CRITICAL vulnerability in the image": 17,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 0.9
     },
     "gate-leak": {
       "minutes": {
-        "51937605338": 29.7
+        "51937605338": 29.7,
+        "52140678431": 25.2
       },
       "steps_s": {
         "51937605338": {
@@ -3144,13 +4779,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 160,
+          "Falsifier verification (leak-idle)": 952,
+          "Gate \u2014 leak gate, release profile (more sessions and cycles)": 396,
+          "Retain falsifier proof ledger": 1,
+          "Bound the Go caches before save": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 34.2
     },
     "gate-native": {
       "minutes": {
-        "51937605338": 18.7
+        "51937605338": 18.7,
+        "52140678431": 19.8
       },
       "steps_s": {
         "51937605338": {
@@ -3165,13 +4813,27 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 6
+        },
+        "52140678431": {
+          "Set up job": 3,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Restore the Go build + module cache (saved on main only)": 29,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 19,
+          "Native shell smoke (iOS simulator, macOS universal links, Android release)": 1113,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 1,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 5
         }
       },
-      "plan_minutes": 21.5
+      "plan_minutes": 22.8
     },
     "gate-native-android": {
       "minutes": {
-        "51937605338": 8.9
+        "51937605338": 8.9,
+        "52140678431": 10.6
       },
       "steps_s": {
         "51937605338": {
@@ -3189,13 +4851,30 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Restore the Go build + module cache (saved on main only)": 16,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 16,
+          "Enable KVM for the emulator": 0,
+          "Build the test binary before the emulator starts": 203,
+          "Android emulator gate (Keystore, scanner, biometrics; phone + tablet)": 378,
+          "Upload the emulator evidence": 0,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 10.2
+      "plan_minutes": 12.2
     },
     "gate-nix": {
       "minutes": {
-        "51937605338": 12.0
+        "51937605338": 12.0,
+        "52140678431": 10.1
       },
       "steps_s": {
         "51937605338": {
@@ -3205,13 +4884,22 @@
           "Build both Nix entry points and check sky --version + sky-ffi-inspect": 688,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 24,
+          "Run cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c": 3,
+          "Build both Nix entry points and check sky --version + sky-ffi-inspect": 577,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 13.8
     },
     "gate-postgres-licence": {
       "minutes": {
-        "51937605338": 3.9
+        "51937605338": 3.9,
+        "52140678431": 3.4
       },
       "steps_s": {
         "51937605338": {
@@ -3226,13 +4914,27 @@
           "Upload the SBOM": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Paths under the runner's temp directory": 0,
+          "Install build dependencies": 8,
+          "Build a real bundle": 153,
+          "Resolve the bundle": 0,
+          "SBOM + licence gate \u2014 the real bundle": 10,
+          "Prove the gate discriminates ON the real bundle (C8 + C9)": 25,
+          "Upload the SBOM": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 4.5
     },
     "gate-race-1": {
       "minutes": {
-        "51937605338": 10.7
+        "51937605338": 10.7,
+        "52140678431": 14.4
       },
       "steps_s": {
         "51937605338": {
@@ -3253,13 +4955,33 @@
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Stop containers": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Initialize containers": 22,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Restore the race-build Go cache (saved on main only)": 11,
+          "PostgreSQL binaries for the embedded supervisor": 1,
+          "Postgres session-store integration tests": 103,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "rt tests under the race detector, with a live PostgreSQL (shard 1/2)": 627,
+          "tools Go tests (sky-ffi-inspect, skyliveload, cldr-gen)": 7,
+          "rt passkey tests (sky_passkey)": 76,
+          "rt/i18n with every CLDR locale": 6,
+          "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 12.3
+      "plan_minutes": 16.6
     },
     "gate-race-2": {
       "minutes": {
-        "51937605338": 12.9
+        "51937605338": 12.9,
+        "52140678431": 14.0
       },
       "steps_s": {
         "51937605338": {
@@ -3276,13 +4998,29 @@
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Stop containers": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Initialize containers": 19,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Restore the race-build Go cache (saved on main only)": 11,
+          "PostgreSQL binaries for the embedded supervisor": 0,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "rt tests under the race detector, with a live PostgreSQL (shard 2/2)": 805,
+          "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Stop containers": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 14.8
+      "plan_minutes": 16.1
     },
     "gate-recursion-cross-target (darwin-arm64)": {
       "minutes": {
-        "51937605338": 2.5
+        "51937605338": 2.5,
+        "52140678431": 1.8
       },
       "steps_s": {
         "51937605338": {
@@ -3295,13 +5033,25 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 1
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 6,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 95,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 1
         }
       },
       "plan_minutes": 2.9
     },
     "gate-recursion-cross-target (js-wasm)": {
       "minutes": {
-        "51937605338": 0.5
+        "51937605338": 0.5,
+        "52140678431": 0.5
       },
       "steps_s": {
         "51937605338": {
@@ -3315,13 +5065,26 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "Gate - RecursionLimit is classified on this target (native)": 0,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 23,
+          "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 0.6
     },
     "gate-recursion-cross-target (linux-amd64)": {
       "minutes": {
-        "51937605338": 1.9
+        "51937605338": 1.9,
+        "52140678431": 1.7
       },
       "steps_s": {
         "51937605338": {
@@ -3334,13 +5097,25 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 99,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 2.2
     },
     "gate-recursion-cross-target (linux-arm64)": {
       "minutes": {
-        "51937605338": 1.4
+        "51937605338": 1.4,
+        "52140678431": 1.2
       },
       "steps_s": {
         "51937605338": {
@@ -3353,13 +5128,25 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 69,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 1.6
     },
     "gate-recursion-cross-target (windows-amd64)": {
       "minutes": {
-        "51937605338": 1.9
+        "51937605338": 1.9,
+        "52140678431": 2.5
       },
       "steps_s": {
         "51937605338": {
@@ -3372,13 +5159,25 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 8,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 4,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Gate - RecursionLimit is classified on this target (native)": 134,
+          "Gate - RecursionLimit is classified on this target (js/wasm under Node)": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 2.2
+      "plan_minutes": 2.9
     },
     "gate-recursion-qemu (linux-loong64)": {
       "minutes": {
-        "51937605338": 3.8
+        "51937605338": 3.8,
+        "52140678431": 2.9
       },
       "steps_s": {
         "51937605338": {
@@ -3390,13 +5189,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 0,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Install qemu-user (binfmt)": 8,
+          "Gate - RecursionLimit is classified on linux-loong64": 156,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 4.4
     },
     "gate-recursion-qemu (linux-ppc64le)": {
       "minutes": {
-        "51937605338": 3.2
+        "51937605338": 3.2,
+        "52140678431": 3.5
       },
       "steps_s": {
         "51937605338": {
@@ -3408,13 +5218,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Install qemu-user (binfmt)": 17,
+          "Gate - RecursionLimit is classified on linux-ppc64le": 184,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 3.7
+      "plan_minutes": 4.0
     },
     "gate-recursion-qemu (linux-riscv64)": {
       "minutes": {
-        "51937605338": 4.2
+        "51937605338": 4.2,
+        "52140678431": 4.2
       },
       "steps_s": {
         "51937605338": {
@@ -3426,13 +5247,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Install qemu-user (binfmt)": 11,
+          "Gate - RecursionLimit is classified on linux-riscv64": 232,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 4.8
     },
     "gate-recursion-qemu (linux-s390x)": {
       "minutes": {
-        "51937605338": 4.0
+        "51937605338": 4.0,
+        "52140678431": 4.8
       },
       "steps_s": {
         "51937605338": {
@@ -3444,13 +5276,24 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Install qemu-user (binfmt)": 79,
+          "Gate - RecursionLimit is classified on linux-s390x": 203,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 4.6
+      "plan_minutes": 5.5
     },
     "gate-reproducible-build": {
       "minutes": {
-        "51937605338": 4.3
+        "51937605338": 4.3,
+        "52140678431": 3.7
       },
       "steps_s": {
         "51937605338": {
@@ -3462,13 +5305,24 @@
           "Gate \u2014 a second build from another path is the shipped binary, byte for byte": 202,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 9,
+          "Install zig and cargo-zigbuild (the release's pinned tools)": 30,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 3,
+          "Gate \u2014 a second build from another path is the shipped binary, byte for byte": 173,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 4.9
     },
     "gate-stress (macos-latest)": {
       "minutes": {
-        "51937605338": 21.7
+        "51937605338": 21.7,
+        "52140678431": 23.1
       },
       "steps_s": {
         "51937605338": {
@@ -3483,13 +5337,27 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 7
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 3,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 621,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 187,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 554,
+          "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 9
         }
       },
-      "plan_minutes": 25.0
+      "plan_minutes": 26.6
     },
     "gate-stress (ubuntu-latest)": {
       "minutes": {
-        "51937605338": 12.6
+        "51937605338": 12.6,
+        "52140678431": 11.9
       },
       "steps_s": {
         "51937605338": {
@@ -3504,13 +5372,27 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 1,
+          "Timing-dependent rt tests x40 under -race, GOMAXPROCS=2": 543,
+          "Timing-dependent rt tests x15 under -race, GOMAXPROCS=1": 162,
+          "rt tests on macOS (the release's second-platform Go runtime leg)": 0,
+          "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 14.5
     },
     "gate-supply-chain": {
       "minutes": {
-        "51937605338": 5.7
+        "51937605338": 5.7,
+        "52140678431": 4.2
       },
       "steps_s": {
         "51937605338": {
@@ -3525,13 +5407,27 @@
           "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 20,
+          "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 2,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 8,
+          "Gate \u2014 supply chain, full (gitleaks history, govulncheck, gosec, module ban, expiry, cargo-deny, cargo-audit, OSV + bundle SBOMs)": 191,
+          "Falsifiers \u2014 every supply-chain gate goes red on its planted defect": 17,
+          "CycloneDX SBOMs (compiler crates, Go runtime)": 10,
+          "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 0,
+          "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
       "plan_minutes": 6.6
     },
     "gate-sweep (0)": {
       "minutes": {
-        "51937605338": 6.7
+        "51937605338": 6.7,
+        "52140678431": 10.1
       },
       "steps_s": {
         "51937605338": {
@@ -3545,13 +5441,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 179,
+          "Full example sweep (clean-slate build AND run, shard 0/3, incl. FFI/Std.Db)": 232,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 161,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 30,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 1,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 7.7
+      "plan_minutes": 11.6
     },
     "gate-sweep (1)": {
       "minutes": {
-        "51937605338": 2.9
+        "51937605338": 2.9,
+        "52140678431": 3.7
       },
       "steps_s": {
         "51937605338": {
@@ -3565,13 +5474,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 169,
+          "Full example sweep (clean-slate build AND run, shard 1/3, incl. FFI/Std.Db)": 49,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 3.3
+      "plan_minutes": 4.3
     },
     "gate-sweep (2)": {
       "minutes": {
-        "51937605338": 4.2
+        "51937605338": 4.2,
+        "52140678431": 4.5
       },
       "steps_s": {
         "51937605338": {
@@ -3585,13 +5507,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 212,
+          "Full example sweep (clean-slate build AND run, shard 2/3, incl. FFI/Std.Db)": 54,
+          "Harvest differential over every example (the shard that sweeps 13-skyshop)": 0,
+          "Gate \u2014 govulncheck over the generated Go modules (Live, Spa, skyshop)": 0,
+          "Bound the Go caches before save": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 4.8
+      "plan_minutes": 5.2
     },
     "gate-web-1": {
       "minutes": {
-        "51937605338": 14.9
+        "51937605338": 14.9,
+        "52140678431": 15.6
       },
       "steps_s": {
         "51937605338": {
@@ -3609,13 +5544,30 @@
           "Post Run ./.github/actions/gate-setup": 1,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 170,
+          "Run ./.github/actions/playwright-setup": 30,
+          "Run ./.github/actions/install-caddy": 1,
+          "Sky Console live data + reconnect e2e (direct + behind Caddy)": 626,
+          "Sky.Live without cookies e2e (header session transport, strict CSP)": 17,
+          "Std.Ui forms + keydown + pub/sub e2e (Sky.Live + Sky.Spa)": 34,
+          "Std.I18n e2e (server and client give the same text, <html> lang / dir follow the locale, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 52,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 17.1
+      "plan_minutes": 17.9
     },
     "gate-web-2": {
       "minutes": {
-        "51937605338": 13.0
+        "51937605338": 13.0,
+        "52140678431": 14.2
       },
       "steps_s": {
         "51937605338": {
@@ -3634,13 +5586,31 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 179,
+          "Run ./.github/actions/playwright-setup": 33,
+          "Run ./.github/actions/install-caddy": 1,
+          "Browser runtime verification (Sky.Live + Http.Server + resilience)": 273,
+          "Strict Content-Security-Policy e2e (Console, Sky.Live, Sky.Spa)": 164,
+          "Sky Console controls e2e (every control; embedded, dev, hub; Chromium + WebKit)": 107,
+          "Widget islands e2e (Sky.Live + Sky.Spa, strict CSP)": 40,
+          "Second factors e2e (TOTP + passkey, Sky.Live + Sky.Spa, strict CSP)": 50,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 0,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 14.9
+      "plan_minutes": 16.3
     },
     "gate-web-3": {
       "minutes": {
-        "51937605338": 18.7
+        "51937605338": 18.7,
+        "52140678431": 16.8
       },
       "steps_s": {
         "51937605338": {
@@ -3656,13 +5626,28 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 158,
+          "Run ./.github/actions/playwright-setup": 37,
+          "Sky.Spa Msg order + client WebSocket + sign-out e2e (Chromium + WebKit, strict CSP)": 625,
+          "Std.Ui canvas, text wrapping + terminal e2e (Sky.Live + Sky.Spa, strict CSP)": 146,
+          "Terminal loops pty e2e (terminal:tui + terminal:cli)": 29,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 21.5
     },
     "gate-web-4": {
       "minutes": {
-        "51937605338": 25.6
+        "51937605338": 25.6,
+        "52140678431": 26.3
       },
       "steps_s": {
         "51937605338": {
@@ -3685,13 +5670,35 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 1,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 2,
+          "Run ./.github/actions/gate-setup": 184,
+          "Run ./.github/actions/playwright-setup": 35,
+          "Sky.Spa wasm client e2e (restore, stale handlers, RPC consistency, examples)": 355,
+          "Sky.Spa deep recursion is the classified RecursionLimit (update, view, ==, Json.encode; Chromium, WebKit, Firefox)": 54,
+          "Sky.Spa large-model step cost and reference semantics": 81,
+          "Sky.Spa mixed-model step cost and reference semantics": 86,
+          "Sky.Spa typed Dict step cost and reference semantics": 172,
+          "Sky.Spa tuple-list step cost and reference semantics": 194,
+          "Sky.Live client e2e (handler addressing, input authority)": 115,
+          "Sky.Spa + Sky.Live DOM identity e2e": 55,
+          "Std.Nav e2e (pushUrl / replaceUrl / clearFragment, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 215,
+          "App.withDocument e2e (<html> lang / dir follow the model, Sky.Live + Sky.Spa, Chromium + WebKit, strict CSP)": 24,
+          "Upload failure evidence (diffs, server logs, build logs)": 0,
+          "Post Run ./.github/actions/playwright-setup": 1,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 29.4
+      "plan_minutes": 30.2
     },
     "patch-semver": {
       "minutes": {
-        "51937605338": 2.4
+        "51937605338": 2.4,
+        "52140678431": 2.7
       },
       "steps_s": {
         "51937605338": {
@@ -3703,31 +5710,46 @@
           "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
+          "Run dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec": 11,
+          "Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 9,
+          "A patch's CHANGELOG section has no Breaking heading": 136,
+          "Post Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
-      "plan_minutes": 2.8
+      "plan_minutes": 3.1
     },
     "record-proofs": {
       "minutes": {
-        "51937605338": 0.0
+        "51937605338": 0.0,
+        "52140678431": -0.0
       },
       "steps_s": {
-        "51937605338": {}
+        "51937605338": {},
+        "52140678431": {}
       },
       "plan_minutes": 0.0
     },
     "release": {
       "minutes": {
-        "51937605338": 0.0
+        "51937605338": 0.0,
+        "52140678431": 0.0
       },
       "steps_s": {
-        "51937605338": {}
+        "51937605338": {},
+        "52140678431": {}
       },
       "plan_minutes": 0.0
     },
     "suite-verdict": {
       "minutes": {
-        "51937605338": 5.2
+        "51937605338": 5.2,
+        "52140678431": 4.2
       },
       "steps_s": {
         "51937605338": {
@@ -3741,13 +5763,26 @@
           "Post Run ./.github/actions/gate-setup": 0,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 1,
           "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Run ./.github/actions/gate-setup": 55,
+          "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": 1,
+          "Proof verdict (every registered gate proven in this run, against this checkout)": 92,
+          "Regenerate the coverage ledger over the merged proofs (the ratchet must hold)": 89,
+          "Retain the merged proof ledger": 2,
+          "Post Run ./.github/actions/gate-setup": 0,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
         }
       },
       "plan_minutes": 6.0
     },
     "verify-ci-green": {
       "minutes": {
-        "51937605338": 46.5
+        "51937605338": 46.5,
+        "52140678431": 0.2
       },
       "steps_s": {
         "51937605338": {
@@ -3755,6 +5790,14 @@
           "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
           "Offline CI-backed release preflight contracts": 2,
           "Require the tagged commit's per-commit ci-green to be SUCCESS": 2779,
+          "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
+          "Complete job": 0
+        },
+        "52140678431": {
+          "Set up job": 2,
+          "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 4,
+          "Offline CI-backed release preflight contracts": 1,
+          "Require the tagged commit's per-commit ci-green to be SUCCESS": 4,
           "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": 0,
           "Complete job": 0
         }

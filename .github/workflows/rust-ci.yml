@@ -112,8 +112,16 @@ env:
   # the lightest. Run 4 at a time in their own legs they took 116-225 s per
   # leg (run 52124894297), so the 13 slices carry the rest. A renamed test
   # drops out of this filter and so runs in a slice: never in no leg.
+  # Five more (50-92 s each) since run 52132256391, where one slice drew all
+  # of them (397 s of test time, 7.5 min of job) and set the PR's wall time;
+  # the heavy tests now run in 5 legs.
   SKY_HEAVY_TESTS: >-
-    (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
+    (binary(ai_pipeline_flow) & test(=the_lifecycle_runs_through_the_cli_against_the_engine))
+    | (binary(go_graph_offline_flow) & test(=a_build_after_install_needs_no_network_when_a_dependency_raises_a_runtime_module))
+    | (binary(ai_train_flow) & test(=sky_ai_train_runs_reports_exports_and_cancels_in_test_mode))
+    | (binary(spa_split_flow) & test(=app_fields_in_any_form_build_with_a_server_branch))
+    | (binary(spa_error_redaction_flow) & test(=with_rpc_error_detail_sends_the_full_text_in_production))
+    |     (binary(ai_cloud_train_flow) & test(=sky_ai_train_runs_on_vertex_through_the_cli))
     | (binary(ai_device_flow) & test(=a_web_app_build_splits_the_device_kernels_and_serves_the_offer))
     | (binary(audit_flow) & test(=the_vulnerable_fixture_app_fails_the_audit))
     | (binary(auto_codec_flow) & test(=generated_codecs_match_the_reflective_walker))
@@ -152,6 +160,7 @@ jobs:
       docs: ${{ steps.plan.outputs.docs }}
       linux: ${{ steps.plan.outputs.linux }}
       macos: ${{ steps.plan.outputs.macos }}
+      mlx: ${{ steps.plan.outputs.mlx }}
       deselected: ${{ steps.plan.outputs.deselected }}
     steps:
       # A pull request checks out its MERGE commit; its first parent is the
@@ -724,7 +733,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ['1', '2', '3', '4']
+        slice: ['1', '2', '3', '4', '5']
     outputs:
       go-cache: ${{ steps.go-cache.outputs.cache-hit == 'true' && 'warm' || format('cold:{0}', steps.go-cache.outputs.cache-primary-key) }}
     timeout-minutes: 45
@@ -763,10 +772,10 @@ jobs:
         with:
           name: sky-tests-${{ github.run_attempt }}
           path: ${{ runner.temp }}/archive
-      - name: Tests — sky crate heavy slice ${{ matrix.slice }} of 4 (nextest archive; postgres-live + integration)
+      - name: Tests — sky crate heavy slice ${{ matrix.slice }} of 5 (nextest archive; postgres-live + integration)
         env:
           SKY_LIVE_TESTS: require
-        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/4 -E "$SKY_HEAVY_TESTS"
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/archive/sky-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --partition slice:${{ matrix.slice }}/5 -E "$SKY_HEAVY_TESTS"
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2928,9 +2937,13 @@ jobs:
   # ai-trainer-bundles.yml artifact). GitHub's macOS runners have no usable
   # Metal device for MLX, so SKY_AI_ACCEL=cpu runs MLX on the CPU (the same
   # code path; slower). The Std.Ai home is cached on the pins.
+  # It runs only when one of its inputs changed (`mlx` group, ci-plan.py
+  # MLX_INPUTS) or a path the plan does not know: about 11 min of training,
+  # the job that set the wall time of a push to main. The release check
+  # (gate-ai-train-mlx) and the nightly run it on every run.
   ai-train-mlx-live:
     needs: plan
-    if: needs.plan.outputs.macos == 'true'
+    if: needs.plan.outputs.mlx == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:

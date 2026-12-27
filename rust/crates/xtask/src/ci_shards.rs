@@ -59,7 +59,12 @@ pub const NEEDS_LISTS: &[(&str, &str)] = &[
 /// total job-minutes over the roughly 35 Linux jobs that run at once), so the
 /// slowest job does not set the wall time, while few jobs keep the setup
 /// paid per job small. The costs are the measured maxima times 1.15.
-pub const CAP_S: u64 = 1200;
+///
+/// 840 s since release run 52140678431: at 1200 s the generated jobs took
+/// 21 to 34 min (planned work, plus about 6 min of setup and the release
+/// xtask build each), above the 15 to 20 min the whole release check aims
+/// at. 840 s packs the gates into 19 jobs of about 20 min.
+pub const CAP_S: u64 = 840;
 
 /// The cost a gate with no measurement is planned at (seconds). A new gate is
 /// planned at this until a measured release run gives it a cost.
