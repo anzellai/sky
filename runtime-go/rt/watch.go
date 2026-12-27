@@ -373,6 +373,10 @@ func pathExists(path string) bool {
 // closeBatch closes the window: it checks the pending set against the disk
 // (exists), remembers what it left out in v, and returns the batch.
 func (p *pendingSet) closeBatch(v vanishedSet, exists func(string) bool) []change {
+	// dropVanished calls the `exists` it is handed and holds no guard of its
+	// own, so the caller that hands it the function holds the stack guard
+	// (the runtime-stack-guards gate, `tools/stackguard-lint`).
+	StackGuard()
 	v.remember(p.dropVanished(exists))
 	return p.batch()
 }
