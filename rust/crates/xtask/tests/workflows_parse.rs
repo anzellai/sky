@@ -6515,7 +6515,10 @@ fn reuse_key_of(cmd: &str) -> String {
     let mut rest = cmd;
     while let Some(at) = rest.find("${{") {
         flat.push_str(&rest[..at]);
-        let end = rest[at..].find("}}").map(|e| at + e + 2).unwrap_or(rest.len());
+        let end = rest[at..]
+            .find("}}")
+            .map(|e| at + e + 2)
+            .unwrap_or(rest.len());
         flat.push_str("EXPR");
         rest = &rest[end..];
     }
