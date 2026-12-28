@@ -35,10 +35,10 @@ updates:
       actions:
         patterns:
           - '*'
-    # The PIV kit pin moves only by `piv sync`, which moves the managed files with it.
-    ignore:
-      - dependency-name: anzellai/piv
-      - dependency-name: anzellai/piv/*
+    # PIV renders .github/workflows/piv.yml and moves its pins itself. `piv validate` fails a
+    # piv.yml that differs from the render, so Dependabot leaves that file alone.
+    exclude-paths:
+      - .github/workflows/piv.yml
 
   - package-ecosystem: cargo
     directory: /rust
