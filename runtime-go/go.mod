@@ -19,7 +19,7 @@ require (
 	// 0.93 GB to 1.19 GB peak RSS, v9.24.1 to 1.64 GB (linux/amd64), the
 	// largest compile of every Sky app, over the build-perf budget. No
 	// advisory names v9.21.0 (#438).
-	github.com/redis/go-redis/v9 v9.21.0
+	github.com/redis/go-redis/v9 v9.24.1
 	github.com/rivo/uniseg v0.4.7
 	github.com/shopspring/decimal v1.6.0
 	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
