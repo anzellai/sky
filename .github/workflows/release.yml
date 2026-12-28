@@ -529,7 +529,11 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   ci-reuse:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The wait matches verify-ci-green's (70 min): the release needs that
+    # rust-ci run green anyway. 35 min gave up 5 min before a queued rust-ci
+    # run went green (release run 52197544317), and the jobs that could have
+    # stood on it ran late.
+    timeout-minutes: 75
     outputs:
       core: ${{ steps.reuse.outputs.core }}
       ty: ${{ steps.reuse.outputs.ty }}
@@ -546,7 +550,7 @@ jobs:
         name: Find a green rust-ci run of this tree
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I -B scripts/ci/rust-ci-reuse.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tree "$(git rev-parse 'HEAD^{tree}')" --allowed "$REUSE_ALLOWED" --map scripts/ci/rust-ci-reuse.json --wait-min 35 --github-output "$GITHUB_OUTPUT"
+        run: python3 -I -B scripts/ci/rust-ci-reuse.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tree "$(git rev-parse 'HEAD^{tree}')" --allowed "$REUSE_ALLOWED" --map scripts/ci/rust-ci-reuse.json --wait-min 70 --github-output "$GITHUB_OUTPUT"
 
   # ────────────────────────────────────────────────────────────────
   # verify-ci-green — the tagged commit's per-commit `ci-green` must be GREEN.
