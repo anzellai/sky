@@ -820,6 +820,12 @@ rules an agent must follow:
 - **Dependencies.** `sky audit` (and `sky verify`) checks the app's Go for
   known vulnerabilities. Fix what it names. Do not `--ignore` a finding
   without a reason and a near date.
+- **Source check.** `sky check --security` follows request and page data to
+  SQL text, commands, file paths, outbound URLs, raw HTML, redirects and
+  dangerous Go packages, and finds revealed secrets in logs and secrets in
+  the source (`--format sarif` for GitHub code scanning,
+  `docs/security/check-security.md`). Fix what it names. Hide a finding only
+  with `-- sky-security: ignore[<rule-id>] <reason>`.
 
 ## Build & test
 
@@ -828,6 +834,7 @@ sky init [name] [--production]   # new project
 sky build src/Main.sky           # compile → sky-out/app
 sky run src/Main.sky [-- args]   # build + run; args after -- reach System.args (--profile for pprof)
 sky check src/Main.sky           # type-check + go build  (≡ sky build)
+sky check --security             # source security check, no go build (--format sarif for code scanning)
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout (also build / test / fmt --check)
 sky watch src/Main.sky           # file-watch rebuild + restart
 sky verify                       # project pre-release gate: fmt + check + build + stores + audit + tests

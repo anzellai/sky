@@ -6,3 +6,4 @@ spdx.schema.json           https://raw.githubusercontent.com/CycloneDX/specifica
 jsf-0.82.schema.json       https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/jsf-0.82.schema.json  (Apache-2.0)
 spdx-schema.json           https://raw.githubusercontent.com/spdx/spdx-spec/v2.3/schemas/spdx-schema.json            (SPDX 2.3, CC-BY-3.0)
 openvex_json_schema.json   https://raw.githubusercontent.com/openvex/spec/main/openvex_json_schema.json             (OpenVEX 0.2.0, Apache-2.0)
+sarif-schema-2.1.0.json    https://raw.githubusercontent.com/oasis-tcs/sarif-spec/d428b42f8d4770c02cad2978d55b17252462eb2b/sarif-2.1/schema/sarif-schema-2.1.0.json  (SARIF 2.1.0 errata01, OASIS Standard, copied under the OASIS copyright notice; check_security_flow.rs)

@@ -63,6 +63,7 @@ mod precompress;
 mod private_fs;
 mod release_sig;
 mod sbom;
+mod security;
 mod shell_inputs;
 mod split_diag;
 mod store_upload;
@@ -368,6 +369,9 @@ fn dispatch(args: &[String]) -> ExitCode {
         }
         Some("build") => cmd_build_verb(&args[1..], /*check_only=*/ false),
         Some("__spa-legs") => cmd_spa_legs(&args[1..]),
+        // `--security` reads the checked program and runs no Go build, so it
+        // goes before the Go toolchain checks of `cmd_build_verb`.
+        Some("check") if args[1..].iter().any(|a| a == "--security") => security::cmd(&args[1..]),
         Some("check") => cmd_build_verb(&args[1..], /*check_only=*/ true),
         Some("package") => cmd_package(&args[1..]),
         Some("run") => cmd_run(&args[1..]),

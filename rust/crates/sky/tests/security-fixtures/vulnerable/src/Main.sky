@@ -1,0 +1,96 @@
+module Main exposing (main)
+
+-- A fixture for `sky check --security`: every rule fires once. The file
+-- `expected.txt` lists the findings. Do not deploy this app.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.String as String
+import Sky.Core.Maybe as Maybe
+import Sky.Core.Http as Http
+import Sky.Core.File as File
+import Sky.Core.Process as Process
+import Sky.Core.Secret as Secret
+import Sky.Core.Error exposing (Error)
+import Sky.Http.Server as Server
+import Sky.Http.Server exposing (Request, Response, Handler)
+import Std.Db as Db exposing (Db)
+import Std.Log as Log
+import Store
+import Os
+
+
+main =
+    Db.connect () |> Task.andThen (\db -> Server.listen 8000 (routes db))
+
+
+routes : Db -> List Server.Route
+routes db =
+    [ Server.post "/notes" (deleteNote db)
+    , Server.get "/run" runTool
+    , Server.get "/file" readFile
+    , Server.get "/fetch" fetch
+    , Server.get "/echo" echo
+    , Server.get "/go" go
+    , Server.get "/key" key
+    , Server.get "/rm" remove
+    ]
+
+
+deleteNote : Db -> Handler
+deleteNote db req =
+    Store.deleteWhere db (Maybe.withDefault "" (Server.queryParam "where" req))
+        |> Task.map (\_ -> Server.text "deleted")
+
+
+runTool : Handler
+runTool req =
+    Process.run "sh" [ "-c", "convert " ++ req.body ] |> Task.map Server.text
+
+
+readFile : Handler
+readFile req =
+    File.readFile ("/srv/files/" ++ req.body) |> Task.map Server.text
+
+
+fetch : Handler
+fetch req =
+    Http.get req.body |> Task.map (\_ -> Server.text "fetched")
+
+
+echo : Handler
+echo req =
+    -- The header value before the sink is not ASCII: the column counts UTF-16 units.
+    Task.succeed (Server.withHeader "X-Arrow" "→" (Server.html req.body))
+
+
+go : Handler
+go req =
+    Task.succeed
+        (Server.redirect (Maybe.withDefault "/" (Server.queryParam "next" req)))
+
+
+apiKey : Secret.Secret
+apiKey =
+    Secret.fromString "fixture-value-not-a-real-key"
+
+
+key : Handler
+key req =
+    Log.info ("key " ++ Secret.reveal apiKey)
+        |> Task.map (\_ -> Server.text "ok")
+
+
+remove : Handler
+remove req =
+    case Os.remove req.body of
+
+        _ ->
+            Task.succeed (Server.text "removed")
+
+
+fixed : Db -> Handler
+fixed db req =
+    -- sky-security: ignore[sky/sql-injection] the fixture shows a suppression with a reason
+    Db.execRaw db ("DELETE FROM notes WHERE owner = '" ++ req.body ++ "'")
+        |> Task.map (\_ -> Server.text "ok")

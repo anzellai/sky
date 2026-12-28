@@ -199,6 +199,10 @@ signature covers, `Csv.encodeSafe` for a spreadsheet export,
 `Db.insertRowOnly` / `Db.updateByIdOnly` for request data, and `Crypto.constantTimeEqual` for two
 secrets (`==` on a `Secret` is `[E2018]`). Run `sky audit` before a release, and
 `sky audit --posture --env-file <deploy env>` before a production deploy.
+Run `sky check --security` after a change to a handler or an `update`: it
+reports request and page data that reaches SQL text, a command, a file path,
+an outbound URL, raw HTML or a redirect, and secrets in the source. Fix what
+it names. Hide a finding only with `-- sky-security: ignore[<rule-id>] <reason>`.
 A `case` must cover nested shapes: `[E3001]` shows the missing value.
 
 ### A slow build in CI is usually a cold cache

@@ -790,6 +790,8 @@ sky build src/Main.sky       # compile → sky-out/app
 sky run src/Main.sky [-- args] # build + run; args after -- reach System.args (--profile for runtime CPU/mem/hang profiling)
 sky check src/Main.sky       # type-check + go build (keeps no binary — but DOES compile)
 sky check --format json src/Main.sky   # NDJSON diagnostics on stdout, for CI and tools (also build / test / fmt --check)
+sky check --security         # source security check: request data to SQL / commands / files / URLs / raw HTML, secrets; exit 1 on a finding
+                             #   --format sarif --out sky.sarif for GitHub code scanning (docs/security/check-security.md)
 sky verify                   # one-shot project gate: fmt + check + build + stores + audit + tests
 sky audit                    # known vulnerabilities in the app's generated Go (govulncheck + OSV); names the fix
                              #   --ignore <ID>=<YYYY-MM-DD>:<reason> sets one finding aside until that day
