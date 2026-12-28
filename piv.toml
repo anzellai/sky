@@ -1,6 +1,6 @@
 # PIV settings. https://github.com/anzellai/piv
 # A change to this file needs a plan and both reviews. Run `piv adopt` after editing it.
-contract = "1.2"
+contract = "1.3"
 host = "github"
 branch = "main"
 stack = "rust"

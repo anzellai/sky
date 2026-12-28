@@ -27,13 +27,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)"
+          rev=""
+          for i in 1 2 3 4 5; do
+            rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)" && [ -n "$rev" ] && break
+            [ "$i" = 5 ] || sleep 5
+          done
+          [ -n "$rev" ]
           url="https://raw.githubusercontent.com/anzellai/piv/$rev/v1"
-          curl -fsSLo "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
-          curl -fsSLo "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
-          gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
-            --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
-            --source-ref refs/heads/main
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
+          for i in 1 2 3; do
+            if gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
+              --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
+              --source-ref refs/heads/main; then break; fi
+            [ "$i" = 3 ] && exit 1
+            sleep 5
+          done
       - name: Run tests and validate
         run: python3 -I "$RUNNER_TEMP/piv.pyz" run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -65,13 +74,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)"
+          rev=""
+          for i in 1 2 3 4 5; do
+            rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)" && [ -n "$rev" ] && break
+            [ "$i" = 5 ] || sleep 5
+          done
+          [ -n "$rev" ]
           url="https://raw.githubusercontent.com/anzellai/piv/$rev/v1"
-          curl -fsSLo "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
-          curl -fsSLo "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
-          gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
-            --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
-            --source-ref refs/heads/main
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
+          for i in 1 2 3; do
+            if gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
+              --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
+              --source-ref refs/heads/main; then break; fi
+            [ "$i" = 3 ] && exit 1
+            sleep 5
+          done
       - name: Open the upgrade pull request
         env:
           GH_TOKEN: ${{ github.token }}
