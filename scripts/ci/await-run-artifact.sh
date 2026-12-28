@@ -34,27 +34,36 @@ source "$ROOT/scripts/lib/with-timeout.sh"
 # The request budget: GITHUB_TOKEN allows about 1,000 API requests an hour per
 # repository, shared by every run. About 24 release jobs may wait here at once.
 # In the usual case each makes one call: the job's own set-up (2 to 4 min)
-# outlasts reuse-proofs (under a minute). While the uploader runs, a poll is
-# two calls every 30 to 39 s; while it is still queued for a runner, every 60
-# to 69 s, and that wait is not bounded by <minutes> (a busy runner pool is
-# not a failure; the job's own timeout bounds it). <minutes> bounds the wait
-# once the uploader is running or its state cannot be read.
+# outlasts reuse-proofs (under a minute). Otherwise the uploader's job id is
+# looked up once (the run's job list, 2 pages), and then each poll is two
+# calls: the artifact and that one job. Polls are 30 to 39 s apart while the
+# uploader runs and 90 to 99 s while it is still queued. The whole wait is
+# bounded: <minutes> once the uploader runs (or its state cannot be read), 20
+# min more while it is queued. Worst case per check: about 24 x (2 + 2 x 13)
+# = 670 calls, once.
 artifact_count() {
     with_timeout 30 "${GH:-gh}" api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?"
 }
-job_state() {
+job_id() {
     with_timeout 30 "${GH:-gh}" api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
-        --jq ".jobs[] | select(.name == \"$job\") | \"\(.status)/\(.conclusion)\"" 2>/dev/null | head -1 || true
+        --jq ".jobs[] | select(.name == \"$job\") | .id" 2>/dev/null | head -1 || true
+}
+job_state() { # job_state <id>
+    with_timeout 30 "${GH:-gh}" api "repos/$repo/actions/jobs/$1" --jq '"\(.status)/\(.conclusion)"' 2>/dev/null || true
 }
 start=$(date +%s)
 deadline=$((start + minutes * 60))
+queued_until=$((start + ${AWAIT_QUEUED_MAX_MIN:-20} * 60))
+id=""
 while :; do
     n=$(artifact_count)
     if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then
         echo "await-run-artifact: '$name' is ready (waited $(($(date +%s) - start)) s)"
         exit 0
     fi
-    state=$(job_state)
+    [ -n "$id" ] || id=$(job_id)
+    state=""
+    [ -z "$id" ] || state=$(job_state "$id")
     case "$state" in
         completed/*)
             # The uploader is done. One more look, then fail at once.
@@ -64,9 +73,13 @@ while :; do
             echo "::error::await-run-artifact: job '$job' of run $run is $state, and there is no artifact '$name'; see its log." >&2
             exit 1 ;;
         queued/* | waiting/* | pending/*)
-            # No runner yet: keep waiting, slowly, past <minutes>.
+            # No runner yet: wait slowly, up to the queued bound.
+            if [ "$(date +%s)" -ge "$queued_until" ]; then
+                echo "::error::await-run-artifact: job '$job' of run $run is still $state after ${AWAIT_QUEUED_MAX_MIN:-20} min; no artifact '$name'." >&2
+                exit 1
+            fi
             deadline=$(($(date +%s) + minutes * 60))
-            sleep "${AWAIT_SLEEP:-$((60 + RANDOM % 10))}"
+            sleep "${AWAIT_SLEEP:-$((90 + RANDOM % 10))}"
             continue ;;
     esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
