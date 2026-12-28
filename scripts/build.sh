@@ -145,3 +145,5 @@ fi
 
 say "done. binaries:"
 printf '  %s\n' "$ROOT/sky-out/sky" "$ROOT/bin/sky-ffi-inspect"
+
+# CI probe (round 5), never merged.
