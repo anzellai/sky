@@ -573,3 +573,5 @@ mod tests {
         assert_eq!(t2.render_pretty(), "msg -> { a | count : Int }");
     }
 }
+
+// CI probe (round 5), never merged.
