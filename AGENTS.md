@@ -1401,8 +1401,8 @@ The loop:
 1. Plan: write `docs/plans/YYYY-MM-DD-slug.md` from `python3 -I piv.pyz guide plan`.
 2. Design review: a fresh agent reads only the plan. On APPROVE, run
    `python3 -I piv.pyz record design <plan path>`. On CHANGES, revise and ask again, at most 3 rounds.
-3. Implement: test first. Logic tests run with the CI checks `ci-green`. Behaviour tests live in
-   `tests/behaviour/` and run with the CI checks `ci-green`.
+3. Implement: test first. Logic tests run with the command in `piv.toml` `[test] logic`. Behaviour tests live in
+   `tests/behaviour/` and run with the command in `piv.toml` `[test] behaviour`.
 4. Validate: run `python3 -I piv.pyz validate` until it passes.
 5. Final review: a fresh agent reads only the diff. On DONE, run `python3 -I piv.pyz record final`
    as the last commit. Any later commit needs a new final review.

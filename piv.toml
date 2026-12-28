@@ -11,9 +11,9 @@ logic = ""
 behaviour = ""
 behaviour_dir = "tests/behaviour"
 # Check names of this repository's own CI jobs that run its tests. They become required.
-checks = ["ci-green"]
+checks = []
 # The workflow files that report those checks. They must run on every pull request.
-workflows = ["rust-ci.yml"]
+workflows = []
 
 [ci]
 # Shell commands that install the toolchain before the tests.
@@ -27,3 +27,13 @@ high_risk = ["scripts/ci/**", "scripts/preflight-*", "scripts/release-*", "rust/
 [commits]
 title_max = 100
 no_attribution = true
+
+[[exception]]
+rule = "results.logic"
+reason = "tests run in rust-ci.yml; ci-green is not required until it meets its T1 budget (#523)"
+expires = 2027-03-28
+
+[[exception]]
+rule = "results.behaviour"
+reason = "tests run in rust-ci.yml; ci-green is not required until it meets its T1 budget (#523)"
+expires = 2027-03-28

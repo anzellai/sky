@@ -436,11 +436,9 @@ fn every_harness_tier_with_gates_is_invoked_somewhere() {
 const NON_BLOCKING_PER_COMMIT_WORKFLOWS: &[(&str, &str)] = &[
     (
         "piv.yml",
-        "runs the PIV kit checks `piv / rules` and `piv / scan` from the \
-         pinned anzellai/piv reusable workflow. They report as their own \
-         checks, so they do not fan in to `ci-green`. They start advisory, \
-         and become required by name in the branch rules only after they \
-         are proven green on real pull requests.",
+        "runs the PIV 1.2 check `piv/validate` with a signed piv.pyz from \
+         anzellai/piv. It reports as its own required check, so it does \
+         not fan in to `ci-green`.",
     ),
     (
         "docs-site.yml",
