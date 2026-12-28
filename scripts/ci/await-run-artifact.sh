@@ -29,12 +29,23 @@
 # $GITHUB_OUTPUT, and the job downloads the artifact only when it was found.
 # An uploader that finished without the artifact still fails the job.
 #
-# Usage: await-run-artifact.sh [--or-none] <artifact-name> [<minutes>] [<job>]
+# --after-job (the release's wait for the sky-linux-x64 archive, round 5): the
+# artifact counts only once <job>, in the run's latest attempt, is
+# completed/success. Without it, a "re-run all jobs" attempt would find the
+# earlier attempt's archive while its own leg still builds, and a gate would
+# check bytes that `release:` does not publish. A finished <job> that is not
+# a success, or that left no artifact, fails at once.
+#
+# Usage: await-run-artifact.sh [--or-none | --after-job] <artifact-name> [<minutes>] [<job>]
 #        (needs GH_TOKEN with actions: read, GITHUB_REPOSITORY, GITHUB_RUN_ID)
 set -euo pipefail
 or_none=""
-if [ "${1:-}" = "--or-none" ]; then or_none=1; shift; fi
-name="${1:?usage: await-run-artifact.sh [--or-none] <artifact-name> [<minutes>] [<job>]}"
+after_job=""
+case "${1:-}" in
+    --or-none) or_none=1; shift ;;
+    --after-job) after_job=1; shift ;;
+esac
+name="${1:?usage: await-run-artifact.sh [--or-none | --after-job] <artifact-name> [<minutes>] [<job>]}"
 minutes="${2:-10}"
 job="${3:-reuse-proofs}"
 repo="${GITHUB_REPOSITORY:?}"
@@ -73,7 +84,8 @@ deadline=$((start + minutes * 60))
 queued_until=$((start + queued_max * 60))
 id=""
 while :; do
-    n=$(artifact_count)
+    n=0
+    [ -n "$after_job" ] || n=$(artifact_count)
     if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then
         echo "await-run-artifact: '$name' is ready (waited $(($(date +%s) - start)) s)"
         found true
@@ -83,8 +95,13 @@ while :; do
     state=""
     [ -z "$id" ] || state=$(job_state "$id")
     case "$state" in
-        completed/*)
-            # The uploader is done. One more look, then fail at once.
+        completed/success | completed/*)
+            # The uploader is done. One more look, then fail at once
+            # (--after-job: only a green uploader counts).
+            if [ -n "$after_job" ] && [ "$state" != completed/success ]; then
+                echo "::error::await-run-artifact: job '$job' of run $run is $state; its artifact '$name' is not used." >&2
+                exit 1
+            fi
             sleep "${AWAIT_SHORT_SLEEP:-5}"
             n=$(artifact_count)
             if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then echo "await-run-artifact: '$name' is ready"; found true; exit 0; fi

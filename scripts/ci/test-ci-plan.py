@@ -114,15 +114,15 @@ class Plan(unittest.TestCase):
         self.assertEqual(groups, set(plan.GROUPS) - {"mlx"})
         self.assertEqual(set(desel), MLX)
 
-    def test_the_mlx_job_block_is_compared_without_comments(self):
+    def test_the_mlx_job_block_is_compared_with_its_comments(self):
         wf = ("on: push\nenv:\n  A: 1\njobs:\n  x:\n    runs-on: a\n"
               "  ai-train-mlx-live:\n    runs-on: macos-latest\n    # why\n"
               "    steps:\n      - run: t\n  # next job\n  leak-gate:\n    runs-on: b\n")
         block = plan.job_block(wf, "ai-train-mlx-live")
         self.assertIn("runs-on: macos-latest", block)
         self.assertNotIn("leak-gate", block)
-        self.assertNotIn("# why", block)
-        self.assertEqual(block, plan.job_block(wf.replace("# why", "# other"), "ai-train-mlx-live"))
+        self.assertIn("# why", block)
+        self.assertNotEqual(block, plan.job_block(wf.replace("# why", "# other"), "ai-train-mlx-live"))
         self.assertNotEqual(block, plan.job_block(wf.replace("run: t", "run: u"), "ai-train-mlx-live"))
         self.assertEqual(block, plan.job_block(wf.replace("runs-on: b", "runs-on: c"), "ai-train-mlx-live"))
         self.assertIsNone(plan.job_block(wf, "absent"))

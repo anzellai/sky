@@ -24,7 +24,7 @@ case_() { # case_ <name> <want-exit> <minutes> <replies...>; FLAG=--or-none, WAN
     set +e
     STUB_DIR="$tmp" GH="$tmp/gh" AWAIT_QUEUED_MAX_MIN="${AWAIT_QUEUED_MAX_MIN:-20}" AWAIT_SLEEP=0 AWAIT_SHORT_SLEEP=0 \
         GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 GITHUB_OUTPUT="$tmp/output" \
-        bash "$HERE/await-run-artifact.sh" ${FLAG:-} reuse-proofs "$minutes" >"$tmp/out" 2>&1
+        bash "$HERE/await-run-artifact.sh" ${FLAG:-} "${ART:-reuse-proofs}" "$minutes" >"$tmp/out" 2>&1
     got=$?
     set -e
     out=$(cat "$tmp/output" 2>/dev/null || true)
@@ -48,6 +48,12 @@ AWAIT_QUEUED_MAX_MIN=0 FLAG=--or-none WANT_FOUND=false case_ "or-none-queued-goe
 FLAG=--or-none WANT_FOUND=true case_ "or-none-ready" 0 10 "artifacts 0" "artifacts 1" "jobs queued/null"
 FLAG=--or-none case_ "or-none-uploader-failed" 1 10 "artifacts 0" "jobs completed/failure"
 grep -q "is completed/failure, and there is no artifact" "$tmp/out" || { echo "FAIL or-none-uploader-failed: not the uploader error"; fails=$((fails + 1)); }
+# --after-job: an artifact that exists while the named job still runs (an
+# earlier attempt's copy) is not used; only a green finished job's counts.
+FLAG=--after-job ART=sky-linux-x64 WANT_FOUND=true case_ "after-job-ignores-an-earlier-copy" 0 10 "artifacts 1" "jobs in_progress/null" "jobs in_progress/null" "jobs completed/success"
+n=$(cat "$tmp/jobs.n" 2>/dev/null || echo 0); [ "$n" -ge 3 ] || { echo "FAIL after-job-ignores-an-earlier-copy: returned before the job finished ($n job calls)"; fails=$((fails + 1)); }
+FLAG=--after-job ART=sky-linux-x64 case_ "after-job-red-leg-fails" 1 10 "artifacts 1" "jobs completed/failure"
+FLAG=--after-job ART=sky-linux-x64 case_ "after-job-green-leg-no-artifact-fails" 1 10 "artifacts 0" "jobs completed/success"
 # --or-none is accepted only as the first argument and is not a name.
 FLAG=--or-none WANT_FOUND=true case_ "or-none-is-not-the-name" 0 10 "artifacts 1"
 grep -q "'reuse-proofs' is ready" "$tmp/out" || { echo "FAIL or-none-is-not-the-name"; fails=$((fails + 1)); }

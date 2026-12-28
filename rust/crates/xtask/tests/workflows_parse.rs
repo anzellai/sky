@@ -7109,7 +7109,7 @@ fn linux_archive_problems(doc: &serde_json::Value) -> Vec<String> {
         value("rust-target"),
         value("timeout")
     );
-    let await_line = format!("\"sky-linux-x64\" 35 \"{name}\"");
+    let await_line = format!("--after-job \"sky-linux-x64\" 35 \"{name}\"");
     for job_name in ["gate-reproducible-build", "gate-image"] {
         let job = &doc["jobs"][job_name];
         if needs(job).iter().any(|n| n == "build") {

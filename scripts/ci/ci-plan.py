@@ -152,8 +152,8 @@ MLX_JOB = "ai-train-mlx-live"
 
 def job_block(text, job):
     """The lines of `jobs.<job>` in a workflow, from its key to the next job
-    key, without whole-line comments, which change no behaviour (None when
-    the job is absent)."""
+    key (None when the job is absent). Comments count too: a `#` line may be
+    part of a `run: |` script, so any edit of the block selects the job."""
     lines = text.splitlines()
     start = next((i for i, l in enumerate(lines) if l == f"  {job}:"), None)
     if start is None:
@@ -161,7 +161,7 @@ def job_block(text, job):
     end = next((i for i in range(start + 1, len(lines))
                 if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[i]) or re.match(r"^\S", lines[i])),
                len(lines))
-    return "\n".join(l for l in lines[start:end] if not l.lstrip().startswith("#"))
+    return "\n".join(lines[start:end])
 
 
 def mlx_selected(paths, mlx_job_changed=True):
@@ -255,11 +255,10 @@ def mlx_job_differs(base, head):
 
 def workflow_head(text):
     """What every job of a workflow reads (`on`, `env`, `defaults`,
-    `permissions`, `concurrency`): the lines above `jobs:`, without
-    whole-line comments."""
+    `permissions`, `concurrency`): the lines above `jobs:`."""
     lines = text.splitlines()
     end = next((i for i, l in enumerate(lines) if l.startswith("jobs:")), len(lines))
-    return "\n".join(l for l in lines[:end] if not l.lstrip().startswith("#"))
+    return "\n".join(lines[:end])
 
 
 def main(argv):

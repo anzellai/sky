@@ -4101,7 +4101,7 @@ jobs:
       - name: Wait for this run's sky-linux-x64 archive
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
+        run: bash scripts/ci/await-run-artifact.sh --after-job "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sky-linux-x64
@@ -4146,11 +4146,17 @@ jobs:
   # needs only the sky-linux-x64 leg, and `needs: build` held it for the
   # macOS and Windows legs (release run 52235828602: created at 20.5 min, the
   # run's last 3.6 min). It now rebuilds at minute 0, beside that leg, and
-  # then waits for the leg's archive (scripts/ci/await-run-artifact.sh, which
-  # fails loudly when the leg ends without it).
+  # then waits for the leg's archive (scripts/ci/await-run-artifact.sh
+  # --after-job: only once the leg of this attempt is green, so a re-run
+  # never compares an earlier attempt's archive; it fails loudly when the leg
+  # ends red or without it). While it waits it holds one Linux runner, never
+  # one the leg needs to start (it starts with its own runner). Timeout: the
+  # second build (about 4 min warm, 15 to 20 cold) plus the wait, which is
+  # bounded at 20 min while the leg is queued and 35 min once it runs (the
+  # leg's own timeout is 30); 60 covers a queued leg on a cold run.
   gate-reproducible-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: read
@@ -4169,7 +4175,7 @@ jobs:
       - name: Wait for this run's sky-linux-x64 archive (the `build` leg)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/await-run-artifact.sh" "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
+        run: bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/await-run-artifact.sh" --after-job "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sky-linux-x64
