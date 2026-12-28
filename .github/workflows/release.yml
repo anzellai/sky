@@ -2361,6 +2361,12 @@ jobs:
         run: cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 --skip android
 
   gate-ai-device-native:
+    # `needs: patch-semver` only to queue it about 3 min after the long macOS
+    # gates (round 5, docs/plans/2026-12-28-ci-round-5.md): GitHub gives a
+    # free macOS slot to the job queued first, and in release check
+    # 52276738977 the short ones took slots at minute 0 while gate-native
+    # (17.3 min) waited to 7.8 and set the end at 25.1.
+    needs: patch-semver
     timeout-minutes: 60
     runs-on: macos-15
     env:
@@ -3240,12 +3246,6 @@ jobs:
   # Xcode, the iOS simulators, the Android SDK and a JDK. The Android EMULATOR
   # test is skipped here by name: the arm64 macOS runner has no hardware
   # virtualisation for the emulator. It runs in gate-native-android below.
-  # Split in two (round 5, docs/plans/2026-12-28-ci-round-5.md): one job was
-  # 17.3 min, the longest macOS job and the end of release check 52276738977
-  # (it got a slot at 7.8 min). The tests run one at a time on a runner (one
-  # simulator), so a second runner halves the wait. gate-native skips exactly
-  # the tests gate-native-2 runs, so a new test runs here
-  # (workflows_parse::the_native_shell_gates_split_the_tests_exactly).
   gate-native:
     runs-on: macos-latest
     # A cold `cargo test -p sky` build (~15-20 min on macOS) plus the smoke
@@ -3280,53 +3280,12 @@ jobs:
           workspaces: rust
           shared-key: sky-macos
           save-if: 'false'
-      - name: Native shell smoke (iOS simulator keychain, Android release, any new test)
+      - name: Native shell smoke (iOS simulator, macOS universal links, Android release)
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
           DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-        run: cargo test -p sky --locked --test native_shell_flow -- --ignored --test-threads=1 --skip android_emulator --skip ios_simulator_bundled_client_runs_with_no_backend --skip macos_desktop_app_opens_a_universal_link_on_its_page
-
-  gate-native-2:
-    runs-on: macos-latest
-    # A cold `cargo test -p sky` build (~15-20 min on macOS) plus the smoke
-    # tests (~4.5 min measured locally: the iOS launch gate 158 s, the macOS
-    # universal-link gate 62 s, the Android release 36 s). 1.5x.
-    timeout-minutes: 45
-    env:
-      GOCACHE: ${{ github.workspace }}/.gocache
-      GOMODCACHE: ${{ github.workspace }}/.gomodcache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/rust-toolchain
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        id: setup-go
-        with:
-          go-version-file: runtime-go/go.mod
-          cache: false
-      # Restore only: main writes these (rust-ci macos-determinism). A tag or a
-      # dispatched branch saving its own copy evicted main's entries.
-      - name: Restore the Go build + module cache (saved on main only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ${{ github.workspace }}/.gocache
-            ${{ github.workspace }}/.gomodcache
-          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
-          restore-keys: |
-            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
-            go-macos-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: rust
-          shared-key: sky-macos
-          save-if: 'false'
-      - name: Native shell smoke (iOS simulator bundled client, macOS universal links)
-        working-directory: rust
-        env:
-          SKY_LIVE_TESTS: require
-          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-        run: cargo test -p sky --locked --test native_shell_flow -- --ignored --test-threads=1 --exact ios_simulator_bundled_client_runs_with_no_backend macos_desktop_app_opens_a_universal_link_on_its_page
+        run: cargo test -p sky --locked --test native_shell_flow -- --ignored --test-threads=1 --skip android_emulator
 
   # gate-native-android — the Android counterpart of gate-native's launch gate,
   # on a Linux runner with KVM (hardware virtualisation for the emulator). The
@@ -3782,6 +3741,12 @@ jobs:
   # browser's 984 KiB engine stack. No compiler build: about
   # 3 min a leg with a cold module cache, 5 on Windows. 1.5x rounded up: 15.
   gate-recursion-cross-target:
+    # `needs: patch-semver` only to queue it about 3 min after the long macOS
+    # gates (round 5, docs/plans/2026-12-28-ci-round-5.md): GitHub gives a
+    # free macOS slot to the job queued first, and in release check
+    # 52276738977 the short ones took slots at minute 0 while gate-native
+    # (17.3 min) waited to 7.8 and set the end at 25.1.
+    needs: patch-semver
     strategy:
       fail-fast: false
       matrix:
@@ -4542,7 +4507,6 @@ jobs:
       - gate-example-e2e
       - gate-sweep
       - gate-native
-      - gate-native-2
       - gate-native-android
       - gate-nix
       - gate-coerce-floor
