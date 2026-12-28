@@ -27,7 +27,9 @@
 # then proves every gate whose committed proof does not match (more work, the
 # same verdict). The step writes `found=true` or `found=false` to
 # $GITHUB_OUTPUT, and the job downloads the artifact only when it was found.
-# An uploader that finished without the artifact still fails the job.
+# An uploader that finished without the artifact still fails the job. An
+# uploader whose state cannot be read (an API error) also lets the job go on
+# once <minutes> pass.
 #
 # --after-job (the release's wait for the sky-linux-x64 archive, round 5): the
 # artifact counts only once <job>, in the run's latest attempt, is
@@ -95,7 +97,7 @@ while :; do
     state=""
     [ -z "$id" ] || state=$(job_state "$id")
     case "$state" in
-        completed/success | completed/*)
+        completed/*)
             # The uploader is done. One more look, then fail at once
             # (--after-job: only a green uploader counts).
             if [ -n "$after_job" ] && [ "$state" != completed/success ]; then
@@ -123,6 +125,11 @@ while :; do
             continue ;;
     esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
+        if [ -n "$or_none" ]; then
+            echo "::notice::await-run-artifact: no artifact '$name' after $minutes min (job '$job': ${state:-not found}); going on without it."
+            found false
+            exit 0
+        fi
         echo "::error::await-run-artifact: run $run has no artifact '$name' after $minutes min (job '$job': ${state:-not found}, last answer: $n); see its log." >&2
         exit 1
     fi

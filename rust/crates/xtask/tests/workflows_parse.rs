@@ -7153,6 +7153,29 @@ fn linux_archive_problems(doc: &serde_json::Value) -> Vec<String> {
             ));
         }
     }
+    // A re-run of the Linux leg alone re-runs `release:` (it needs `build`)
+    // and not these gates: `release:` must publish only the archive the
+    // reproducible build checked.
+    let repro_out = doc["jobs"]["gate-reproducible-build"]["outputs"]["archive-sha256"]
+        .as_str()
+        .unwrap_or("");
+    if !repro_out.contains("steps.compare.outputs.archive-sha256") {
+        p.push("gate-reproducible-build: no archive-sha256 output".into());
+    }
+    let release_checks = doc["jobs"]["release"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|s| {
+            s["env"]["CHECKED"].as_str()
+                == Some("${{ needs.gate-reproducible-build.outputs.archive-sha256 }}")
+                && s["run"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("sha256sum release/sky-linux-x64.tar.gz"))
+        });
+    if !release_checks {
+        p.push("release: does not check the archive against gate-reproducible-build".into());
+    }
     p
 }
 
@@ -7196,5 +7219,17 @@ fn the_linux_archive_gates_do_not_wait_for_the_whole_build_matrix() {
             .iter()
             .any(|p| p.contains("second build must run before")),
         "a rebuild after the wait went unnoticed"
+    );
+    let mut m = doc.clone();
+    for s in m["jobs"]["release"]["steps"].as_array_mut().unwrap() {
+        if s["env"]["CHECKED"].is_string() {
+            s["env"]["CHECKED"] = "".into();
+        }
+    }
+    assert!(
+        linux_archive_problems(&m)
+            .iter()
+            .any(|p| p.contains("release: does not check")),
+        "a release that publishes an unchecked archive went unnoticed"
     );
 }

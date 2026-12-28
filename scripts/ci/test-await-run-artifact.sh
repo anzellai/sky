@@ -45,6 +45,7 @@ AWAIT_QUEUED_MAX_MIN=0 case_ "queued-forever-is-bounded" 1 10 "artifacts 0" "job
 # artifact (found=false), so waiters do not hold runners the uploader needs.
 # A finished uploader with no artifact still fails, and a found one says so.
 AWAIT_QUEUED_MAX_MIN=0 FLAG=--or-none WANT_FOUND=false case_ "or-none-queued-goes-on" 0 10 "artifacts 0" "jobs queued/null"
+FLAG=--or-none WANT_FOUND=false case_ "or-none-state-unreadable-goes-on" 0 0 "artifacts ?" "jobs "
 FLAG=--or-none WANT_FOUND=true case_ "or-none-ready" 0 10 "artifacts 0" "artifacts 1" "jobs queued/null"
 FLAG=--or-none case_ "or-none-uploader-failed" 1 10 "artifacts 0" "jobs completed/failure"
 grep -q "is completed/failure, and there is no artifact" "$tmp/out" || { echo "FAIL or-none-uploader-failed: not the uploader error"; fails=$((fails + 1)); }

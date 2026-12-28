@@ -4160,6 +4160,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # The archive this gate checked. `release:` publishes only an archive with
+    # these bytes: a re-run of the Linux leg alone re-runs `release:` (it needs
+    # `build`) but not this job, which no longer needs `build`.
+    outputs:
+      archive-sha256: ${{ steps.compare.outputs.archive-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -4181,8 +4186,10 @@ jobs:
           name: sky-linux-x64
           path: shipped
       - name: 'Gate — a second build from another path is the shipped binary, byte for byte'
+        id: compare
         run: |
           set -euo pipefail
+          echo "archive-sha256=$(sha256sum shipped/sky-linux-x64.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar -xzf shipped/sky-linux-x64.tar.gz -C shipped sky-linux-x64
           a=$(sha256sum shipped/sky-linux-x64 | cut -d' ' -f1)
           b=$(sha256sum "$RUNNER_TEMP/rebuilt/sky-linux-x64" | cut -d' ' -f1)
@@ -4537,6 +4544,22 @@ jobs:
           mkdir -p release
           find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' -o -name 'sbom-reference-app.*.json' \) -exec cp -f {} release/ \;
           ls -la release/
+
+      # gate-reproducible-build and gate-image do not need `build` (round 5),
+      # so a re-run of the Linux leg alone re-runs this job and not them. The
+      # archive published must be the one they checked.
+      - name: 'Gate — the sky-linux-x64 archive is the one the reproducible build checked'
+        env:
+          CHECKED: ${{ needs.gate-reproducible-build.outputs.archive-sha256 }}
+        run: |
+          set -euo pipefail
+          got=$(sha256sum release/sky-linux-x64.tar.gz | cut -d' ' -f1)
+          echo "checked: ${CHECKED:-none}"
+          echo "release: $got"
+          if [ -z "$CHECKED" ] || [ "$got" != "$CHECKED" ]; then
+            echo "::error::release/sky-linux-x64.tar.gz is not the archive gate-reproducible-build checked; re-run that gate and gate-image too" >&2
+            exit 1
+          fi
 
       # ── The gate: the asset set is asserted, not assumed ──────────────────
       # `find … -exec cp` cannot fail the step when it copies nothing (find

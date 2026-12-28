@@ -141,10 +141,10 @@ MLX_INPUTS = re.compile(
 
 
 # The set-up the MLX job runs outside its test: the toolchain action and its
-# script, and the trainer action (rust-ci.yml `ai-train-mlx-live`). Its own
+# script (the trainer action is in MLX_INPUTS). Its own
 # job block counts too (MLX_JOB, compared between the base and the head).
 MLX_SETUP = re.compile(
-    r"^(\.github/actions/(rust-toolchain|sky-trainer)/|scripts/ci/install-rust-toolchain\.sh$)"
+    r"^(\.github/actions/rust-toolchain/|scripts/ci/install-rust-toolchain\.sh$)"
 )
 RUST_CI = ".github/workflows/rust-ci.yml"
 MLX_JOB = "ai-train-mlx-live"
