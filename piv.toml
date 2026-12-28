@@ -1,39 +1,29 @@
-# PIV settings. The rules job reads this file from the base commit.
-# A change to it is R2, and applies only after it merges.
+# PIV settings. https://github.com/anzellai/piv
+# A change to this file needs a plan and both reviews. Run `piv adopt` after editing it.
+contract = "1.2"
+host = "github"
+branch = "main"
+stack = "rust"
 
-[tier]
-# More R0 paths, such as generated docs.
-r0 = []
-# More R2 paths, such as migrations or deploy scripts.
-# Sky's CI and release logic outside .github, and the test that guards its workflows.
-r2 = [
-  "scripts/ci/**",
-  "scripts/preflight-*",
-  "scripts/release-*",
-  "rust/crates/xtask/tests/workflows_parse.rs",
-]
+[test]
+# Logic tests: one process, no network or disk. Behaviour tests: through the public surface.
+logic = ""
+behaviour = ""
+behaviour_dir = "tests/behaviour"
+# Check names of this repository's own CI jobs that run its tests. They become required.
+checks = ["ci-green"]
+# The workflow files that report those checks. They must run on every pull request.
+workflows = ["rust-ci.yml"]
 
-[plan]
-dir = "docs/plans"
+[ci]
+# Shell commands that install the toolchain before the tests.
+setup = []
+timeout = 30
 
-[checks]
-# Checks to turn off. Hard checks cannot be listed.
-off = []
-# Prose rules for added Markdown lines.
-prose = false
+[paths]
+# More paths that need a plan and both reviews.
+high_risk = ["scripts/ci/**", "scripts/preflight-*", "scripts/release-*", "rust/crates/xtask/tests/workflows_parse.rs"]
 
-[secrets]
-# Tracked files that look like secrets files but are safe, such as test fixtures.
-allow = []
-
-[mail]
-# Mail addresses that may appear in added lines.
-allow = []
-
-[review]
-# Extra logins whose review records count.
-trusted = []
-
-[text]
-# Paths the text checks skip, such as test fixtures.
-exclude = []
+[commits]
+title_max = 100
+no_attribution = true
