@@ -19,6 +19,9 @@ The rule (the maintainer's decision, 2026-12-26):
   - only documentation (DOCS below): the `docs` group alone;
   - code the map knows (KNOWN_CODE): the Linux jobs, plus the macOS jobs when
     a path is Apple-specific (APPLE);
+  - the npm manifest and lock (LOCKS_READ_BY_ALWAYS_JOBS): the docs group
+    and the `always` jobs; the release Dockerfile (LINUX_ONLY_FILES): the
+    Linux jobs;
   - ANY other path (workflows, scripts, build files, a new top-level folder):
     every job, macOS included. An unknown path runs everything.
   - the `mlx` group as on a push: one of its inputs, or an unknown path.
@@ -104,6 +107,17 @@ KNOWN_CODE = re.compile(
     r"^(rust|sky-stdlib|runtime-go|examples|tests|corpus|apps|sky-bundled|templates|tools)/"
 )
 
+# Files outside those folders whose only per-commit readers are known, so a
+# change to them (most often a Dependabot bump) runs only those jobs, not
+# everything (2026-12-28, docs/plans/2026-12-28-ci-round-4.md).
+# * The npm manifest and lock of the browser test tooling: the browser tiers
+#   run only in the release check and the nightly; per commit, only
+#   `supply-chain` (an `always` job) reads the lock.
+LOCKS_READ_BY_ALWAYS_JOBS = re.compile(r"^package(-lock)?\.json$")
+# * The release Dockerfile: per commit only the sky tests read it
+#   (rust/crates/sky/tests/install_script_flow.rs), a Linux job.
+LINUX_ONLY_FILES = re.compile(r"^(Dockerfile|\.dockerignore)$")
+
 # Apple-specific code: a change here also runs the macOS jobs.
 APPLE = re.compile(
     r"(darwin|macos|_mac\b|ios|apple|webview|native|xcode|swift|objc|\.m$|metal|keychain|mlx|"
@@ -131,7 +145,8 @@ def mlx_selected(paths):
     for p in paths:
         if MLX_INPUTS.match(p):
             return True
-        if not any(r.match(p) for r in DOCS) and not KNOWN_CODE.match(p):
+        if not (any(r.match(p) for r in DOCS) or KNOWN_CODE.match(p)
+                or LOCKS_READ_BY_ALWAYS_JOBS.match(p) or LINUX_ONLY_FILES.match(p)):
             return True
     return False
 
@@ -143,8 +158,10 @@ def groups_for(paths):
     out = set()
     unknown = []
     for p in paths:
-        if any(r.match(p) for r in DOCS):
+        if any(r.match(p) for r in DOCS) or LOCKS_READ_BY_ALWAYS_JOBS.match(p):
             out.add("docs")
+        elif LINUX_ONLY_FILES.match(p):
+            out.update({"docs", "linux"})
         elif KNOWN_CODE.match(p):
             out.update({"docs", "linux"})
             if APPLE.search(p):

@@ -46,9 +46,20 @@ env:
   # Lever for the rust-ci reuse (`ci-reuse`): empty on a tag or a cold run.
   REUSE_ALLOWED: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.cold) && 'false' || 'true' }}
 
+# One release check per ref. A newer dispatch on a branch cancels the older
+# one (it checks a tree that is no longer the ref's head). Nothing on a tag ref
+# is ever cancelled, not even by a dispatch on that tag (which shares the tag
+# run's group). The global group `release` this replaces queued every check
+# behind every other, and GitHub keeps only ONE pending run per group, so a
+# third dispatch silently cancelled the second while it waited. Two refs with
+# the same tree are handled by `reuse-proofs` (scripts/ci/one-check-per-tree.py:
+# the later check cancels itself). `workflows_parse::
+# a_release_check_is_one_per_ref_and_a_tag_run_is_never_cancelled` pins this.
 concurrency:
-  group: release
-  cancel-in-progress: false
+  # A cold dispatch has its own group, so an ordinary dispatch on the same
+  # branch does not cancel it.
+  group: release-${{ github.ref }}${{ inputs.cold && '-cold' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # ────────────────────────────────────────────────────────────────
@@ -489,8 +500,22 @@ jobs:
   reuse-proofs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # read: earlier runs' proof artifacts; write: only to cancel THIS run
+      # when an earlier check of the same tree is running (dispatch only).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: One release check per tree (a dispatch defers to an earlier check of this tree)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/ci/test-one-check-per-tree.py -v
+          bash scripts/ci/test-await-run-artifact.sh
+          python3 -I -B scripts/ci/one-check-per-tree.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --event "$EVENT" --ref "$GITHUB_REF" --reuse-allowed "$REUSE_ALLOWED" --tree "$(git rev-parse 'HEAD^{tree}')"
       - name: Earlier release checks' proofs (candidates for --reuse)
         if: env.REUSE_ALLOWED == 'true'
         env:
@@ -504,7 +529,10 @@ jobs:
         id: upload1
         continue-on-error: true
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          # No attempt number: a "re-run failed jobs" attempt re-runs proving
+          # jobs but not a green reuse-proofs, and they must still find it.
+          overwrite: true
+          name: reuse-proofs
           path: ${{ runner.temp }}/reuse-proofs
           if-no-files-found: error
           retention-days: 1
@@ -513,7 +541,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           overwrite: true
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: ${{ runner.temp }}/reuse-proofs
           if-no-files-found: error
           retention-days: 1
@@ -887,7 +915,6 @@ jobs:
   # goroutines, fds and the live heap return to baseline, and idle CPU is near
   # zero. Measured on the dev host: release profile 397 s.
   gate-leak:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # Two jobs: the leak-idle proof (882 s) and the release-profile leak run
@@ -906,9 +933,13 @@ jobs:
       # The proof's baseline IS the gate's verdict (`suite-verdict` requires
       # it green with the exact assertion count), so the gate is not run a
       # second time on its own.
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (leak-idle)
         if: matrix.part == 'proof'
@@ -1031,12 +1062,12 @@ jobs:
   # 19 jobs, each at most 840 s of planned proof work unless one gate costs
   # more. `$FALSIFIER_MODE` is `--all` on a tag or a cold dispatch and `--reuse`
   # on a dispatched release check (a proof is reused only on an exact full input
-  # digest; candidates come from earlier checks through `reuse-proofs`). The
+  # digest; candidates come from earlier checks through `reuse-proofs`, which
+  # each job awaits by artifact, not by `needs:`, so it is queued at minute 0). The
   # plan step says how many gates this job proves; with none, it builds no
   # compiler. `--no-final-rebuild`: no step after the proofs runs a binary of
   # the tree, so the rebuild after the last revert is not needed.
   gate-falsifiers-1:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 1324 s of proofs (lsp 1324); 1.5x plus 6 min of setup.
     timeout-minutes: 40
@@ -1047,9 +1078,13 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
           neovim: 'true'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1081,7 +1116,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-2:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 887 s of proofs (spa-diff-fuzz 887); 1.5x plus 6 min of setup.
     timeout-minutes: 29
@@ -1091,9 +1125,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1125,7 +1163,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-3:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 829 s of proofs (oracle-deep 718, config-surface 111); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1135,9 +1172,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1169,7 +1210,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-4:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 830 s of proofs (illtyped-deep 643, conformance 187); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1179,9 +1219,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1213,7 +1257,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-5:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 839 s of proofs (shared-world 611, corpus-emit-shape 225, coverage-ledger 3); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1223,9 +1266,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1257,7 +1304,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-6:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 833 s of proofs (apps-ffi-scale 608, oracle 225); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1268,9 +1314,13 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
           go-cache-family: go-sweep
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1302,7 +1352,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-7:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 833 s of proofs (ai-device-partition 562, erasure-path-uses-an-index 271); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1312,9 +1361,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1346,7 +1399,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-8:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 836 s of proofs (corpus-1 557, cli-verbs 279); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1356,9 +1408,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1390,7 +1446,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-9:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 838 s of proofs (spa-forge 554, corpus-reject 262, sky-fmt-check 22); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1400,9 +1455,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1434,7 +1493,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-10:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 834 s of proofs (build-growth-linear 527, runtime-stack-guards 295, fmt-clean 12); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1444,9 +1502,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1478,7 +1540,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-11:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 835 s of proofs (sky-verify 523, config-matrix 240, stdlib-bodies 72); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1488,9 +1549,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1522,7 +1587,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-12:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 840 s of proofs (corpus-3 518, kernel-shape 221, jobs-complete-failure-is-reported 55, apps-ledger 46, config-migrate 0, config-migration 0, roundtrip 0); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1532,9 +1596,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1566,7 +1634,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-13:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 832 s of proofs (corpus-2 512, apps-dispatch 220, live-time-every-mutex-survives-a-panic 52, apps-fieldbook 48); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1576,9 +1643,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1610,7 +1681,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-14:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 839 s of proofs (build-new-dir-compiles-nothing 500, apps-relay 204, analytics-prune-errors-are-reported 135); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1620,9 +1690,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1654,7 +1728,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-15:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 835 s of proofs (sky-suites 492, illtyped 203, xwing-vectors 140); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1664,9 +1737,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1698,7 +1775,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-16:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 840 s of proofs (corpus-4 411, reject 389, ai-device-no-silent-fallback 40); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1708,9 +1784,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1742,7 +1822,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-17:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 839 s of proofs (spa-wasm-server-only 184, analytics-retention-survives-a-panic 153, apps-bundled 152, kernel-members 129, console-analytics-queries-are-bounded 125, corpus-manifest 96); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1752,9 +1831,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1786,7 +1869,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-18:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 576 s of proofs (verify-cli 109, ai-device-blob-allowlist 45, ai-serve-hot-load 45, ai-device-digest 44, ai-stream-pieces 44, apps-dispatch-destructive 44, fuzz-decoder-seeds 43, strict-runtime-narrowing 43, ai-train-exactly-once 42, ai-train-resume 40, periodic-loops-recover-per-cycle 40, ai-device-decide 37); 1.5x plus 6 min of setup.
     timeout-minutes: 25
@@ -1796,9 +1878,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1830,7 +1916,6 @@ jobs:
           retention-days: 7
 
   gate-falsifiers-pg-1:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # Planned 817 s of proofs (corpus-isolation 245, corpus-witness 188, apps-fleet 150, apps-ledger-postgres 122, apps-dispatch-postgres 61, store-query-postgres 51); 1.5x plus 6 min of setup.
     timeout-minutes: 27
@@ -1854,9 +1939,13 @@ jobs:
         with:
           postgres: 'true'
           install-compiler: 'false'
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -2040,7 +2129,6 @@ jobs:
   # server placement, and DeviceOnly refused typed. The WebGPU engine needs a
   # GPU with shader-f16 (a local run: `scripts/ai-device-e2e.sh --webgpu`).
   gate-ai-device-web:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     # The emsdk install (~4 min), the two engine builds (~12 min), the
     # fixture build (~4 min), five browser runs (~6 min), and the privacy and
@@ -2083,9 +2171,13 @@ jobs:
       # The privacy and strict-policy gates need these browsers and this
       # engine, so they are proven here, not in a gate-falsifiers job. The
       # proof's baseline is each gate's verdict (`suite-verdict`).
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (the device browser gates)
         timeout-minutes: 60
@@ -2119,17 +2211,24 @@ jobs:
   # engine (SkyLlama.xcframework) is built here from the pinned source and
   # installed with `--from`; the probe downloads the synthetic model from its
   # backend, checks it and answers on the device's own llama.cpp.
-  gate-ai-device-native:
-    needs: reuse-proofs
-    runs-on: macos-15
+  #
+  # Two macOS jobs (2026-12-28; they were one matrix, which set the release
+  # check's wall time: the on-device leg ran 2.8 to 19.9 min of 24.2 in release
+  # run 52210917791):
+  #
+  # * gate-ai-device-ondevice runs the on-device tests. It has no `needs:`, so
+  #   it is queued at minute 0, and it builds no release `sky`: the tests run
+  #   the `sky` cargo builds for them (`CARGO_BIN_EXE_sky`), and that binary
+  #   installs the engine. The release build of `scripts/build.sh` (208 s)
+  #   served only the install step.
+  # * gate-ai-device-native proves the simulator gate's falsifier. Like the
+  #   generated falsifier jobs it plans first and, with nothing to prove (a
+  #   proof reused on an exact full input digest), builds neither `sky` nor
+  #   the engine (8.2 min with them in that run).
+  gate-ai-device-ondevice:
+    # As the matrix it came from: an engine cache miss alone may take 30.
     timeout-minutes: 60
-    # Two macOS jobs: the on-device runs (838 s) and the falsifier proof of
-    # the simulator gate (606 s) each build sky and install the engine, so the
-    # longest is about 20 min, not 31 (release run 52140678431).
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [on-device, falsifier]
+    runs-on: macos-15
     env:
       GOCACHE: ${{ github.workspace }}/.gocache
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
@@ -2169,12 +2268,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/engines
           key: ios-engine-v1-${{ hashFiles('scripts/ai/device/**', 'rust/crates/sky/src/ai_device.rs') }}
-      - name: Build sky
-        timeout-minutes: 30
-        run: |
-          set -euo pipefail
-          command -v brotli >/dev/null || brew install brotli
-          ./scripts/build.sh
       - name: Build the iOS engine from the pinned source (cache miss only)
         if: steps.ios-engine.outputs.cache-hit != 'true'
         timeout-minutes: 30
@@ -2185,25 +2278,109 @@ jobs:
           echo "77d9d947e1dbdbe3eccc95ae10fa5d6abf48dc3395a84673f67d59b6364b6a94  $RUNNER_TEMP/llama.tar.gz" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/src" && tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/src"
           ./scripts/ai/device/build-device-bundles.sh ios --llama-src "$RUNNER_TEMP/src/llama.cpp-b11200" --out "$RUNNER_TEMP/engines"
+      - name: Build the on-device tests and the `sky` they run
+        timeout-minutes: 30
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          command -v brotli >/dev/null || brew install brotli
+          cargo test -p sky --locked --test ai_device_native_flow --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/ondevice-build.jsonl"
+          # The `sky` binary this build made for the tests (CARGO_BIN_EXE_sky).
+          jq -r 'select(.reason == "compiler-artifact" and .target.name == "sky" and (.target.kind | index("bin"))) | .executable' "$RUNNER_TEMP/ondevice-build.jsonl" | tail -1 > "$RUNNER_TEMP/ondevice-sky"
+          test -x "$(cat "$RUNNER_TEMP/ondevice-sky")"
       - name: Install the iOS engine
         run: |
           set -euo pipefail
-          ./sky-out/sky ai provision --device ios --from "$RUNNER_TEMP/engines"
-          ./sky-out/sky ai provision
+          sky="$(cat "$RUNNER_TEMP/ondevice-sky")"
+          "$sky" ai provision --device ios --from "$RUNNER_TEMP/engines"
+          "$sky" ai provision
       - name: iOS simulator and desktop:mac on-device runs
-        if: matrix.part == 'on-device'
         timeout-minutes: 30
         working-directory: rust
         env:
           SKY_LIVE_TESTS: require
         run: cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 --skip android
+
+  gate-ai-device-native:
+    timeout-minutes: 60
+    runs-on: macos-15
+    env:
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
+      SKY_AI_HOME: ${{ github.workspace }}/.sky-ai
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/rust-toolchain
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
+        with:
+          go-version-file: runtime-go/go.mod
+          cache: false
+      # Restore only: main writes these. See gate-native.
+      - name: Restore the Go build + module cache (saved on main only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-macos-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+          shared-key: sky-macos
+          save-if: 'false'
       # The proof's baseline is the gate's verdict (`suite-verdict`).
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
+      - name: Plan the proofs (how many gates this job re-proves)
+        id: plan
+        working-directory: rust
+        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --plan-only --only ai-device-ios-sim >> "$GITHUB_OUTPUT"
+      # The engine for exactly these build sources, from the cache the
+      # nightly's ios-engine-cache job writes on main (restore only; the key
+      # is the content of the build script and the pins it reads). On a miss,
+      # this run builds it from the pinned source, as it always did.
+      - name: Restore the iOS engine built from these sources (written on main only)
+        id: ios-engine
+        if: steps.plan.outputs.prove != '0'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/engines
+          key: ios-engine-v1-${{ hashFiles('scripts/ai/device/**', 'rust/crates/sky/src/ai_device.rs') }}
+      - name: Build sky
+        if: steps.plan.outputs.prove != '0'
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          command -v brotli >/dev/null || brew install brotli
+          ./scripts/build.sh
+      - name: Build the iOS engine from the pinned source (cache miss only)
+        if: steps.plan.outputs.prove != '0' && steps.ios-engine.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          brew install ninja
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/llama.tar.gz" https://github.com/ggml-org/llama.cpp/archive/refs/tags/b11200.tar.gz
+          echo "77d9d947e1dbdbe3eccc95ae10fa5d6abf48dc3395a84673f67d59b6364b6a94  $RUNNER_TEMP/llama.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/src" && tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/src"
+          ./scripts/ai/device/build-device-bundles.sh ios --llama-src "$RUNNER_TEMP/src/llama.cpp-b11200" --out "$RUNNER_TEMP/engines"
+      - name: Install the iOS engine
+        if: steps.plan.outputs.prove != '0'
+        run: |
+          set -euo pipefail
+          ./sky-out/sky ai provision --device ios --from "$RUNNER_TEMP/engines"
+          ./sky-out/sky ai provision
       - name: Falsifier verification (the iOS simulator gate)
-        if: matrix.part == 'falsifier'
         timeout-minutes: 40
         working-directory: rust
         env:
@@ -2212,7 +2389,6 @@ jobs:
       - name: Retain falsifier proof ledger
         id: upload1
         continue-on-error: true
-        if: matrix.part == 'falsifier'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}
@@ -2220,7 +2396,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
-        if: (matrix.part == 'falsifier') && steps.upload1.outcome == 'failure'
+        if: steps.upload1.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           overwrite: true
@@ -3349,7 +3525,6 @@ jobs:
   # adds a Go comment to every main.go) and records the proof `suite-verdict`
   # checks.
   gate-emit-diff:
-    needs: reuse-proofs
     runs-on: ubuntu-latest
     timeout-minutes: 345
     steps:
@@ -3375,9 +3550,13 @@ jobs:
         run: cargo run --release --locked -q -p xtask -- emit-diff --prepare-base
       # The proof's baseline is the gate's verdict (`suite-verdict` requires it
       # green with the exact assertion count): the gate is not run again.
+      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (emit-diff)
         working-directory: rust
@@ -3947,6 +4126,61 @@ jobs:
   # fails the build if a proving job drops out of `needs:` or a tier line reads
   # the committed ledger again.
   # ────────────────────────────────────────────────────────────────
+  # ────────────────────────────────────────────────────────────────
+  # verdict-tools — the release xtask `suite-verdict` runs, built at minute 0
+  # of this run from this checkout, so the fan-in at the end of the run
+  # compiles nothing (lever 4 of the CI plan: the fan-in costs no set-up). It
+  # moves only through this run's artifacts, with its SHA-256 checked on
+  # download (`workflows_parse::release_jobs_take_build_artefacts_only_from_this_run`).
+  # ────────────────────────────────────────────────────────────────
+  verdict-tools:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    # The binary's SHA-256 travels as a job output, not beside the binary in
+    # the artifact, so suite-verdict checks it against what this job built.
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/gate-setup
+        with:
+          install-compiler: 'false'
+      - name: Build the release xtask
+        id: build
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -q -p xtask
+          source ../scripts/lib/cargo-target.sh
+          mkdir -p "$RUNNER_TEMP/verdict-xtask"
+          bin="$RUNNER_TEMP/verdict-xtask/xtask"
+          cp "$(cargo_bin_path "$PWD" xtask --release)" "$bin"
+          set -- $(sha256sum "$bin")
+          echo "sha256=$1" >> "$GITHUB_OUTPUT"
+      - name: Retain the xtask for suite-verdict
+        id: upload1
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # No attempt number: "re-run failed jobs" does not re-run a green
+          # verdict-tools, and the re-run suite-verdict must still find it.
+          overwrite: true
+          name: verdict-xtask
+          path: ${{ runner.temp }}/verdict-xtask
+          if-no-files-found: error
+          retention-days: 1
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
+          name: verdict-xtask
+          path: ${{ runner.temp }}/verdict-xtask
+          if-no-files-found: error
+          retention-days: 1
+
   suite-verdict:
     needs:
       # ci-shards: the generated falsifier jobs (`xtask ci-shards --check`
@@ -3976,18 +4210,34 @@ jobs:
       - gate-ai-device-web
       - gate-ai-device-native
       - gate-emit-diff
+      # The prebuilt xtask (no compile at the end of the run).
+      - verdict-tools
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # gate-setup (~3 min warm) and a release build of xtask from the restored
-    # cargo cache (~3 min), then the digests (seconds) and the coverage ledger
-    # (seconds). 20 is about 3x.
-    timeout-minutes: 20
+    # The fan-in on the critical path does no set-up and no compile: it takes
+    # the xtask that `verdict-tools` built at minute 0 in this run, so it is a
+    # checkout, two downloads, the digests and the coverage ledger. With
+    # gate-setup and a `cargo run` it took 4.0 min (release run 52210917791:
+    # 25 s set-up, 99 s to build xtask and assemble, 106 s for the ledger,
+    # which walked the 800 MB Go cache gate-setup restores into the
+    # workspace; the same ledger takes under 1 s on a clean checkout).
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/gate-setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          install-compiler: 'false'
+          name: verdict-xtask
+          path: ${{ runner.temp }}/verdict-xtask
+      - name: The prebuilt xtask is the one verdict-tools built (SHA-256)
+        working-directory: ${{ runner.temp }}/verdict-xtask
+        env:
+          WANT: ${{ needs.verdict-tools.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          test -n "$WANT"
+          echo "$WANT  xtask" | sha256sum -c -
+          chmod +x xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: falsifier-proofs-*
@@ -3997,12 +4247,12 @@ jobs:
         # `$ASSEMBLE_COLD` is `--require-cold` on a tag (every proof taken in
         # this run with nothing carried) and empty on a dispatched check, which
         # also accepts a proof reused on an exact full input digest.
-        run: cargo run --release --locked -q -p xtask -- harness --assemble ../proofs $ASSEMBLE_COLD --json ../suite-verdict/verdict.json --merged-out ../suite-verdict/falsifier-proofs.json
+        run: '"$RUNNER_TEMP/verdict-xtask/xtask" harness --assemble ../proofs $ASSEMBLE_COLD --json ../suite-verdict/verdict.json --merged-out ../suite-verdict/falsifier-proofs.json'
       - name: Regenerate the coverage ledger over the merged proofs (the ratchet must hold)
         run: |
           set -euo pipefail
           cp suite-verdict/falsifier-proofs.json docs/coverage/falsifier-proofs.json
-          cargo run --manifest-path rust/Cargo.toml --release --locked -q -p xtask -- coverage-ledger
+          "$RUNNER_TEMP/verdict-xtask/xtask" coverage-ledger
           cp docs/coverage/ledger.json docs/coverage/ledger.md suite-verdict/
       - name: Retain the merged proof ledger
         id: upload1
@@ -4129,6 +4379,7 @@ jobs:
       - gate-ai-train-mlx
       - gate-ai-device-web
       - gate-ai-device-native
+      - gate-ai-device-ondevice
       - gate-ai-device-android
       - gate-race-1
       - gate-race-2

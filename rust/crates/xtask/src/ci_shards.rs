@@ -266,7 +266,8 @@ pub fn render(jobs: &[Job]) -> String {
         "  # {} jobs, each at most {CAP_S} s of planned proof work unless one gate costs\n\
          \x20 # more. `$FALSIFIER_MODE` is `--all` on a tag or a cold dispatch and `--reuse`\n\
          \x20 # on a dispatched release check (a proof is reused only on an exact full input\n\
-         \x20 # digest; candidates come from earlier checks through `reuse-proofs`). The\n\
+         \x20 # digest; candidates come from earlier checks through `reuse-proofs`, which\n\
+         \x20 # each job awaits by artifact, not by `needs:`, so it is queued at minute 0). The\n\
          \x20 # plan step says how many gates this job proves; with none, it builds no\n\
          \x20 # compiler. `--no-final-rebuild`: no step after the proofs runs a binary of\n\
          \x20 # the tree, so the rebuild after the last revert is not needed.\n",
@@ -276,7 +277,6 @@ pub fn render(jobs: &[Job]) -> String {
         let list: Vec<&str> = j.gates.iter().map(|(g, _)| g.as_str()).collect();
         let pg = j.class == Class::PgService;
         o.push_str(&format!("  {}:\n", j.name));
-        o.push_str("    needs: reuse-proofs\n");
         o.push_str("    runs-on: ubuntu-latest\n");
         o.push_str(&format!(
             "    # Planned {} s of proofs ({}); 1.5x plus 6 min of setup.\n",
@@ -319,9 +319,13 @@ pub fn render(jobs: &[Job]) -> String {
             o.push_str("          go-cache-family: go-sweep\n");
         }
         o.push_str(&format!(
-            "      - uses: {DOWNLOAD}\n\
+            "      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)\n\
+             \x20       env:\n\
+             \x20         GH_TOKEN: ${{{{ github.token }}}}\n\
+             \x20       run: bash scripts/ci/await-run-artifact.sh \"reuse-proofs\"\n\
+             \x20     - uses: {DOWNLOAD}\n\
              \x20       with:\n\
-             \x20         name: reuse-proofs-${{{{ github.run_attempt }}}}\n\
+             \x20         name: reuse-proofs\n\
              \x20         path: /tmp/sky-reuse-proofs\n\
              \x20     - name: Plan the proofs (how many gates this job re-proves)\n\
              \x20       id: plan\n\
@@ -439,9 +443,11 @@ pub fn pinned_problems(text: &str) -> Vec<String> {
         by_job.entry(j).or_default().push(g);
     }
     let mut seen: Vec<String> = Vec::new();
+    // A `--plan-only` line proves nothing (it prints how many gates the job
+    // would re-prove), so it is not a proving line.
     for line in outside
         .lines()
-        .filter(|l| l.contains("--verify-falsifiers"))
+        .filter(|l| l.contains("--verify-falsifiers") && !l.contains("--plan-only"))
     {
         let toks: Vec<&str> = line.split_whitespace().collect();
         if let Some(i) = toks.iter().position(|t| *t == "--only") {
@@ -559,6 +565,32 @@ mod tests {
 
     fn root() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    /// A pinned job may plan its proofs first (`--plan-only`, which proves
+    /// nothing) and still has exactly one proving line; a second proving line
+    /// is refused.
+    #[test]
+    fn a_plan_only_line_is_not_a_proving_line() {
+        let text = std::fs::read_to_string(root().join(WORKFLOW)).expect("release.yml");
+        assert!(
+            pinned_problems(&text).is_empty(),
+            "{:?}",
+            pinned_problems(&text)
+        );
+        let plan = "        run: cargo run --release --locked -q -p xtask -- harness \
+                    --verify-falsifiers $FALSIFIER_MODE --plan-only --only ai-device-ios-sim\n";
+        let proof = plan.replace(" --plan-only", "");
+        let (b, _) = block_span(&text).unwrap();
+        let with = |extra: &str| format!("{}{extra}{}", &text[..b], &text[b..]);
+        assert!(
+            pinned_problems(&with(plan)).is_empty(),
+            "a plan-only line is not counted"
+        );
+        assert!(
+            !pinned_problems(&with(&proof)).is_empty(),
+            "a second proving line is refused"
+        );
     }
 
     /// Every gate the release proves is in exactly one generated job or one

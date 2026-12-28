@@ -71,6 +71,29 @@ class Plan(unittest.TestCase):
             groups, _, _ = self.run_plan("pull_request", [p])
             self.assertIn("macos", groups, p)
 
+    def test_a_dependency_bump_outside_the_code_runs_only_its_readers(self):
+        # Dependabot's npm group touches the browser tooling's manifest and
+        # lock: only `supply-chain` (always) reads them per commit.
+        groups, desel, _ = self.run_plan("pull_request", ["package.json", "package-lock.json"])
+        self.assertEqual(groups, {"docs"})
+        self.assertEqual(desel, LINUX | MACOS | MLX)
+        # Its docker group moves the release Dockerfile's base image: the sky
+        # tests read it, the macOS jobs do not.
+        groups, desel, _ = self.run_plan("pull_request", ["Dockerfile"])
+        self.assertEqual(groups, {"docs", "linux"})
+        self.assertEqual(desel, MACOS | MLX)
+        # Its cargo and gomod groups touch code the map knows.
+        for p in ("rust/Cargo.lock", "runtime-go/go.sum", "tools/sky-ffi-inspect/go.mod"):
+            groups, _, _ = self.run_plan("pull_request", [p])
+            self.assertEqual(groups, {"docs", "linux"}, p)
+        # A file of the same name in another folder is not the same file.
+        for p in ("examples/x/package.json", "docs/Dockerfile", "package.json.bak"):
+            groups, _, _ = self.run_plan("pull_request", [p])
+            self.assertNotEqual(groups, {"docs"}, p)
+        # On a push, neither selects the MLX test.
+        groups, _, _ = self.run_plan("push", ["package-lock.json", "Dockerfile"])
+        self.assertNotIn("mlx", groups)
+
     def test_an_unknown_path_runs_everything(self):
         for p in (".github/workflows/rust-ci.yml", "scripts/build.sh", "flake.nix", "newdir/x"):
             groups, desel, reason = self.run_plan("pull_request", ["docs/a.md", p])

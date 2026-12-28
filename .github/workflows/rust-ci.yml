@@ -224,6 +224,8 @@ jobs:
           python3 -I -B scripts/test-preflight-ci.py -v
           python3 -I -B scripts/ci/test-gate-costs-from-run.py -v
           python3 -I -B scripts/ci/test-ci-plan.py -v
+          python3 -I -B scripts/ci/test-one-check-per-tree.py -v
+          bash scripts/ci/test-await-run-artifact.sh
       - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         id: rust-cache
@@ -2632,6 +2634,18 @@ jobs:
       # (macos-runtime), conformance, and the `project` crate's unit tests,
       # which hold `cfg(target_os = "macos")` code (timings, child exit,
       # memory).
+      # The project crate's unit tests on macOS. Here, after this job's debug
+      # workspace build (the test profile is the dev profile, so only the
+      # project crate's test harness compiles). They ran in macos-conformance,
+      # which builds only the release `sky`: there they compiled the dev
+      # profile from scratch (180 s) and ran 131 s, and that job set the
+      # wall time of a push to main (14.6 of 16.7 min, rust-ci run
+      # 52214096056). In macos-determinism-2 they made that job the longest
+      # (17.3 min, rust-ci run 52225008214, against 6.7 for this one): its
+      # repro shard and golden set are the heavier half. Here, after repro
+      # shard 0.
+      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
+        run: cargo test -p project --lib --locked
       - name: Bound the Go caches before save
         if: always()
         working-directory: .
@@ -2813,12 +2827,6 @@ jobs:
           cargo build --release -p sky --locked
           source ../scripts/lib/cargo-target.sh
           SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh
-      # Here, not in macos-determinism: that job ran a 294 s workspace build,
-      # repro shard 0 (358 s) and these tests (108 s compile, 141 s run) for
-      # 16.5 min, the longest macOS job on a push to main (rust-ci run
-      # 52038072228); this one ran 5.5 min.
-      - name: Tests — project crate unit tests on macOS (macOS-only code paths)
-        run: cargo test -p project --lib --locked
 
   # ── Std.Ai: the real managed engine, zero configuration ─────────────────
   # ai_local_live.rs builds a Sky program whose code names only the pinned
