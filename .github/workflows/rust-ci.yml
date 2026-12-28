@@ -224,6 +224,8 @@ jobs:
           python3 -I -B scripts/test-preflight-ci.py -v
           python3 -I -B scripts/ci/test-gate-costs-from-run.py -v
           python3 -I -B scripts/ci/test-ci-plan.py -v
+          python3 -I -B scripts/ci/test-one-check-per-tree.py -v
+          bash scripts/ci/test-await-run-artifact.sh
       - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         id: rust-cache

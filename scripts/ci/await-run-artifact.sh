@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Wait until an artifact of THIS workflow run exists, then return.
 #
-# Why: a release job that proves gates reads the `reuse-proofs-<attempt>`
-# artifact. With `needs: reuse-proofs` the job is created only when that job
+# Why: a release job that proves gates reads the `reuse-proofs` artifact. With `needs: reuse-proofs` the job is created only when that job
 # ends, so it joins the end of the runner queue behind every job created at
 # minute 0. In release run 52210917791 the proving jobs were created at 0.7 min
 # and started at 6.6 to 11.3 min (gate-emit-diff ran 8.8 to 19.6, the
@@ -41,13 +40,14 @@ source "$ROOT/scripts/lib/with-timeout.sh"
 # not a failure; the job's own timeout bounds it). <minutes> bounds the wait
 # once the uploader is running or its state cannot be read.
 artifact_count() {
-    with_timeout 30 gh api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?"
+    with_timeout 30 "${GH:-gh}" api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?"
 }
 job_state() {
-    with_timeout 30 gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
+    with_timeout 30 "${GH:-gh}" api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
         --jq ".jobs[] | select(.name == \"$job\") | \"\(.status)/\(.conclusion)\"" 2>/dev/null | head -1 || true
 }
 start=$(date +%s)
+deadline=$((start + minutes * 60))
 while :; do
     n=$(artifact_count)
     if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then
@@ -58,7 +58,7 @@ while :; do
     case "$state" in
         completed/*)
             # The uploader is done. One more look, then fail at once.
-            sleep 5
+            sleep "${AWAIT_SHORT_SLEEP:-5}"
             n=$(artifact_count)
             if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then echo "await-run-artifact: '$name' is ready"; exit 0; fi
             echo "::error::await-run-artifact: job '$job' of run $run is $state, and there is no artifact '$name'; see its log." >&2
@@ -66,12 +66,12 @@ while :; do
         queued/* | waiting/* | pending/*)
             # No runner yet: keep waiting, slowly, past <minutes>.
             deadline=$(($(date +%s) + minutes * 60))
-            sleep $((60 + RANDOM % 10))
+            sleep "${AWAIT_SLEEP:-$((60 + RANDOM % 10))}"
             continue ;;
     esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
         echo "::error::await-run-artifact: run $run has no artifact '$name' after $minutes min (job '$job': ${state:-not found}, last answer: $n); see its log." >&2
         exit 1
     fi
-    sleep $((30 + RANDOM % 10))
+    sleep "${AWAIT_SLEEP:-$((30 + RANDOM % 10))}"
 done

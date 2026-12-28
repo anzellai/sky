@@ -514,6 +514,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B scripts/ci/test-one-check-per-tree.py -v
+          bash scripts/ci/test-await-run-artifact.sh
           python3 -I -B scripts/ci/one-check-per-tree.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --event "$EVENT" --ref "$GITHUB_REF" --reuse-allowed "$REUSE_ALLOWED" --tree "$(git rev-parse 'HEAD^{tree}')"
       - name: Earlier release checks' proofs (candidates for --reuse)
         if: env.REUSE_ALLOWED == 'true'
