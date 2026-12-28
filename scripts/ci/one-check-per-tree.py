@@ -9,12 +9,14 @@ branches at one commit). Two checks of one tree prove the same thing twice,
 and each takes about 580 job-minutes of the shared runners (release run
 52210917791), so the later one cancels ITSELF and names the earlier one.
 
-A tag run is never cancelled and never cancels: it proves its tree cold
-whatever else runs (CLAUDE.md 0.2.1). Only runs of release.yml in this
+A tag run, a dispatch on a tag ref and a cold dispatch are never cancelled:
+each proves its tree cold whatever else runs (CLAUDE.md 0.2.1), and an
+ordinary check of the same tree proves nothing a cold one needs. Only runs of release.yml in this
 repository are read (never a fork). Any API error cancels nothing: the check
 then runs, which is the safe direction.
 
-  one-check-per-tree.py --repo R --run ID --event E --tree T [--dry-run]
+  one-check-per-tree.py --repo R --run ID --event E --ref REF
+                        --reuse-allowed true|false --tree T [--dry-run]
 """
 
 import argparse
@@ -53,16 +55,30 @@ def earlier_same_tree(own_id, own_created, runs, tree_of, tree, repo):
     return None
 
 
+def exempt(event, ref, reuse_allowed):
+    """Pure: why this run is never cancelled, or None."""
+    if event != "workflow_dispatch":
+        return f"a {event} run is never cancelled"
+    if ref.startswith("refs/tags/"):
+        return "a run on a tag ref is never cancelled"
+    if reuse_allowed != "true":
+        return "a cold dispatch is never cancelled (it reuses nothing)"
+    return None
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--event", required=True)
+    ap.add_argument("--ref", required=True)
+    ap.add_argument("--reuse-allowed", required=True)
     ap.add_argument("--tree", required=True)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
-    if a.event != "workflow_dispatch":
-        print(f"one-check-per-tree: a {a.event} run is never cancelled")
+    why = exempt(a.event, a.ref, a.reuse_allowed)
+    if why:
+        print(f"one-check-per-tree: {why}")
         return 0
     try:
         own = gh_json(f"repos/{a.repo}/actions/runs/{a.run}")

@@ -58,8 +58,15 @@ class Decide(unittest.TestCase):
         self.assertEqual(decide(2, "2026-12-28T01:00:00Z", runs), 1)
         self.assertIsNone(decide(1, "2026-12-28T01:00:00Z", runs))
 
-    def test_a_tag_run_is_never_cancelled(self):
-        self.assertEqual(one.main(["--repo", REPO, "--run", "2", "--event", "push", "--tree", "T"]), 0)
+    def test_a_tag_run_a_tag_dispatch_and_a_cold_dispatch_are_never_cancelled(self):
+        self.assertIsNotNone(one.exempt("push", "refs/tags/v1.0.0", "false"))
+        self.assertIsNotNone(one.exempt("workflow_dispatch", "refs/tags/v1.0.0", "true"))
+        self.assertIsNotNone(one.exempt("workflow_dispatch", "refs/heads/x", "false"))
+        self.assertIsNone(one.exempt("workflow_dispatch", "refs/heads/x", "true"))
+        # main() returns before any API call for an exempt run.
+        self.assertEqual(one.main(["--repo", REPO, "--run", "2", "--event", "push",
+                                   "--ref", "refs/tags/v1", "--reuse-allowed", "false",
+                                   "--tree", "T"]), 0)
 
 
 if __name__ == "__main__":

@@ -6788,10 +6788,14 @@ fn release_concurrency_problems(doc: &serde_json::Value) -> Vec<String> {
              and GitHub keeps one pending run per group, cancelling the rest"
         ));
     }
-    if c["cancel-in-progress"].as_str() != Some("${{ github.event_name == 'workflow_dispatch' }}") {
+    if c["cancel-in-progress"].as_str()
+        != Some("${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}")
+    {
         p.push(format!(
-            "cancel-in-progress must be exactly `${{{{ github.event_name == 'workflow_dispatch' }}}}` \
-             (a newer dispatch supersedes an older one; a tag run is never cancelled), found {}",
+            "cancel-in-progress must be exactly `${{{{ github.event_name == 'workflow_dispatch' && \
+             !startsWith(github.ref, 'refs/tags/') }}}}` (a newer dispatch on a branch supersedes \
+             an older one; nothing on a tag ref is cancelled, not even by a dispatch on the tag, \
+             which shares the tag run's group), found {}",
             c["cancel-in-progress"]
         ));
     }
@@ -6800,7 +6804,12 @@ fn release_concurrency_problems(doc: &serde_json::Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|s| s["run"].as_str())
-        .any(|r| r.contains("scripts/ci/one-check-per-tree.py") && r.contains("--event"));
+        .any(|r| {
+            r.contains("scripts/ci/one-check-per-tree.py")
+                && r.contains("--event")
+                && r.contains("--ref \"$GITHUB_REF\"")
+                && r.contains("--reuse-allowed \"$REUSE_ALLOWED\"")
+        });
     if !guard {
         p.push("reuse-proofs does not run scripts/ci/one-check-per-tree.py".into());
     }
@@ -6825,6 +6834,11 @@ fn a_release_check_is_one_per_ref_and_a_tag_run_is_never_cancelled() {
     let mut tags = doc.clone();
     tags["concurrency"]["cancel-in-progress"] = serde_json::json!(true);
     assert!(!release_concurrency_problems(&tags).is_empty());
+    // A dispatch on a tag ref shares the tag run's group: it must not cancel.
+    let mut tag_dispatch = doc.clone();
+    tag_dispatch["concurrency"]["cancel-in-progress"] =
+        serde_json::json!("${{ github.event_name == 'workflow_dispatch' }}");
+    assert!(!release_concurrency_problems(&tag_dispatch).is_empty());
 }
 
 /// The release's fan-in, as problems over a parsed release.yml.
@@ -6856,13 +6870,28 @@ fn fan_in_problems(doc: &serde_json::Value) -> Vec<String> {
     if !needs.contains(&"verdict-tools") {
         p.push("suite-verdict does not need verdict-tools".into());
     }
+    // The hash comes from verdict-tools' job output, not from the artifact
+    // that carries the binary.
     let checks_sha = steps.iter().any(|s| {
-        s["run"]
-            .as_str()
-            .is_some_and(|r| r.contains("sha256sum -c xtask.sha256"))
+        s["env"]["WANT"].as_str() == Some("${{ needs.verdict-tools.outputs.sha256 }}")
+            && s["run"]
+                .as_str()
+                .is_some_and(|r| r.contains("sha256sum -c"))
     });
     if !checks_sha {
-        p.push("suite-verdict does not check the prebuilt xtask's SHA-256".into());
+        p.push(
+            "suite-verdict does not check the xtask against verdict-tools' SHA-256 output".into(),
+        );
+    }
+    // A re-run of suite-verdict alone must still find the binary.
+    if steps.iter().any(|s| {
+        s["with"]["name"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("verdict-xtask") && n.contains("run_attempt"))
+    }) {
+        p.push(
+            "suite-verdict reads a per-attempt verdict-xtask; a re-run of it alone fails".into(),
+        );
     }
     let vt = &doc["jobs"]["verdict-tools"];
     if vt.get("needs").is_some() {
@@ -6876,12 +6905,15 @@ fn fan_in_problems(doc: &serde_json::Value) -> Vec<String> {
         .any(|r| {
             r.contains("cargo build --release --locked")
                 && r.contains("-p xtask")
-                && r.contains("sha256sum xtask")
+                && r.contains("sha256=$(sha256sum")
         });
     if !builds {
         p.push(
             "verdict-tools does not build the release xtask from this checkout and hash it".into(),
         );
+    }
+    if vt["outputs"]["sha256"].as_str() != Some("${{ steps.build.outputs.sha256 }}") {
+        p.push("verdict-tools does not publish the xtask SHA-256 as a job output".into());
     }
     p
 }

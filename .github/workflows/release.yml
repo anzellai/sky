@@ -46,9 +46,10 @@ env:
   # Lever for the rust-ci reuse (`ci-reuse`): empty on a tag or a cold run.
   REUSE_ALLOWED: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.cold) && 'false' || 'true' }}
 
-# One release check per ref. A newer dispatch on a ref cancels the older one
-# (it checks a tree that is no longer the ref's head); a tag run is never
-# cancelled. The global group `release` this replaces queued every check
+# One release check per ref. A newer dispatch on a branch cancels the older
+# one (it checks a tree that is no longer the ref's head). Nothing on a tag ref
+# is ever cancelled, not even by a dispatch on that tag (which shares the tag
+# run's group). The global group `release` this replaces queued every check
 # behind every other, and GitHub keeps only ONE pending run per group, so a
 # third dispatch silently cancelled the second while it waited. Two refs with
 # the same tree are handled by `reuse-proofs` (scripts/ci/one-check-per-tree.py:
@@ -56,7 +57,7 @@ env:
 # a_release_check_is_one_per_ref_and_a_tag_run_is_never_cancelled` pins this.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # ────────────────────────────────────────────────────────────────
@@ -511,7 +512,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B scripts/ci/test-one-check-per-tree.py -v
-          python3 -I -B scripts/ci/one-check-per-tree.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --event "$EVENT" --tree "$(git rev-parse 'HEAD^{tree}')"
+          python3 -I -B scripts/ci/one-check-per-tree.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --event "$EVENT" --ref "$GITHUB_REF" --reuse-allowed "$REUSE_ALLOWED" --tree "$(git rev-parse 'HEAD^{tree}')"
       - name: Earlier release checks' proofs (candidates for --reuse)
         if: env.REUSE_ALLOWED == 'true'
         env:
@@ -4130,12 +4131,17 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 20
+    # The binary's SHA-256 travels as a job output, not beside the binary in
+    # the artifact, so suite-verdict checks it against what this job built.
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/gate-setup
         with:
           install-compiler: 'false'
       - name: Build the release xtask
+        id: build
         working-directory: rust
         run: |
           set -euo pipefail
@@ -4143,13 +4149,16 @@ jobs:
           source ../scripts/lib/cargo-target.sh
           mkdir -p "$RUNNER_TEMP/verdict-xtask"
           cp "$(cargo_bin_path "$PWD" xtask --release)" "$RUNNER_TEMP/verdict-xtask/xtask"
-          (cd "$RUNNER_TEMP/verdict-xtask" && sha256sum xtask > xtask.sha256)
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/verdict-xtask/xtask" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Retain the xtask for suite-verdict
         id: upload1
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: verdict-xtask-${{ github.run_attempt }}
+          # No attempt number: "re-run failed jobs" does not re-run a green
+          # verdict-tools, and the re-run suite-verdict must still find it.
+          overwrite: true
+          name: verdict-xtask
           path: ${{ runner.temp }}/verdict-xtask
           if-no-files-found: error
           retention-days: 1
@@ -4158,7 +4167,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           overwrite: true
-          name: verdict-xtask-${{ github.run_attempt }}
+          name: verdict-xtask
           path: ${{ runner.temp }}/verdict-xtask
           if-no-files-found: error
           retention-days: 1
@@ -4209,13 +4218,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: verdict-xtask-${{ github.run_attempt }}
+          name: verdict-xtask
           path: ${{ runner.temp }}/verdict-xtask
       - name: The prebuilt xtask is the one verdict-tools built (SHA-256)
         working-directory: ${{ runner.temp }}/verdict-xtask
+        env:
+          WANT: ${{ needs.verdict-tools.outputs.sha256 }}
         run: |
           set -euo pipefail
-          sha256sum -c xtask.sha256
+          test -n "$WANT"
+          echo "$WANT  xtask" | sha256sum -c -
           chmod +x xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
