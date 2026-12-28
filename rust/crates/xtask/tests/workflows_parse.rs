@@ -7233,3 +7233,75 @@ fn the_linux_archive_gates_do_not_wait_for_the_whole_build_matrix() {
         "a release that publishes an unchecked archive went unnoticed"
     );
 }
+
+/// Round 5: gate-native is split in two jobs. gate-native skips exactly the
+/// tests gate-native-2 runs (`--exact`), and each of those is a test of
+/// native_shell_flow.rs, so the two jobs together run every macOS test of the
+/// file, a new one included (it runs in gate-native).
+fn native_split_problems(doc: &serde_json::Value) -> Vec<String> {
+    let run_of = |job: &str| -> String {
+        job_runs(&doc["jobs"][job])
+            .lines()
+            .find(|l| l.contains("--test native_shell_flow"))
+            .unwrap_or("")
+            .to_string()
+    };
+    let one = run_of("gate-native");
+    let two = run_of("gate-native-2");
+    let mut p = Vec::new();
+    if one.is_empty() || two.is_empty() {
+        return vec!["gate-native or gate-native-2 runs no native_shell_flow test".into()];
+    }
+    let words: Vec<&str> = one.split_whitespace().collect();
+    let skipped: std::collections::BTreeSet<&str> = words
+        .windows(2)
+        .filter(|w| w[0] == "--skip")
+        .map(|w| w[1])
+        .filter(|n| *n != "android_emulator")
+        .collect();
+    let Some(after) = two.split("--exact").nth(1) else {
+        return vec!["gate-native-2 must name its tests with --exact".into()];
+    };
+    let ran: std::collections::BTreeSet<&str> = after.split_whitespace().collect();
+    if skipped != ran {
+        p.push(format!(
+            "gate-native skips {skipped:?} but gate-native-2 runs {ran:?}: a test runs nowhere or twice"
+        ));
+    }
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sky/tests/native_shell_flow.rs"
+    ))
+    .expect("read native_shell_flow.rs");
+    for n in &ran {
+        if !src.contains(&format!("fn {n}()")) {
+            p.push(format!(
+                "gate-native-2 names `{n}`, which native_shell_flow.rs does not have"
+            ));
+        }
+    }
+    p
+}
+
+#[test]
+fn the_native_shell_gates_split_the_tests_exactly() {
+    let doc = read_workflow("release.yml");
+    let bad = native_split_problems(&doc);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let mut m = doc.clone();
+    for s in m["jobs"]["gate-native"]["steps"].as_array_mut().unwrap() {
+        if let Some(r) = s["run"].as_str() {
+            let r = r.replace(
+                " --skip macos_desktop_app_opens_a_universal_link_on_its_page",
+                "",
+            );
+            s["run"] = r.into();
+        }
+    }
+    assert!(
+        native_split_problems(&m)
+            .iter()
+            .any(|p| p.contains("runs nowhere or twice")),
+        "a test run by both jobs went unnoticed"
+    );
+}
