@@ -1781,7 +1781,7 @@ name = "sky"
 version = "0.35.1"
 dependencies = [
  "base",
- "base64 0.22.1",
+ "base64 0.23.1",
  "boon",
  "brotli",
  "ffi",
