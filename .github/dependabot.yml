@@ -21,6 +21,10 @@ updates:
       actions:
         patterns:
           - '*'
+    # The PIV kit pin moves only by `piv sync`, which moves the managed files with it.
+    ignore:
+      - dependency-name: anzellai/piv
+      - dependency-name: anzellai/piv/*
 
   # runtime-go/go.mod is copied into every app Sky builds, so a bump here
   # reaches every Sky user on their next upgrade.

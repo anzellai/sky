@@ -1,0 +1,39 @@
+# PIV settings. The rules job reads this file from the base commit.
+# A change to it is R2, and applies only after it merges.
+
+[tier]
+# More R0 paths, such as generated docs.
+r0 = []
+# More R2 paths, such as migrations or deploy scripts.
+# Sky's CI and release logic outside .github, and the test that guards its workflows.
+r2 = [
+  "scripts/ci/**",
+  "scripts/preflight-*",
+  "scripts/release-*",
+  "rust/crates/xtask/tests/workflows_parse.rs",
+]
+
+[plan]
+dir = "docs/plans"
+
+[checks]
+# Checks to turn off. Hard checks cannot be listed.
+off = []
+# Prose rules for added Markdown lines.
+prose = false
+
+[secrets]
+# Tracked files that look like secrets files but are safe, such as test fixtures.
+allow = []
+
+[mail]
+# Mail addresses that may appear in added lines.
+allow = []
+
+[review]
+# Extra logins whose review records count.
+trusted = []
+
+[text]
+# Paths the text checks skip, such as test fixtures.
+exclude = []

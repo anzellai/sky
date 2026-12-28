@@ -1,0 +1,19 @@
+# PIV checks. Managed by the PIV kit. `piv sync` updates the pin.
+# Required check names: `piv / rules` and `piv / scan`.
+name: piv
+on:
+  # `edited` re-runs the checks when the title, body or base branch changes.
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  piv:
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      # Used only on public repositories, where the scan uploads SARIF to code scanning.
+      security-events: write
+    uses: anzellai/piv/.github/workflows/piv.yml@51c9223edc9a2df4d49e365a357cfcdc8f3f18a9 # v1.1.0

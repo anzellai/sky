@@ -1369,3 +1369,17 @@ templates/                `sky init` project templates (CLAUDE.md / AGENTS.md)
 examples/                 example projects
 docs/                     user + contributor documentation
 ```
+
+## PIV kit
+
+This repository also uses the PIV kit. `CLAUDE.md` holds a stricter loop for this repository.
+Where the two differ, the stricter rule wins. The kit computes a tier from the changed paths:
+R0 is a docs-only change and R1 a normal change. R2 covers `.github/**`, `piv.toml`, `.piv/**`,
+the scanner settings, and the CI and release paths listed in `piv.toml`.
+
+<!-- piv:begin -->
+## PIV method
+
+This repository uses the PIV kit. Read `.piv/PIV.md` before you change anything.
+Repository rules in this file add to the method. They cannot remove a hard rule.
+<!-- piv:end -->
