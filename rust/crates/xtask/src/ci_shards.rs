@@ -320,10 +320,12 @@ pub fn render(jobs: &[Job]) -> String {
         }
         o.push_str(&format!(
             "      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)\n\
+             \x20       id: reuse-wait\n\
              \x20       env:\n\
              \x20         GH_TOKEN: ${{{{ github.token }}}}\n\
-             \x20       run: bash scripts/ci/await-run-artifact.sh \"reuse-proofs\"\n\
+             \x20       run: bash scripts/ci/await-run-artifact.sh --or-none \"reuse-proofs\"\n\
              \x20     - uses: {DOWNLOAD}\n\
+             \x20       if: steps.reuse-wait.outputs.found == 'true'\n\
              \x20       with:\n\
              \x20         name: reuse-proofs\n\
              \x20         path: /tmp/sky-reuse-proofs\n\

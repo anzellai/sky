@@ -11,10 +11,13 @@ The rule (the maintainer's decision, 2026-12-26):
 
 * a push to main, a dispatched run and a merge-queue run: EVERY job, but
   one: the MLX native-trainer test (`ai-train-mlx-live`, group `mlx`, about
-  11 min of training on a macOS runner, the job that set the push's wall
-  time) runs only when a changed path is one of its inputs (MLX_INPUTS) or a
-  path the map does not know. The release check (`gate-ai-train-mlx`) and the
-  nightly run it on every run, so no release ships without it;
+  14 min of training on a macOS runner, the job that set the wall time of a
+  push and of an every-job pull request) runs only when a changed path is one
+  of its inputs: MLX_INPUTS, the set-up it uses (MLX_SETUP), or its own job
+  block in rust-ci.yml. A path the map does not know no longer selects it
+  (2026-12-28, docs/plans/2026-12-28-ci-round-5.md): no such path is read by
+  the job. The release check (`gate-ai-train-mlx`) and the nightly run it on
+  every run, so no release ships without it;
 * a pull request: the jobs the changed paths can affect.
   - only documentation (DOCS below): the `docs` group alone;
   - code the map knows (KNOWN_CODE): the Linux jobs, plus the macOS jobs when
@@ -23,8 +26,8 @@ The rule (the maintainer's decision, 2026-12-26):
     and the `always` jobs; the release Dockerfile (LINUX_ONLY_FILES): the
     Linux jobs;
   - ANY other path (workflows, scripts, build files, a new top-level folder):
-    every job, macOS included. An unknown path runs everything.
-  - the `mlx` group as on a push: one of its inputs, or an unknown path.
+    every job, macOS included, but the `mlx` group.
+  - the `mlx` group as on a push: one of its inputs.
 
 The local half of the same policy is scripts/gates-for-change.sh, which maps
 changed paths to the narrowest local gates; this script maps them to CI jobs.
@@ -137,24 +140,49 @@ MLX_INPUTS = re.compile(
 )
 
 
-def mlx_selected(paths):
-    """The `mlx` group: a changed path is an input of the test, or is one the
-    map does not know (no paths read: run it)."""
+# The set-up the MLX job runs outside its test: the toolchain action and its
+# script (the trainer action is in MLX_INPUTS). Its own
+# job block counts too (MLX_JOB, compared between the base and the head).
+MLX_SETUP = re.compile(
+    r"^(\.github/actions/rust-toolchain/|scripts/ci/install-rust-toolchain\.sh$)"
+)
+RUST_CI = ".github/workflows/rust-ci.yml"
+MLX_JOB = "ai-train-mlx-live"
+
+
+def job_block(text, job):
+    """The lines of `jobs.<job>` in a workflow, from its key to the next job
+    key (None when the job is absent). Comments count too: a `#` line may be
+    part of a `run: |` script, so any edit of the block selects the job."""
+    lines = text.splitlines()
+    start = next((i for i, l in enumerate(lines) if l == f"  {job}:"), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[i]) or re.match(r"^[^\s#]", lines[i])),
+               len(lines))
+    return "\n".join(lines[start:end])
+
+
+def mlx_selected(paths, mlx_job_changed=True):
+    """The `mlx` group: a changed path is an input of the test or of its job's
+    set-up, or rust-ci.yml changed and `mlx_job_changed` (its MLX job block
+    differs, or that could not be read). No paths read: run it."""
     if not paths:
         return True
     for p in paths:
-        if MLX_INPUTS.match(p):
+        if MLX_INPUTS.match(p) or MLX_SETUP.match(p):
             return True
-        if not (any(r.match(p) for r in DOCS) or KNOWN_CODE.match(p)
-                or LOCKS_READ_BY_ALWAYS_JOBS.match(p) or LINUX_ONLY_FILES.match(p)):
+        if p == RUST_CI and mlx_job_changed:
             return True
     return False
 
 
-def groups_for(paths):
+def groups_for(paths, mlx_job_changed=True):
     """(set of groups, reason) for a pull request changing `paths`."""
     if not paths:
         return set(GROUPS), "no changed paths could be read: run everything"
+    mlx = mlx_selected(paths, mlx_job_changed)
     out = set()
     unknown = []
     for p in paths:
@@ -169,26 +197,32 @@ def groups_for(paths):
         else:
             unknown.append(p)
     if unknown:
-        return set(GROUPS), "unmapped path(s), so everything runs: " + ", ".join(unknown[:5])
-    if "macos" in out and mlx_selected(paths):
+        out = set(GROUPS) if mlx else set(GROUPS) - {"mlx"}
+        why = "unmapped path(s), so everything runs"
+        if not mlx:
+            why += " but the MLX native-trainer test (no input of it changed)"
+        return out, why + ": " + ", ".join(unknown[:5])
+    if "macos" in out and mlx:
         out.add("mlx")
     if out == {"docs"}:
         return out, "documentation only"
     return out, "mapped code paths"
 
 
-def plan(event, paths):
-    """(groups, deselected jobs, reason)."""
+def plan(event, paths, mlx_job_changed=True):
+    """(groups, deselected jobs, reason). `mlx_job_changed`: the MLX job's
+    block in rust-ci.yml differs between the base and the head (or that is
+    not known)."""
     if event == "push":
         groups = set(GROUPS)
         reason = "a push runs every job"
-        if not mlx_selected(paths):
+        if not mlx_selected(paths, mlx_job_changed):
             groups.discard("mlx")
             reason += " but the MLX native-trainer test (no input of it changed)"
     elif event != "pull_request":
         groups, reason = set(GROUPS), f"a {event} run runs every job"
     else:
-        groups, reason = groups_for(paths)
+        groups, reason = groups_for(paths, mlx_job_changed)
     deselected = sorted(
         j for j, g in JOB_GROUPS.items() if g != "always" and g not in groups
     )
@@ -203,6 +237,28 @@ def changed_paths(base, head):
         text=True,
     ).stdout
     return [l for l in out.splitlines() if l.strip()]
+
+
+def mlx_job_differs(base, head):
+    """Does the MLX job of rust-ci.yml differ between `base` and `head`: its
+    block, or the workflow's head every job reads? True when either side
+    cannot be read."""
+    try:
+        sides = [subprocess.run(["git", "show", f"{rev}:{RUST_CI}"], check=True,
+                                capture_output=True, text=True).stdout
+                 for rev in (base, head)]
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    a, b = (job_block(t, MLX_JOB) for t in sides)
+    return a is None or b is None or a != b or workflow_head(sides[0]) != workflow_head(sides[1])
+
+
+def workflow_head(text):
+    """What every job of a workflow reads (`on`, `env`, `defaults`,
+    `permissions`, `concurrency`): the lines above `jobs:`."""
+    lines = text.splitlines()
+    end = next((i for i, l in enumerate(lines) if l.startswith("jobs:")), len(lines))
+    return "\n".join(lines[:end])
 
 
 def main(argv):
@@ -230,7 +286,12 @@ def main(argv):
             print(f"ci-plan: cannot read the changed paths ({e}); running everything",
                   file=sys.stderr)
             paths = []
-    groups, deselected, reason = plan(a.event, paths)
+    mlx_job_changed = True
+    if RUST_CI in paths and a.base and a.head and not a.files:
+        mlx_job_changed = mlx_job_differs(a.base, a.head)
+        print(f"ci-plan: rust-ci.yml changed; its {MLX_JOB} block "
+              f"{'changed (or could not be read)' if mlx_job_changed else 'is the same'}")
+    groups, deselected, reason = plan(a.event, paths, mlx_job_changed)
     lines = [f"{g}={'true' if g in groups else 'false'}" for g in GROUPS]
     lines.append("deselected=" + " ".join(deselected))
     lines.append("reason=" + reason)

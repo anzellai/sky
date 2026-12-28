@@ -64,11 +64,12 @@ concurrency:
 jobs:
   # ────────────────────────────────────────────────────────────────
   # A patch release carries no breaking change (#418,
-  # docs/policy/stability.md). Before any build, `xtask patch-semver` reads
-  # the CHANGELOG.md section of the version being released and refuses a
-  # patch (X.Y.Z, Z > 0) whose section has a heading that says "Breaking".
-  # A tag names the version; a dispatched run checks the workspace version.
-  # `build` needs this job, so a refused patch builds and publishes nothing.
+  # docs/policy/stability.md). `xtask patch-semver` reads the CHANGELOG.md
+  # section of the version being released and refuses a patch (X.Y.Z, Z > 0)
+  # whose section has a heading that says "Breaking". A tag names the
+  # version; a dispatched run checks the workspace version. `release:` needs
+  # this job, so a refused patch publishes nothing (the build legs run beside
+  # it, and their archives are only run artifacts until `release:`).
   # ────────────────────────────────────────────────────────────────
   patch-semver:
     runs-on: ubuntu-latest
@@ -98,8 +99,11 @@ jobs:
   # Linux legs pin their glibc with cargo-zigbuild rather than with an old
   # runner image (see SKY_GLIBC_FLOOR above).
   # ────────────────────────────────────────────────────────────────
+  # No `needs: patch-semver` (2026-12-28, docs/plans/2026-12-28-ci-round-5.md):
+  # the legs are queued at minute 0 with the gates, so the macOS leg is not
+  # created 3 min late behind every macOS gate (release run 52235828602: it
+  # waited 3.2 to 15.9 min for a slot). `release:` needs patch-semver itself.
   build:
-    needs: patch-semver
     strategy:
       fail-fast: false
       matrix:
@@ -934,10 +938,12 @@ jobs:
       # it green with the exact assertion count), so the gate is not run a
       # second time on its own.
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1079,10 +1085,12 @@ jobs:
           install-compiler: 'false'
           neovim: 'true'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1126,10 +1134,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1173,10 +1183,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1220,10 +1232,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1267,10 +1281,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1315,10 +1331,12 @@ jobs:
           install-compiler: 'false'
           go-cache-family: go-sweep
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1362,10 +1380,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1409,10 +1429,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1456,10 +1478,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1503,10 +1527,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1550,10 +1576,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1597,10 +1625,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1644,10 +1674,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1691,10 +1723,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1738,10 +1772,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1785,10 +1821,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1832,10 +1870,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1879,10 +1919,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -1940,10 +1982,12 @@ jobs:
           postgres: 'true'
           install-compiler: 'false'
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -2088,9 +2132,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
         with:
           go-version-file: runtime-go/go.mod
           cache: false
+      # Restore only: rust-ci `macos-determinism` saves it on main. The
+      # fixture's `sky build` and the tokenizer test's Go build start warm.
+      - name: Cache Go build + module cache (restore only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-macos-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
@@ -2172,10 +2229,12 @@ jobs:
       # engine, so they are proven here, not in a gate-falsifiers job. The
       # proof's baseline is each gate's verdict (`suite-verdict`).
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -2302,6 +2361,12 @@ jobs:
         run: cargo test -p sky --locked --test ai_device_native_flow -- --ignored --test-threads=1 --skip android
 
   gate-ai-device-native:
+    # `needs: patch-semver` only to queue it about 3 min after the long macOS
+    # gates (round 5, docs/plans/2026-12-28-ci-round-5.md): GitHub gives a
+    # free macOS slot to the job queued first, and in release check
+    # 52276738977 the short ones took slots at minute 0 while gate-native
+    # (17.3 min) waited to 7.8 and set the end at 25.1.
+    needs: patch-semver
     timeout-minutes: 60
     runs-on: macos-15
     env:
@@ -2334,11 +2399,13 @@ jobs:
           shared-key: sky-macos
           save-if: 'false'
       # The proof's baseline is the gate's verdict (`suite-verdict`).
-      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+      - name: Wait for this run's reuse candidates (it does not need reuse-proofs)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -3551,10 +3618,12 @@ jobs:
       # The proof's baseline is the gate's verdict (`suite-verdict` requires it
       # green with the exact assertion count): the gate is not run again.
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+        id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
+        run: bash scripts/ci/await-run-artifact.sh --or-none "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.reuse-wait.outputs.found == 'true'
         with:
           name: reuse-proofs
           path: /tmp/sky-reuse-proofs
@@ -3672,6 +3741,12 @@ jobs:
   # browser's 984 KiB engine stack. No compiler build: about
   # 3 min a leg with a cold module cache, 5 on Windows. 1.5x rounded up: 15.
   gate-recursion-cross-target:
+    # `needs: patch-semver` only to queue it about 3 min after the long macOS
+    # gates (round 5, docs/plans/2026-12-28-ci-round-5.md): GitHub gives a
+    # free macOS slot to the job queued first, and in release check
+    # 52276738977 the short ones took slots at minute 0 while gate-native
+    # (17.3 min) waited to 7.8 and set the end at 25.1.
+    needs: patch-semver
     strategy:
       fail-fast: false
       matrix:
@@ -4020,14 +4095,25 @@ jobs:
   # which the arm64 image shares). Trivy (pinned) fails on any HIGH or
   # CRITICAL vulnerability that has a fix. Estimate: image build ~3 min, scan
   # ~1 min (Trivy database included); 15.
+  # It needs gate-reproducible-build, not `build`: it reads only the
+  # sky-linux-x64 archive, and `needs: build` held it for the macOS and
+  # Windows legs too. Created when that job ends, it finds the archive at once
+  # (the wait below returns on its first call). It runs after a red
+  # reproducible build too (`!cancelled()`), so its own finding is not hidden.
   gate-image:
-    needs: build
+    needs: gate-reproducible-build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Wait for this run's sky-linux-x64 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/await-run-artifact.sh --after-job "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sky-linux-x64
@@ -4068,12 +4154,29 @@ jobs:
   # cannot hide a difference. The macOS and Windows legs are not checked (see
   # docs/security/slsa.md). Estimate: a cache-cold release build ~15-20 min
   # (the `build` job's basis), plus zig ~1 min; 1.5x, rounded up: 35.
+  # No `needs: build` (2026-12-28, docs/plans/2026-12-28-ci-round-5.md): it
+  # needs only the sky-linux-x64 leg, and `needs: build` held it for the
+  # macOS and Windows legs (release run 52235828602: created at 20.5 min, the
+  # run's last 3.6 min). It now rebuilds at minute 0, beside that leg, and
+  # then waits for the leg's archive (scripts/ci/await-run-artifact.sh
+  # --after-job: only once the leg of this attempt is green, so a re-run
+  # never compares an earlier attempt's archive; it fails loudly when the leg
+  # ends red or without it). While it waits it holds one Linux runner, never
+  # one the leg needs to start (it starts with its own runner). Timeout: the
+  # second build (about 4 min warm, 15 to 20 cold) plus the wait, which is
+  # bounded at 20 min while the leg is queued and 35 min once it runs (the
+  # leg's own timeout is 30); 60 covers a queued leg on a cold run.
   gate-reproducible-build:
-    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
+    # The archive this gate checked. `release:` publishes only an archive with
+    # these bytes: a re-run of the Linux leg alone re-runs `release:` (it needs
+    # `build`) but not this job, which no longer needs `build`.
+    outputs:
+      archive-sha256: ${{ steps.compare.outputs.archive-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -4081,16 +4184,25 @@ jobs:
       - uses: ./second-checkout/sky/.github/actions/rust-toolchain
       - name: Install zig and cargo-zigbuild (the release's pinned tools)
         run: bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/install-zigbuild.sh" "$RUNNER_TEMP"
+      - name: Second build from another path
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/build-release-sky.sh" \
+            "x86_64-unknown-linux-gnu.${SKY_GLIBC_FLOOR}" "$RUNNER_TEMP/rebuilt/sky-linux-x64"
+      - name: Wait for this run's sky-linux-x64 archive (the `build` leg)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/await-run-artifact.sh" --after-job "sky-linux-x64" 35 "build (ubuntu-latest, sky-linux-x64, x86_64-unknown-linux-gnu, 30)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sky-linux-x64
           path: shipped
       - name: 'Gate — a second build from another path is the shipped binary, byte for byte'
+        id: compare
         run: |
           set -euo pipefail
+          echo "archive-sha256=$(sha256sum shipped/sky-linux-x64.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar -xzf shipped/sky-linux-x64.tar.gz -C shipped sky-linux-x64
-          bash "$GITHUB_WORKSPACE/second-checkout/sky/scripts/ci/build-release-sky.sh" \
-            "x86_64-unknown-linux-gnu.${SKY_GLIBC_FLOOR}" "$RUNNER_TEMP/rebuilt/sky-linux-x64"
           a=$(sha256sum shipped/sky-linux-x64 | cut -d' ' -f1)
           b=$(sha256sum "$RUNNER_TEMP/rebuilt/sky-linux-x64" | cut -d' ' -f1)
           echo "shipped: $a"
@@ -4343,6 +4455,7 @@ jobs:
     # missing from this list.
     needs:
       - verify-ci-green
+      - patch-semver
       - build
       - suite-verdict
       - gate-core
@@ -4443,6 +4556,22 @@ jobs:
           mkdir -p release
           find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'sbom-sky-*.cdx.json' -o -name 'sbom-reference-app.*.json' \) -exec cp -f {} release/ \;
           ls -la release/
+
+      # gate-reproducible-build and gate-image do not need `build` (round 5),
+      # so a re-run of the Linux leg alone re-runs this job and not them. The
+      # archive published must be the one they checked.
+      - name: 'Gate — the sky-linux-x64 archive is the one the reproducible build checked'
+        env:
+          CHECKED: ${{ needs.gate-reproducible-build.outputs.archive-sha256 }}
+        run: |
+          set -euo pipefail
+          got=$(sha256sum release/sky-linux-x64.tar.gz | cut -d' ' -f1)
+          echo "checked: ${CHECKED:-none}"
+          echo "release: $got"
+          if [ -z "$CHECKED" ] || [ "$got" != "$CHECKED" ]; then
+            echo "::error::release/sky-linux-x64.tar.gz is not the archive gate-reproducible-build checked; re-run that gate and gate-image too" >&2
+            exit 1
+          fi
 
       # ── The gate: the asset set is asserted, not assumed ──────────────────
       # `find … -exec cp` cannot fail the step when it copies nothing (find

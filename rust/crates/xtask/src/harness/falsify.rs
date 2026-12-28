@@ -204,12 +204,28 @@ fn lock_target(journal: &Path) -> Result<Option<std::fs::File>, LockBusy> {
     else {
         return Ok(None);
     };
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(std::fs::TryLockError::WouldBlock) => Err(LockBusy),
-        Err(std::fs::TryLockError::Error(_)) => Ok(Some(f)),
+    // A lock that is busy for a moment is not a live run: a process that
+    // forks (any test or gate that spawns a command) shares this process's
+    // open lock files until its child execs, so a lock this process has just
+    // released can still read as held for a few milliseconds (rust-ci run
+    // 52345883556, `a_new_run_replays_an_orphan_on_its_target_before_mutating`).
+    // A live run holds its lock for its whole mutation, far longer than this.
+    let deadline = std::time::Instant::now() + LOCK_SETTLE;
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Ok(Some(f)),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Err(LockBusy),
+            Err(std::fs::TryLockError::Error(_)) => return Ok(Some(f)),
+        }
     }
 }
+
+/// How long [`lock_target`] waits for a busy target lock to come free before
+/// it reports a live run.
+const LOCK_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Replay one orphan journal (the caller holds its target lock): write the
 /// original back, put a non-Rust input's mtime back, remove the journal.
@@ -1400,6 +1416,32 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "hello world");
         assert!(restore_orphans(&root).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A target lock released a moment after a run asks for it (as when a
+    /// forked child of this process still shares the lock file until it
+    /// execs) is taken, not reported as a live run.
+    #[test]
+    fn a_target_lock_released_a_moment_later_is_taken() {
+        let root = tmp("settle");
+        let journal = root.join("j.json");
+        let holder = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(journal.with_extension("lock"))
+            .unwrap();
+        holder.lock().unwrap();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(holder);
+        });
+        assert!(
+            matches!(lock_target(&journal), Ok(Some(_))),
+            "a lock released after 200 ms must be taken"
+        );
+        t.join().unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 
