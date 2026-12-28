@@ -159,7 +159,7 @@ def job_block(text, job):
     if start is None:
         return None
     end = next((i for i in range(start + 1, len(lines))
-                if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[i]) or re.match(r"^\S", lines[i])),
+                if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[i]) or re.match(r"^[^\s#]", lines[i])),
                len(lines))
     return "\n".join(lines[start:end])
 

@@ -2399,7 +2399,7 @@ jobs:
           shared-key: sky-macos
           save-if: 'false'
       # The proof's baseline is the gate's verdict (`suite-verdict`).
-      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
+      - name: Wait for this run's reuse candidates (it does not need reuse-proofs)
         id: reuse-wait
         env:
           GH_TOKEN: ${{ github.token }}

@@ -126,6 +126,10 @@ class Plan(unittest.TestCase):
         self.assertNotEqual(block, plan.job_block(wf.replace("run: t", "run: u"), "ai-train-mlx-live"))
         self.assertEqual(block, plan.job_block(wf.replace("runs-on: b", "runs-on: c"), "ai-train-mlx-live"))
         self.assertIsNone(plan.job_block(wf, "absent"))
+        # A comment at column 0 inside the block does not end it.
+        wf0 = wf.replace("    # why\n", "# why\n")
+        self.assertNotEqual(plan.job_block(wf0, "ai-train-mlx-live"),
+                            plan.job_block(wf0.replace("run: t", "run: u"), "ai-train-mlx-live"))
         self.assertNotEqual(plan.workflow_head(wf), plan.workflow_head(wf.replace("A: 1", "A: 2")))
         self.assertEqual(plan.workflow_head(wf), plan.workflow_head(wf.replace("run: t", "run: u")))
 

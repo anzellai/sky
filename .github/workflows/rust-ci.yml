@@ -145,10 +145,12 @@ defaults:
 
 jobs:
   # ── plan: which jobs this run needs (scripts/ci/ci-plan.py) ──────────────
-  # A push to main, a dispatch and a merge-queue run select EVERY job. A pull
+  # A push to main (every job but the MLX test when no input of it changed), a
+  # dispatch and a merge-queue run select EVERY job. A pull
   # request selects the jobs its changed paths can affect: documentation only
   # runs the docs group; code the map knows runs the Linux jobs (and the macOS
-  # jobs for an Apple-specific path); any other path runs everything. Every
+  # jobs for an Apple-specific path); any other path runs everything but the
+  # MLX test, which runs only for its own inputs (ci-plan.py MLX_*). Every
   # other job carries `if: needs.plan.outputs.<group> == 'true'`, and
   # `ci-green` accepts a skipped job only when this job deselected it.
   # `workflows_parse::every_rust_ci_job_runs_under_its_planned_group` pins the
