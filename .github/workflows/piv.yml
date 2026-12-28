@@ -1,19 +1,78 @@
-# PIV checks. Managed by the PIV kit. `piv sync` updates the pin.
-# Required check names: `piv / rules` and `piv / scan`.
+# PIV. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.
+# The required check is `piv/validate`. Settings live in piv.toml.
 name: piv
 on:
-  # `edited` re-runs the checks when the title, body or base branch changes.
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    branches: ["main"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 permissions: {}
 jobs:
-  piv:
+  validate:
+    name: piv/validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: read
-      issues: read
-      # Used only on public repositories, where the scan uploads SARIF to code scanning.
-      security-events: write
-    uses: anzellai/piv/.github/workflows/piv.yml@51c9223edc9a2df4d49e365a357cfcdc8f3f18a9 # v1.1.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Fetch and verify piv
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)"
+          url="https://raw.githubusercontent.com/anzellai/piv/$rev/v1"
+          curl -fsSLo "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
+          curl -fsSLo "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
+          gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
+            --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
+            --source-ref refs/heads/main
+      - name: Run tests and validate
+        run: python3 -I "$RUNNER_TEMP/piv.pyz" run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: piv-out
+          path: piv-out
+          if-no-files-found: ignore
+  # Weekly, or on a manual run of the default branch: open an upgrade pull request when
+  # the repository's PIV files drift.
+  upgrade:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    concurrency:
+      group: piv-upgrade
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true # zizmor: ignore[artipacked] it pushes the upgrade branch
+      - name: Fetch and verify piv
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          rev="$(git ls-remote https://github.com/anzellai/piv refs/heads/dist | cut -f1)"
+          url="https://raw.githubusercontent.com/anzellai/piv/$rev/v1"
+          curl -fsSLo "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"
+          curl -fsSLo "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"
+          gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \
+            --repo anzellai/piv --signer-workflow anzellai/piv/.github/workflows/publish.yml \
+            --source-ref refs/heads/main
+      - name: Open the upgrade pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I "$RUNNER_TEMP/piv.pyz" upgrade-pr

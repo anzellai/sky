@@ -160,3 +160,4 @@ entities.json
 
 # The FFI inspector binary is built into the user cache from source (ffi::inspect::ensure_inspector), never committed.
 tools/sky-ffi-inspect/sky-ffi-inspect
+piv-out/
