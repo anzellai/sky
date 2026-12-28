@@ -8,7 +8,7 @@ edition = "2021"
 workspace = true
 
 [dependencies]
-pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 serde_json.workspace = true
 serde-saphyr = { workspace = true, features = ["serialize"] }
 skydb = { path = "../skydb" }
