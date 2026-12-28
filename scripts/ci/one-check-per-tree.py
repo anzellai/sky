@@ -109,8 +109,11 @@ def main(argv):
           f"this run cancels itself. Its proofs are reused by a later check of this tree.")
     if a.dry_run:
         return 0
-    subprocess.run(["gh", "api", "-X", "POST", f"repos/{a.repo}/actions/runs/{a.run}/cancel"],
-                   check=True, capture_output=True, timeout=60)
+    try:
+        subprocess.run(["gh", "api", "-X", "POST", f"repos/{a.repo}/actions/runs/{a.run}/cancel"],
+                       check=True, capture_output=True, timeout=60)
+    except subprocess.SubprocessError as e:
+        print(f"one-check-per-tree: the cancel failed ({e}); this check runs")
     return 0
 
 

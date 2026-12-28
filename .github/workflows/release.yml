@@ -56,7 +56,9 @@ env:
 # the later check cancels itself). `workflows_parse::
 # a_release_check_is_one_per_ref_and_a_tag_run_is_never_cancelled` pins this.
 concurrency:
-  group: release-${{ github.ref }}
+  # A cold dispatch has its own group, so an ordinary dispatch on the same
+  # branch does not cancel it.
+  group: release-${{ github.ref }}${{ inputs.cold && '-cold' || '' }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
@@ -2220,7 +2222,8 @@ jobs:
   #   proof reused on an exact full input digest), builds neither `sky` nor
   #   the engine (8.2 min with them in that run).
   gate-ai-device-ondevice:
-    timeout-minutes: 45
+    # As the matrix it came from: an engine cache miss alone may take 30.
+    timeout-minutes: 60
     runs-on: macos-15
     env:
       GOCACHE: ${{ github.workspace }}/.gocache

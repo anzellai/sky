@@ -10,20 +10,20 @@
 # `needs`, the job starts with the others, does its own set-up (2 to 4 min),
 # and waits here, usually not at all: reuse-proofs takes under a minute.
 #
-# It reads only this run's artifact list (one API call every 5 s). It fails,
-# loudly and with the reason, when the artifact does not appear in the bound:
-# the job's next step (actions/download-artifact) needs it.
+# It reads only this run's artifact list and job list. It fails, loudly and
+# with the reason, when the artifact does not appear in the bound: the job's
+# next step (actions/download-artifact) needs it.
 #
 # It also stops at once when the job that uploads the artifact (<job>, by
 # default `reuse-proofs`) has finished without it (failed, cancelled or
-# skipped), so a failed reuse-proofs does not hold every proving job for the
-# whole bound. That job's state is read every 30 s.
+# skipped, or succeeded in an earlier attempt of a re-run), so a failed
+# reuse-proofs does not hold every proving job for the whole bound.
 #
 # Usage: await-run-artifact.sh <artifact-name> [<minutes>] [<job>]
 #        (needs GH_TOKEN with actions: read, GITHUB_REPOSITORY, GITHUB_RUN_ID)
 set -euo pipefail
 name="${1:?usage: await-run-artifact.sh <artifact-name> [<minutes>]}"
-minutes="${2:-20}"
+minutes="${2:-10}"
 job="${3:-reuse-proofs}"
 repo="${GITHUB_REPOSITORY:?}"
 run="${GITHUB_RUN_ID:?}"
@@ -32,31 +32,42 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=../lib/with-timeout.sh
 source "$ROOT/scripts/lib/with-timeout.sh"
 
+# The request budget: GITHUB_TOKEN allows about 1,000 API requests an hour per
+# repository, shared by every run. About 24 release jobs may wait here at once,
+# so a poll is one call every 30 s (plus up to 9 s of jitter), the job state is
+# read only while the artifact is missing, and the bound is 10 min: in the
+# worst case about 24 x 2 x 16 = 770 calls, once, and only when reuse-proofs
+# did not even start; in the usual case one call per job, because the job's
+# own set-up (2 to 4 min) outlasts reuse-proofs (under a minute).
 deadline=$(($(date +%s) + minutes * 60))
-waited=0
+artifact_count() {
+    with_timeout 30 gh api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?"
+}
+job_state() {
+    with_timeout 30 gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
+        --jq ".jobs[] | select(.name == \"$job\") | \"\(.status)/\(.conclusion)\"" 2>/dev/null | head -1 || true
+}
+start=$(date +%s)
 while :; do
-    n=$(with_timeout 30 gh api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?")
+    n=$(artifact_count)
     if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then
-        echo "await-run-artifact: '$name' is ready (waited ${waited} s)"
+        echo "await-run-artifact: '$name' is ready (waited $(($(date +%s) - start)) s)"
         exit 0
     fi
-    if [ $((waited % 30)) -eq 0 ] && [ "$waited" -gt 0 ]; then
-        state=$(with_timeout 30 gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
-            --jq ".jobs[] | select(.name == \"$job\") | \"\(.status)/\(.conclusion)\"" 2>/dev/null | head -1 || true)
-        case "$state" in
-            completed/success | "" ) ;;
-            completed/*)
-                # One last look: the artifact may have landed just before.
-                n=$(with_timeout 30 gh api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
-                if [ "$n" -gt 0 ] 2>/dev/null; then echo "await-run-artifact: '$name' is ready"; exit 0; fi
-                echo "::error::await-run-artifact: job '$job' of run $run ended ($state) without artifact '$name'; see its log." >&2
-                exit 1 ;;
-        esac
-    fi
+    state=$(job_state)
+    case "$state" in
+        completed/*)
+            # The uploader is done (in this attempt or an earlier one, as on a
+            # "re-run failed jobs"). One more look, then fail at once.
+            sleep 5
+            n=$(artifact_count)
+            if [ "$n" != "?" ] && [ "$n" -gt 0 ] 2>/dev/null; then echo "await-run-artifact: '$name' is ready"; exit 0; fi
+            echo "::error::await-run-artifact: job '$job' of run $run is $state, and there is no artifact '$name' (a re-run of this job alone needs '$job' re-run too); see its log." >&2
+            exit 1 ;;
+    esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
-        echo "::error::await-run-artifact: run $run has no artifact '$name' after $minutes min (last answer: $n). The job that uploads it did not finish; see its log." >&2
+        echo "::error::await-run-artifact: run $run has no artifact '$name' after $minutes min (job '$job': ${state:-not found}, last answer: $n); see its log." >&2
         exit 1
     fi
-    sleep 5
-    waited=$((waited + 5))
+    sleep $((30 + RANDOM % 10))
 done
