@@ -215,6 +215,9 @@ usage: xtask harness [options]
   --reuse-from <dir>             with --reuse: also consider the proof ledgers under
                                  <dir> (earlier release checks' records), each carried
                                  on the same exact-digest rule
+  --plan-only                    with --verify-falsifiers: print `prove=<n>` and
+                                 `carry=<n>` (the gates this run would re-prove and carry)
+                                 and exit 0, proving and writing nothing
   --no-final-rebuild             with --verify-falsifiers: skip the rebuild after the
                                  LAST revert (every earlier one still runs before the
                                  next child run). For a CI job whose later steps run no
@@ -242,6 +245,7 @@ struct Opts {
     require_cold: bool,
     reuse: bool,
     reuse_from: Option<PathBuf>,
+    plan_only: bool,
     no_final_rebuild: bool,
     list: bool,
     help: bool,
@@ -300,6 +304,7 @@ impl Opts {
                 "--run-id" => o.run_id = Some(value(args, &mut i, "--run-id")?),
                 "--require-cold" => o.require_cold = true,
                 "--reuse" => o.reuse = true,
+                "--plan-only" => o.plan_only = true,
                 "--reuse-from" => {
                     o.reuse_from = Some(PathBuf::from(value(args, &mut i, "--reuse-from")?))
                 }
@@ -321,6 +326,9 @@ impl Opts {
         }
         if (o.reuse || o.no_final_rebuild) && !o.verify_falsifiers {
             return Err("--reuse and --no-final-rebuild only apply to --verify-falsifiers".into());
+        }
+        if o.plan_only && !o.verify_falsifiers {
+            return Err("--plan-only only applies to --verify-falsifiers".into());
         }
         if o.reuse_from.is_some() && !o.reuse {
             return Err("--reuse-from only applies to --reuse".into());
@@ -868,6 +876,9 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
                 reproved.push((g.name, why));
             }
         }
+        if o.plan_only {
+            continue;
+        }
         // Progress on stderr as each gate finishes. The table below prints only
         // at the end, so a CI job cancelled at its ceiling used to leave no
         // trace of which gate was slow.
@@ -887,6 +898,26 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
         all.extend(reports);
     }
 
+    if o.plan_only {
+        // `--plan-only`: what a run with these options would do, and no more.
+        // A CI job reads `prove=` to skip the compiler build when every one
+        // of its gates is carried (`prove=0`). It writes nothing.
+        for (g, why) in &reproved {
+            eprintln!("  would re-run {g}: {why}");
+        }
+        for (g, _) in &carried {
+            eprintln!("  would carry  {g}");
+        }
+        // The canary is re-run every time and drives no compiler, so it does
+        // not count as a gate that needs the build.
+        let need_build = reproved
+            .iter()
+            .filter(|(g, _)| registry::find(g).is_some_and(|g| g.expect != Expect::Vacuous))
+            .count();
+        println!("prove={need_build}");
+        println!("carry={}", carried.len());
+        return 0;
+    }
     let w = all.iter().map(|r| r.gate.len()).max().unwrap_or(4).max(4);
     println!(
         "{:<w$}  {:<28}  {:<13}  DETAIL",
@@ -1495,8 +1526,7 @@ impl Proofs {
                 // Named `reuse_digest`, not `reuse_key`: gitleaks' generic-api-key
                 // rule reads `"reuse_key": "<hex>"` in the committed ledger as
                 // a secret (release run 51901667285).
-                entry["reuse_digest"] =
-                    serde_json::json!(reuse_key(root, d, &env, &toolchain()));
+                entry["reuse_digest"] = serde_json::json!(reuse_key(root, d, &env, &toolchain()));
             }
             map.insert(gate.to_string(), entry);
         }
@@ -1696,7 +1726,12 @@ fn env_fingerprint_text(
 /// The text the reuse digest hashes: the gate's own inputs, the shared tree
 /// its verdict reads, the environment and the toolchain.
 fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str, crate_tests: bool) -> String {
-    reuse_digest_text_with(inputs_hash, env, toolchain, &verdict_tree_digest(crate_tests))
+    reuse_digest_text_with(
+        inputs_hash,
+        env,
+        toolchain,
+        &verdict_tree_digest(crate_tests),
+    )
 }
 
 /// [`reuse_digest_text`] over an explicit shared-tree digest.
@@ -1829,9 +1864,8 @@ fn verdict_tree_text(ls_files: &str, crate_tests: bool) -> String {
     ls_files
         .lines()
         .filter(|l| {
-            l.split_once('\t').is_some_and(|(_, p)| {
-                !verdict_inert(p) && !verdict_gate_specific(p, crate_tests)
-            })
+            l.split_once('\t')
+                .is_some_and(|(_, p)| !verdict_inert(p) && !verdict_gate_specific(p, crate_tests))
         })
         .map(|l| format!("{l}\n"))
         .collect()
@@ -2203,8 +2237,14 @@ mod incremental_tests {
             assert!(!verdict_gate_specific(p, false), "{p} is shared");
         }
         // A gate that runs `cargo test --test …` keeps the crates' tests.
-        assert!(!verdict_gate_specific("rust/crates/sky/tests/cli_verb_flow.rs", true));
-        assert!(verdict_gate_specific("rust/crates/xtask/tests/workflows_parse.rs", true));
+        assert!(!verdict_gate_specific(
+            "rust/crates/sky/tests/cli_verb_flow.rs",
+            true
+        ));
+        assert!(verdict_gate_specific(
+            "rust/crates/xtask/tests/workflows_parse.rs",
+            true
+        ));
         let ls = "100644 aaa 0\trust/crates/ty/src/infer.rs\n\
                   100644 bbb 0\trust/crates/sky/tests/a_flow.rs\n\
                   100644 ccc 0\tscripts/ci/ci-plan.py\n\
@@ -2308,6 +2348,8 @@ mod incremental_tests {
         assert!(a(&["--verify-falsifiers", "--reuse", "--all"]).is_err());
         assert!(a(&["--verify-falsifiers", "--reuse", "--reuse-from", "d"]).is_ok());
         assert!(a(&["--verify-falsifiers", "--all", "--reuse-from", "d"]).is_err());
+        assert!(a(&["--verify-falsifiers", "--reuse", "--plan-only"]).is_ok());
+        assert!(a(&["--plan-only"]).is_err());
         assert!(a(&["--reuse"]).is_err());
         assert!(a(&["--no-final-rebuild"]).is_err());
     }

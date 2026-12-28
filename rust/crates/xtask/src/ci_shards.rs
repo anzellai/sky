@@ -252,6 +252,7 @@ pub fn plan(costs: &BTreeMap<String, u64>) -> Vec<Job> {
 
 const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7";
 const UPLOAD: &str = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7";
+const DOWNLOAD: &str = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8";
 
 /// The YAML of the generated block, marker lines included.
 pub fn render(jobs: &[Job]) -> String {
@@ -263,16 +264,19 @@ pub fn render(jobs: &[Job]) -> String {
     ));
     o.push_str(&format!(
         "  # {} jobs, each at most {CAP_S} s of planned proof work unless one gate costs\n\
-         \x20 # more. `$FALSIFIER_MODE` is `--all` on a tag (cold) and `--reuse` on a\n\
-         \x20 # dispatched release check (a proof is reused only on an exact full input\n\
-         \x20 # digest). `--no-final-rebuild`: no step after the proofs runs a binary of the\n\
-         \x20 # tree, so the rebuild after the last revert is not needed.\n",
+         \x20 # more. `$FALSIFIER_MODE` is `--all` on a tag or a cold dispatch and `--reuse`\n\
+         \x20 # on a dispatched release check (a proof is reused only on an exact full input\n\
+         \x20 # digest; candidates come from earlier checks through `reuse-proofs`). The\n\
+         \x20 # plan step says how many gates this job proves; with none, it builds no\n\
+         \x20 # compiler. `--no-final-rebuild`: no step after the proofs runs a binary of\n\
+         \x20 # the tree, so the rebuild after the last revert is not needed.\n",
         jobs.len()
     ));
     for j in jobs {
         let list: Vec<&str> = j.gates.iter().map(|(g, _)| g.as_str()).collect();
         let pg = j.class == Class::PgService;
         o.push_str(&format!("  {}:\n", j.name));
+        o.push_str("    needs: reuse-proofs\n");
         o.push_str("    runs-on: ubuntu-latest\n");
         o.push_str(&format!(
             "    # Planned {} s of proofs ({}); 1.5x plus 6 min of setup.\n",
@@ -307,12 +311,27 @@ pub fn render(jobs: &[Job]) -> String {
         o.push_str("      - uses: ./.github/actions/gate-setup\n");
         o.push_str("        with:\n");
         o.push_str("          postgres: 'true'\n");
+        o.push_str("          install-compiler: 'false'\n");
         if j.has(NEEDS_NEOVIM) {
             o.push_str("          neovim: 'true'\n");
         }
         if j.has(NEEDS_GO_SWEEP) {
             o.push_str("          go-cache-family: go-sweep\n");
         }
+        o.push_str(&format!(
+            "      - uses: {DOWNLOAD}\n\
+             \x20       with:\n\
+             \x20         name: reuse-proofs-${{{{ github.run_attempt }}}}\n\
+             \x20         path: /tmp/sky-reuse-proofs\n\
+             \x20     - name: Plan the proofs (how many gates this job re-proves)\n\
+             \x20       id: plan\n\
+             \x20       working-directory: rust\n\
+             \x20       run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --plan-only --only {} >> \"$GITHUB_OUTPUT\"\n\
+             \x20     - name: Install the compiler the gates drive\n\
+             \x20       if: steps.plan.outputs.prove != '0'\n\
+             \x20       run: bash scripts/build.sh\n",
+            list.join(",")
+        ));
         o.push_str(&format!(
             "      - name: Falsifier verification ({})\n",
             j.name.trim_start_matches("gate-")
@@ -329,10 +348,27 @@ pub fn render(jobs: &[Job]) -> String {
             "        run: cargo run --release --locked -q -p xtask -- harness --verify-falsifiers $FALSIFIER_MODE --no-final-rebuild --only {}\n",
             list.join(",")
         ));
+        // The artifact client fails at once on a DNS error and does not
+        // retry it (#507), so a failed upload is tried once more.
         o.push_str("      - name: Retain falsifier proof ledger\n");
+        o.push_str("        id: upload1\n");
+        o.push_str("        continue-on-error: true\n");
         o.push_str(&format!("        uses: {UPLOAD}\n"));
         o.push_str(
             "        with:\n\
+             \x20         name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}\n\
+             \x20         path: docs/coverage/falsifier-proofs.json\n\
+             \x20         if-no-files-found: error\n\
+             \x20         retention-days: 7\n",
+        );
+        o.push_str(
+            "      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)\n\
+             \x20       if: steps.upload1.outcome == 'failure'\n",
+        );
+        o.push_str(&format!("        uses: {UPLOAD}\n"));
+        o.push_str(
+            "        with:\n\
+             \x20         overwrite: true\n\
              \x20         name: falsifier-proofs-${{ github.job }}-${{ github.run_attempt }}\n\
              \x20         path: docs/coverage/falsifier-proofs.json\n\
              \x20         if-no-files-found: error\n\
