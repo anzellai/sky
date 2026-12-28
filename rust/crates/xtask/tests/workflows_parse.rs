@@ -6774,3 +6774,212 @@ fn every_upload_is_retried_once_on_failure() {
         }
     }
 }
+
+// ── CI round 4 (docs/plans/2026-12-28-ci-round-4.md): runner contention ─────
+
+/// The release check's concurrency, as problems over a parsed release.yml.
+fn release_concurrency_problems(doc: &serde_json::Value) -> Vec<String> {
+    let mut p = Vec::new();
+    let c = &doc["concurrency"];
+    let group = c["group"].as_str().unwrap_or("");
+    if !group.contains("github.ref") {
+        p.push(format!(
+            "the group `{group}` is not per ref: every check queues behind every other, \
+             and GitHub keeps one pending run per group, cancelling the rest"
+        ));
+    }
+    if c["cancel-in-progress"].as_str() != Some("${{ github.event_name == 'workflow_dispatch' }}") {
+        p.push(format!(
+            "cancel-in-progress must be exactly `${{{{ github.event_name == 'workflow_dispatch' }}}}` \
+             (a newer dispatch supersedes an older one; a tag run is never cancelled), found {}",
+            c["cancel-in-progress"]
+        ));
+    }
+    let guard = doc["jobs"]["reuse-proofs"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["run"].as_str())
+        .any(|r| r.contains("scripts/ci/one-check-per-tree.py") && r.contains("--event"));
+    if !guard {
+        p.push("reuse-proofs does not run scripts/ci/one-check-per-tree.py".into());
+    }
+    if doc["jobs"]["reuse-proofs"].get("needs").is_some() {
+        p.push("reuse-proofs has `needs:`; the per-tree guard must run at minute 0".into());
+    }
+    p
+}
+
+/// A newer dispatch on a ref supersedes the older check, a tag run is never
+/// cancelled, and a second check of the same tree on another ref defers to
+/// the first (scripts/ci/one-check-per-tree.py).
+#[test]
+fn a_release_check_is_one_per_ref_and_a_tag_run_is_never_cancelled() {
+    let doc = read_workflow("release.yml");
+    let p = release_concurrency_problems(&doc);
+    assert!(p.is_empty(), "{}", p.join("\n"));
+    // The check catches the global group and a cancel that reaches tags.
+    let mut global = doc.clone();
+    global["concurrency"]["group"] = serde_json::json!("release");
+    assert!(!release_concurrency_problems(&global).is_empty());
+    let mut tags = doc.clone();
+    tags["concurrency"]["cancel-in-progress"] = serde_json::json!(true);
+    assert!(!release_concurrency_problems(&tags).is_empty());
+}
+
+/// The release's fan-in, as problems over a parsed release.yml.
+fn fan_in_problems(doc: &serde_json::Value) -> Vec<String> {
+    let mut p = Vec::new();
+    let sv = &doc["jobs"]["suite-verdict"];
+    let steps: Vec<&serde_json::Value> = sv["steps"].as_array().into_iter().flatten().collect();
+    for s in &steps {
+        let uses = s["uses"].as_str().unwrap_or("");
+        if uses == "./.github/actions/gate-setup"
+            || uses.contains("rust-toolchain")
+            || uses.contains("rust-cache")
+        {
+            p.push(format!(
+                "suite-verdict sets up a toolchain ({uses}); it must compile nothing"
+            ));
+        }
+        let run = s["run"].as_str().unwrap_or("");
+        if run.lines().any(|l| l.contains("cargo ")) {
+            p.push(format!("suite-verdict runs cargo: {run}"));
+        }
+    }
+    let needs: Vec<&str> = sv["needs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n.as_str())
+        .collect();
+    if !needs.contains(&"verdict-tools") {
+        p.push("suite-verdict does not need verdict-tools".into());
+    }
+    let checks_sha = steps.iter().any(|s| {
+        s["run"]
+            .as_str()
+            .is_some_and(|r| r.contains("sha256sum -c xtask.sha256"))
+    });
+    if !checks_sha {
+        p.push("suite-verdict does not check the prebuilt xtask's SHA-256".into());
+    }
+    let vt = &doc["jobs"]["verdict-tools"];
+    if vt.get("needs").is_some() {
+        p.push("verdict-tools has `needs:`; it builds at minute 0".into());
+    }
+    let builds = vt["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["run"].as_str())
+        .any(|r| {
+            r.contains("cargo build --release --locked")
+                && r.contains("-p xtask")
+                && r.contains("sha256sum xtask")
+        });
+    if !builds {
+        p.push(
+            "verdict-tools does not build the release xtask from this checkout and hash it".into(),
+        );
+    }
+    p
+}
+
+/// `suite-verdict` sits on the critical path at the end of the run, so it
+/// compiles nothing: `verdict-tools` builds xtask at minute 0 of the same run
+/// and the fan-in checks the binary's SHA-256 (release run 52210917791: 4.0
+/// min with gate-setup and a `cargo run`).
+#[test]
+fn the_release_fan_in_compiles_nothing() {
+    let doc = read_workflow("release.yml");
+    let p = fan_in_problems(&doc);
+    assert!(p.is_empty(), "{}", p.join("\n"));
+    let mut bad = doc.clone();
+    bad["jobs"]["suite-verdict"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .insert(
+            1,
+            serde_json::json!({"uses": "./.github/actions/gate-setup"}),
+        );
+    assert!(
+        !fan_in_problems(&bad).is_empty(),
+        "a set-up step in the fan-in is caught"
+    );
+}
+
+/// Jobs that read `reuse-proofs-<attempt>` without `needs: reuse-proofs`.
+fn late_queued_problems(doc: &serde_json::Value) -> (Vec<String>, usize) {
+    let mut p = Vec::new();
+    let mut readers = 0;
+    for (name, job) in doc["jobs"].as_object().unwrap() {
+        let needs: Vec<String> = match &job["needs"] {
+            serde_json::Value::String(s) => vec![s.clone()],
+            serde_json::Value::Array(a) => a
+                .iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect(),
+            _ => vec![],
+        };
+        if needs.iter().any(|n| n == "reuse-proofs") {
+            p.push(format!(
+                "{name} needs reuse-proofs, so it is queued behind every job created at minute 0"
+            ));
+        }
+        let steps: Vec<&serde_json::Value> =
+            job["steps"].as_array().into_iter().flatten().collect();
+        for (i, s) in steps.iter().enumerate() {
+            let reads = s["uses"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("actions/download-artifact@"))
+                && s["with"]["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with("reuse-proofs-"));
+            if !reads {
+                continue;
+            }
+            readers += 1;
+            let awaited = steps[..i].iter().any(|e| {
+                e["run"].as_str().is_some_and(|r| {
+                    r.contains("scripts/ci/await-run-artifact.sh")
+                        && r.contains("reuse-proofs-${{ github.run_attempt }}")
+                })
+            });
+            if !awaited {
+                p.push(format!(
+                    "{name} downloads the reuse candidates without awaiting them first"
+                ));
+            }
+        }
+    }
+    (p, readers)
+}
+
+/// A proving job reads this run's reuse candidates by artifact, after
+/// awaiting them, not by `needs:`: a job with `needs:` is created only when
+/// its dependency ends and joins the end of the runner queue (release run
+/// 52210917791: created at 0.7 min, started at 6.6 to 11.3).
+#[test]
+fn proving_jobs_are_queued_at_minute_zero() {
+    let doc = read_workflow("release.yml");
+    let (p, readers) = late_queued_problems(&doc);
+    assert!(p.is_empty(), "{}", p.join("\n"));
+    assert!(
+        readers >= 20,
+        "found {readers} reader(s) of the reuse candidates: the parse is wrong"
+    );
+    let mut bad = doc.clone();
+    bad["jobs"]["gate-emit-diff"]["needs"] = serde_json::json!("reuse-proofs");
+    assert!(
+        !late_queued_problems(&bad).0.is_empty(),
+        "a `needs: reuse-proofs` is caught"
+    );
+    // The on-device leg needs nothing at all and proves nothing.
+    let od = &doc["jobs"]["gate-ai-device-ondevice"];
+    assert!(od.get("needs").is_none(), "gate-ai-device-ondevice: {od}");
+    assert!(
+        od.get("strategy").is_none(),
+        "gate-ai-device-ondevice is one job"
+    );
+}
