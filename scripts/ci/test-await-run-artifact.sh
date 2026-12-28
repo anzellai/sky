@@ -47,5 +47,9 @@ AWAIT_QUEUED_MAX_MIN=0 case_ "queued-forever-is-bounded" 1 10 "artifacts 0" "job
 AWAIT_QUEUED_MAX_MIN=0 FLAG=--or-none WANT_FOUND=false case_ "or-none-queued-goes-on" 0 10 "artifacts 0" "jobs queued/null"
 FLAG=--or-none WANT_FOUND=true case_ "or-none-ready" 0 10 "artifacts 0" "artifacts 1" "jobs queued/null"
 FLAG=--or-none case_ "or-none-uploader-failed" 1 10 "artifacts 0" "jobs completed/failure"
+grep -q "is completed/failure, and there is no artifact" "$tmp/out" || { echo "FAIL or-none-uploader-failed: not the uploader error"; fails=$((fails + 1)); }
+# --or-none is accepted only as the first argument and is not a name.
+FLAG=--or-none WANT_FOUND=true case_ "or-none-is-not-the-name" 0 10 "artifacts 1"
+grep -q "'reuse-proofs' is ready" "$tmp/out" || { echo "FAIL or-none-is-not-the-name"; fails=$((fails + 1)); }
 [ "$fails" -eq 0 ] && echo "await-run-artifact: all cases pass"
 exit "$fails"

@@ -21,7 +21,7 @@
 # --or-none (the proving jobs' wait for `reuse-proofs`, 2026-12-28,
 # docs/plans/2026-12-28-ci-round-5.md): when the uploader is still queued
 # after a short bound (AWAIT_QUEUED_MAX_MIN, 3 min by default here), the job
-# goes on WITHOUT the artifact instead of holding its runner. Up to 24 proving
+# goes on WITHOUT the artifact instead of holding its runner. Up to 23 proving
 # jobs wait at once; while they hold runners, the queued uploader may wait for
 # one of them. Going on without the reuse candidates is always safe: the job
 # then proves every gate whose committed proof does not match (more work, the
@@ -45,14 +45,14 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/lib/with-timeout.sh"
 
 # The request budget: GITHUB_TOKEN allows about 1,000 API requests an hour per
-# repository, shared by every run. About 24 release jobs may wait here at once.
+# repository, shared by every run. About 23 release jobs may wait here at once.
 # In the usual case each makes one call: the job's own set-up (2 to 4 min)
 # outlasts reuse-proofs (under a minute). Otherwise the uploader's job id is
 # looked up once (the run's job list, 2 pages), and then each poll is two
 # calls: the artifact and that one job. Polls are 30 to 39 s apart while the
 # uploader runs and 90 to 99 s while it is still queued. The whole wait is
 # bounded: <minutes> once the uploader runs (or its state cannot be read), 20
-# min more while it is queued. Worst case per check: about 24 x (2 + 2 x 13)
+# min more while it is queued. Worst case per check: about 23 x (2 + 2 x 13)
 # = 670 calls, once.
 artifact_count() {
     with_timeout 30 "${GH:-gh}" api "repos/$repo/actions/runs/$run/artifacts?name=$name&per_page=1" --jq '.total_count' 2>/dev/null || echo "?"
