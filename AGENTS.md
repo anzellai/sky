@@ -1370,12 +1370,8 @@ examples/                 example projects
 docs/                     user + contributor documentation
 ```
 
-## PIV kit
-
-This repository also uses the PIV kit. `CLAUDE.md` holds a stricter loop for this repository.
-Where the two differ, the stricter rule wins. The kit computes a tier from the changed paths:
-R0 is a docs-only change and R1 a normal change. R2 covers `.github/**`, `piv.toml`, `.piv/**`,
-the scanner settings, and the CI and release paths listed in `piv.toml`.
+`CLAUDE.md` holds a stricter loop for this repository. Where it and the PIV block below differ,
+the stricter rule wins.
 
 <!-- piv:begin contract=1.2 -->
 ## PIV
