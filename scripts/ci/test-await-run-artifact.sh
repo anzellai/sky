@@ -18,26 +18,34 @@ echo "${line#* }"
 STUB
 chmod +x "$tmp/gh"
 fails=0
-case_() { # case_ <name> <want-exit> <minutes> <replies...>
+case_() { # case_ <name> <want-exit> <minutes> <replies...>; FLAG=--or-none, WANT_FOUND=true|false|""
     local name="$1" want="$2" minutes="$3"; shift 3
-    rm -f "$tmp"/*.n; printf '%s\n' "$@" >"$tmp/replies"
+    rm -f "$tmp"/*.n "$tmp/output"; printf '%s\n' "$@" >"$tmp/replies"
     set +e
     STUB_DIR="$tmp" GH="$tmp/gh" AWAIT_QUEUED_MAX_MIN="${AWAIT_QUEUED_MAX_MIN:-20}" AWAIT_SLEEP=0 AWAIT_SHORT_SLEEP=0 \
-        GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 \
-        bash "$HERE/await-run-artifact.sh" reuse-proofs "$minutes" >"$tmp/out" 2>&1
+        GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 GITHUB_OUTPUT="$tmp/output" \
+        bash "$HERE/await-run-artifact.sh" ${FLAG:-} reuse-proofs "$minutes" >"$tmp/out" 2>&1
     got=$?
     set -e
-    if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: exit $got, want $want"; cat "$tmp/out"; fails=$((fails + 1)); fi
+    out=$(cat "$tmp/output" 2>/dev/null || true)
+    wantout="${WANT_FOUND:+found=$WANT_FOUND}"
+    if [ "$got" = "$want" ] && [ "$out" = "$wantout" ]; then echo "ok   $name"; else echo "FAIL $name: exit $got, want $want; output '$out', want '$wantout'"; cat "$tmp/out"; fails=$((fails + 1)); fi
 }
 # The case the script exists for: the uploader is still running at the first
 # poll (this once died on an unbound `deadline` under `set -u`).
-case_ "running-then-ready" 0 10 "artifacts 0" "artifacts 1" "jobs in_progress/null"
-case_ "ready-at-once" 0 10 "artifacts 1"
-case_ "queued-then-ready" 0 10 "artifacts 0" "artifacts 0" "artifacts 1" "jobs queued/null" "jobs in_progress/null"
+WANT_FOUND=true case_ "running-then-ready" 0 10 "artifacts 0" "artifacts 1" "jobs in_progress/null"
+WANT_FOUND=true case_ "ready-at-once" 0 10 "artifacts 1"
+WANT_FOUND=true case_ "queued-then-ready" 0 10 "artifacts 0" "artifacts 0" "artifacts 1" "jobs queued/null" "jobs in_progress/null"
 case_ "uploader-failed" 1 10 "artifacts 0" "jobs completed/failure"
 case_ "green-earlier-attempt-no-artifact" 1 10 "artifacts 0" "jobs completed/success"
 case_ "state-unreadable-times-out" 1 0 "artifacts ?" "jobs "
 # A uploader stuck in the queue is bounded too (AWAIT_QUEUED_MAX_MIN=0).
 AWAIT_QUEUED_MAX_MIN=0 case_ "queued-forever-is-bounded" 1 10 "artifacts 0" "jobs queued/null"
+# --or-none: a queued uploader past the bound lets the job go on without the
+# artifact (found=false), so waiters do not hold runners the uploader needs.
+# A finished uploader with no artifact still fails, and a found one says so.
+AWAIT_QUEUED_MAX_MIN=0 FLAG=--or-none WANT_FOUND=false case_ "or-none-queued-goes-on" 0 10 "artifacts 0" "jobs queued/null"
+FLAG=--or-none WANT_FOUND=true case_ "or-none-ready" 0 10 "artifacts 0" "artifacts 1" "jobs queued/null"
+FLAG=--or-none case_ "or-none-uploader-failed" 1 10 "artifacts 0" "jobs completed/failure"
 [ "$fails" -eq 0 ] && echo "await-run-artifact: all cases pass"
 exit "$fails"

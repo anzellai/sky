@@ -3015,9 +3015,13 @@ jobs:
   # Metal device for MLX, so SKY_AI_ACCEL=cpu runs MLX on the CPU (the same
   # code path; slower). The Std.Ai home is cached on the pins.
   # It runs only when one of its inputs changed (`mlx` group, ci-plan.py
-  # MLX_INPUTS) or a path the plan does not know: about 11 min of training,
-  # the job that set the wall time of a push to main. The release check
-  # (gate-ai-train-mlx) and the nightly run it on every run.
+  # MLX_INPUTS and MLX_SETUP, or this job's block): about 14 min of test after
+  # a 6 min build, the job that set the wall time of a push to main and of an
+  # every-job pull request (20.8 min in run 52225008214). A path the plan does
+  # not know no longer selects it (docs/plans/2026-12-28-ci-round-5.md). The
+  # release check (gate-ai-train-mlx) and the nightly run it on every run.
+  # The Go caches are main's macOS ones (restore only), so the fixture's
+  # `sky build` and the tokenizer test's Go build start warm.
   ai-train-mlx-live:
     needs: plan
     if: needs.plan.outputs.mlx == 'true'
@@ -3029,13 +3033,27 @@ jobs:
     env:
       SKY_AI_HOME: ${{ github.workspace }}/.sky-ai
       SKY_AI_ACCEL: cpu
+      GOCACHE: ${{ github.workspace }}/.gocache
+      GOMODCACHE: ${{ github.workspace }}/.gomodcache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/rust-toolchain
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        id: setup-go
         with:
           go-version-file: runtime-go/go.mod
           cache: false
+      # macos-determinism saves these on main.
+      - name: Cache Go build + module cache (restore only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ github.workspace }}/.gocache
+            ${{ github.workspace }}/.gomodcache
+          key: go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}-${{ steps.setup-go.outputs.go-version }}
+          restore-keys: |
+            go-macos-${{ hashFiles('runtime-go/go.sum', 'runtime-go/go.mod') }}
+            go-macos-
       # Only main writes a cache (restore everywhere): a branch saving its
       # own copy evicts main's entries from the repository budget.
       - name: Cache the Std.Ai home (engine, model, trainer, base) (saved on main only)

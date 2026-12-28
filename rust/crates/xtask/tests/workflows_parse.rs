@@ -6070,31 +6070,32 @@ fn setup_go_builds_with_the_pinned_secure_toolchain() {
 /// #418: a patch release carries no breaking change. `xtask patch-semver`
 /// refuses a patch whose CHANGELOG section has a Breaking heading (its unit
 /// tests are the falsifier). This keeps it wired: release.yml has a job that
-/// runs it on every run (no `if:`), and `build` needs that job, so a refused
-/// patch builds and publishes nothing.
-#[test]
-fn the_release_refuses_a_breaking_patch_before_any_build() {
-    let doc = read_workflow("release.yml");
-    let jobs = doc
-        .get("jobs")
-        .and_then(|j| j.as_object())
-        .expect("release.yml has jobs");
+/// runs it on every run (no `if:`), and `release:` needs that job, so a
+/// refused patch publishes nothing. The build legs do not need it (round 5:
+/// they are queued at minute 0), and the same check on a copy of the workflow
+/// whose `release:` drops it must fail.
+fn patch_semver_problems(doc: &serde_json::Value) -> Vec<String> {
+    let Some(jobs) = doc.get("jobs").and_then(|j| j.as_object()) else {
+        return vec!["release.yml has no jobs".into()];
+    };
     let checkers: Vec<&String> = jobs
         .iter()
         .filter(|(_, j)| job_runs(j).contains("xtask -- patch-semver"))
         .map(|(n, _)| n)
         .collect();
-    assert_eq!(
-        checkers.len(),
-        1,
-        "release.yml must have one job that runs `xtask -- patch-semver`, found {checkers:?}"
-    );
+    if checkers.len() != 1 {
+        return vec![format!(
+            "release.yml must have one job that runs `xtask -- patch-semver`, found {checkers:?}"
+        )];
+    }
     let checker = checkers[0];
-    assert!(
-        jobs[checker.as_str()].get("if").is_none(),
-        "`{checker}` must run on every release run; an `if:` can skip it"
-    );
-    let needs: Vec<String> = match jobs["build"].get("needs") {
+    let mut bad = Vec::new();
+    if jobs[checker.as_str()].get("if").is_some() {
+        bad.push(format!(
+            "`{checker}` must run on every release run; an `if:` can skip it"
+        ));
+    }
+    let needs: Vec<String> = match jobs.get("release").and_then(|r| r.get("needs")) {
         Some(serde_json::Value::String(s)) => vec![s.clone()],
         Some(serde_json::Value::Array(a)) => a
             .iter()
@@ -6102,9 +6103,28 @@ fn the_release_refuses_a_breaking_patch_before_any_build() {
             .collect(),
         _ => Vec::new(),
     };
+    if !needs.iter().any(|n| n == checker) {
+        bad.push(format!(
+            "`release` must need `{checker}`, so a patch with a Breaking heading publishes nothing"
+        ));
+    }
+    bad
+}
+
+#[test]
+fn the_release_refuses_a_breaking_patch_before_it_publishes() {
+    let doc = read_workflow("release.yml");
+    let bad = patch_semver_problems(&doc);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let mut mutated = doc.clone();
+    if let Some(needs) = mutated["jobs"]["release"]["needs"].as_array_mut() {
+        needs.retain(|n| n.as_str() != Some("patch-semver"));
+    }
     assert!(
-        needs.iter().any(|n| n == checker),
-        "`build` must need `{checker}`, so a patch with a Breaking heading builds nothing"
+        patch_semver_problems(&mutated)
+            .iter()
+            .any(|p| p.contains("`release` must need")),
+        "dropping patch-semver from release: needs went unnoticed"
     );
 }
 
@@ -6905,7 +6925,8 @@ fn fan_in_problems(doc: &serde_json::Value) -> Vec<String> {
         .any(|r| {
             r.contains("cargo build --release --locked")
                 && r.contains("-p xtask")
-                && r.contains("sha256sum \"$bin\"") && r.contains("sha256=$1")
+                && r.contains("sha256sum \"$bin\"")
+                && r.contains("sha256=$1")
         });
     if !builds {
         p.push(
@@ -6972,14 +6993,30 @@ fn late_queued_problems(doc: &serde_json::Value) -> (Vec<String>, usize) {
                 continue;
             }
             readers += 1;
-            let awaited = steps[..i].iter().any(|e| {
+            let wait = steps[..i].iter().find(|e| {
                 e["run"].as_str().is_some_and(|r| {
                     r.contains("scripts/ci/await-run-artifact.sh") && r.contains("\"reuse-proofs\"")
                 })
             });
-            if !awaited {
+            let Some(wait) = wait else {
                 p.push(format!(
                     "{name} downloads the reuse candidates without awaiting them first"
+                ));
+                continue;
+            };
+            // Round 5: a queued reuse-proofs lets the job go on without the
+            // candidates (`--or-none`), and the download runs only when the
+            // wait found them, so waiters never hold the runners it needs.
+            let id = wait["id"].as_str().unwrap_or("");
+            let run = wait["run"].as_str().unwrap_or("");
+            let cond = s["if"].as_str().unwrap_or("");
+            if id.is_empty()
+                || !run.contains("await-run-artifact.sh --or-none \"reuse-proofs\"")
+                || cond != format!("steps.{id}.outputs.found == 'true'")
+            {
+                p.push(format!(
+                    "{name}: the reuse wait must be `--or-none` with an id, and the download \
+                     must be `if: steps.<id>.outputs.found == 'true'` (found `{cond}`)"
                 ));
             }
         }
@@ -7006,11 +7043,158 @@ fn proving_jobs_are_queued_at_minute_zero() {
         !late_queued_problems(&bad).0.is_empty(),
         "a `needs: reuse-proofs` is caught"
     );
+    let mut bad = doc.clone();
+    for s in bad["jobs"]["gate-emit-diff"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+    {
+        if s["with"]["name"].as_str() == Some("reuse-proofs") {
+            s.as_object_mut().unwrap().remove("if");
+        }
+    }
+    assert!(
+        late_queued_problems(&bad)
+            .0
+            .iter()
+            .any(|p| p.contains("gate-emit-diff") && p.contains("--or-none")),
+        "an unconditional download of the reuse candidates is caught"
+    );
     // The on-device leg needs nothing at all and proves nothing.
     let od = &doc["jobs"]["gate-ai-device-ondevice"];
     assert!(od.get("needs").is_none(), "gate-ai-device-ondevice: {od}");
     assert!(
         od.get("strategy").is_none(),
         "gate-ai-device-ondevice is one job"
+    );
+}
+
+/// Round 5 (docs/plans/2026-12-28-ci-round-5.md): gate-reproducible-build and
+/// gate-image read only the sky-linux-x64 archive, so neither waits for the
+/// whole `build` matrix (its macOS leg waited for one of five macOS slots and
+/// set the last 3.6 min of release run 52235828602). The reproducible build
+/// rebuilds first and then waits for the archive with
+/// scripts/ci/await-run-artifact.sh, naming the Linux leg's job exactly as
+/// GitHub names a matrix job (its non-empty values, in order).
+fn linux_archive_problems(doc: &serde_json::Value) -> Vec<String> {
+    let mut p = Vec::new();
+    let needs = |job: &serde_json::Value| -> Vec<String> {
+        match &job["needs"] {
+            serde_json::Value::String(s) => vec![s.clone()],
+            v => v
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect(),
+        }
+    };
+    let leg = doc["jobs"]["build"]["strategy"]["matrix"]["include"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["artifact"].as_str() == Some("sky-linux-x64"));
+    let Some(leg) = leg else {
+        return vec!["build has no sky-linux-x64 leg".into()];
+    };
+    let value = |k: &str| match &leg[k] {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    let name = format!(
+        "build ({}, {}, {}, {})",
+        value("os"),
+        value("artifact"),
+        value("rust-target"),
+        value("timeout")
+    );
+    let await_line = format!("\"sky-linux-x64\" 35 \"{name}\"");
+    for job_name in ["gate-reproducible-build", "gate-image"] {
+        let job = &doc["jobs"][job_name];
+        if needs(job).iter().any(|n| n == "build") {
+            p.push(format!("{job_name}: needs `build` (the whole matrix)"));
+        }
+        let steps: Vec<&serde_json::Value> =
+            job["steps"].as_array().into_iter().flatten().collect();
+        let at = |pred: &dyn Fn(&serde_json::Value) -> bool| steps.iter().position(|s| pred(s));
+        let wait = at(&|s| {
+            s["run"].as_str().is_some_and(|r| {
+                r.contains("scripts/ci/await-run-artifact.sh") && r.contains(&await_line)
+            })
+        });
+        let download = at(&|s| {
+            s["uses"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("actions/download-artifact"))
+                && s["with"]["name"].as_str() == Some("sky-linux-x64")
+        });
+        match (wait, download) {
+            (Some(w), Some(d)) if w < d => {}
+            _ => p.push(format!(
+                "{job_name}: must run await-run-artifact.sh {await_line} before it downloads sky-linux-x64"
+            )),
+        }
+        if job_name == "gate-reproducible-build" {
+            let rebuild = at(&|s| {
+                s["run"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("scripts/ci/build-release-sky.sh"))
+            });
+            if !matches!((rebuild, wait), (Some(r), Some(w)) if r < w) {
+                p.push(format!(
+                    "{job_name}: the second build must run before the wait for the archive"
+                ));
+            }
+        } else if needs(job) != ["gate-reproducible-build"] {
+            p.push(format!(
+                "{job_name}: needs {:?}, want [gate-reproducible-build]",
+                needs(job)
+            ));
+        }
+    }
+    p
+}
+
+#[test]
+fn the_linux_archive_gates_do_not_wait_for_the_whole_build_matrix() {
+    let doc = read_workflow("release.yml");
+    let bad = linux_archive_problems(&doc);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let mut m = doc.clone();
+    m["jobs"]["gate-reproducible-build"]["needs"] = "build".into();
+    assert!(
+        linux_archive_problems(&m)
+            .iter()
+            .any(|p| p.contains("needs `build`")),
+        "a `needs: build` went unnoticed"
+    );
+    let mut m = doc.clone();
+    m["jobs"]["build"]["strategy"]["matrix"]["include"][0]["timeout"] = 31.into();
+    assert!(
+        linux_archive_problems(&m)
+            .iter()
+            .any(|p| p.contains("before it downloads sky-linux-x64")),
+        "a renamed Linux leg went unnoticed"
+    );
+    let mut m = doc.clone();
+    let steps = m["jobs"]["gate-reproducible-build"]["steps"]
+        .as_array_mut()
+        .unwrap();
+    let r = steps
+        .iter()
+        .position(|s| {
+            s["run"]
+                .as_str()
+                .is_some_and(|r| r.contains("build-release-sky.sh"))
+        })
+        .unwrap();
+    let step = steps.remove(r);
+    steps.push(step);
+    assert!(
+        linux_archive_problems(&m)
+            .iter()
+            .any(|p| p.contains("second build must run before")),
+        "a rebuild after the wait went unnoticed"
     );
 }

@@ -24,15 +24,19 @@ class Plan(unittest.TestCase):
             groups, desel, _ = self.run_plan(event, ["docs/README.md"])
             self.assertEqual(groups, set(plan.GROUPS), event)
             self.assertEqual(desel, set(), event)
-        # A push runs every job; the MLX test only when one of its inputs, or
-        # an unknown path, changed (or the paths could not be read).
+        # A push runs every job; the MLX test only when one of its inputs, its
+        # set-up or its job changed (or the paths could not be read).
         for paths in ([], ["sky-stdlib/Std/Ai/Train.sky"], ["runtime-go/rt/ai_train.go"],
                       ["rust/crates/sky/tests/ai_train_native_live.rs"],
-                      [".github/workflows/rust-ci.yml"], ["scripts/build.sh"]):
+                      [".github/workflows/rust-ci.yml"],
+                      [".github/actions/sky-trainer/action.yml"],
+                      [".github/actions/rust-toolchain/action.yml"],
+                      ["scripts/ci/install-rust-toolchain.sh"]):
             groups, desel, _ = self.run_plan("push", paths)
             self.assertEqual(groups, set(plan.GROUPS), paths)
             self.assertEqual(desel, set(), paths)
-        for paths in (["docs/README.md"], ["rust/crates/ty/src/lib.rs", "sky-stdlib/Sky/Core/List.sky"]):
+        for paths in (["docs/README.md"], ["rust/crates/ty/src/lib.rs", "sky-stdlib/Sky/Core/List.sky"],
+                      ["scripts/build.sh"], [".github/workflows/release.yml"], ["flake.nix"]):
             groups, desel, reason = self.run_plan("push", paths)
             self.assertEqual(groups, set(plan.GROUPS) - {"mlx"}, paths)
             self.assertEqual(desel, MLX, paths)
@@ -94,12 +98,36 @@ class Plan(unittest.TestCase):
         groups, _, _ = self.run_plan("push", ["package-lock.json", "Dockerfile"])
         self.assertNotIn("mlx", groups)
 
-    def test_an_unknown_path_runs_everything(self):
-        for p in (".github/workflows/rust-ci.yml", "scripts/build.sh", "flake.nix", "newdir/x"):
+    def test_an_unknown_path_runs_everything_but_mlx(self):
+        for p in ("scripts/build.sh", "flake.nix", "newdir/x", ".github/workflows/release.yml"):
             groups, desel, reason = self.run_plan("pull_request", ["docs/a.md", p])
-            self.assertEqual(groups, set(plan.GROUPS), p)
-            self.assertEqual(desel, set(), p)
+            self.assertEqual(groups, set(plan.GROUPS) - {"mlx"}, p)
+            self.assertEqual(desel, MLX, p)
             self.assertIn("unmapped", reason)
+            self.assertIn("MLX", reason)
+        # rust-ci.yml selects it only when its MLX job (or the workflow head)
+        # changed, or that could not be read.
+        groups, desel, _ = self.run_plan("pull_request", [".github/workflows/rust-ci.yml"])
+        self.assertEqual(groups, set(plan.GROUPS))
+        self.assertEqual(desel, set())
+        groups, desel, _ = plan.plan("pull_request", [".github/workflows/rust-ci.yml"], False)
+        self.assertEqual(groups, set(plan.GROUPS) - {"mlx"})
+        self.assertEqual(set(desel), MLX)
+
+    def test_the_mlx_job_block_is_compared_without_comments(self):
+        wf = ("on: push\nenv:\n  A: 1\njobs:\n  x:\n    runs-on: a\n"
+              "  ai-train-mlx-live:\n    runs-on: macos-latest\n    # why\n"
+              "    steps:\n      - run: t\n  # next job\n  leak-gate:\n    runs-on: b\n")
+        block = plan.job_block(wf, "ai-train-mlx-live")
+        self.assertIn("runs-on: macos-latest", block)
+        self.assertNotIn("leak-gate", block)
+        self.assertNotIn("# why", block)
+        self.assertEqual(block, plan.job_block(wf.replace("# why", "# other"), "ai-train-mlx-live"))
+        self.assertNotEqual(block, plan.job_block(wf.replace("run: t", "run: u"), "ai-train-mlx-live"))
+        self.assertEqual(block, plan.job_block(wf.replace("runs-on: b", "runs-on: c"), "ai-train-mlx-live"))
+        self.assertIsNone(plan.job_block(wf, "absent"))
+        self.assertNotEqual(plan.workflow_head(wf), plan.workflow_head(wf.replace("A: 1", "A: 2")))
+        self.assertEqual(plan.workflow_head(wf), plan.workflow_head(wf.replace("run: t", "run: u")))
 
     def test_no_paths_runs_everything(self):
         groups, desel, _ = self.run_plan("pull_request", [])
