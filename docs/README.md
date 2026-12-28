@@ -125,7 +125,7 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
 * [`ai/`](ai/): the `Std.Ai` lifecycle (data, training, evaluation, registry,
   serving, device). Test it with [`ai/testing-guide.md`](ai/testing-guide.md).
 * [`design/`](design/): design notes for durable execution, `Std.Ai`,
-  `Std.App` and the diagrams.
+  `Std.App`, the diagrams and personal data (`Std.Privacy`, planned).
 * [`security/soundness.md`](security/soundness.md): every place a well-typed
   program can still fail at run time, its class, its guard and its gate.
 * [`security/audit-log.md`](security/audit-log.md): `Std.Audit`, the
