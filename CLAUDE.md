@@ -361,12 +361,16 @@ skips only the publishing jobs. It covers:
    checkout's inputs, recorded IN THE SAME RUN (one run per change; the
    release reads no proof as a precondition, and writes the ledger as an
    output that a tag run offers as a PR). **Reuse rule:** a dispatched release
-   check passes `--reuse`, which carries a recorded proof only when the gate's
-   full input digest (its proof inputs, the runner image and tools, the
-   toolchain: `reuse_digest`) equals this run's exactly; every other gate is
-   proven in the run. **A tag run and the nightly always run every gate and
-   proof cold** (`--all`, and `--require-cold` in `suite-verdict`): reuse
-   never applies to them. A falsifier's mutated run may stop at its first
+   check passes `--reuse`, which carries a recorded proof (committed, or one
+   an earlier release check recorded) only when the gate's full input digest
+   (its own proof inputs, the shared tree its verdict reads, the runner image
+   and tools, the toolchain: `reuse_digest`) equals this run's exactly; every
+   other gate is proven in the run. The release also stands on the green
+   rust-ci run of THE SAME TREE for the commands that run ran
+   (`scripts/ci/rust-ci-reuse.json`). **A tag run, a `cold: true` dispatch and
+   the nightly always run every gate and proof cold** (`--all`, and
+   `--require-cold` in `suite-verdict`): no reuse of either kind applies to
+   them. A falsifier's mutated run may stop at its first
    failed assertion (`SKY_HARNESS_MUTATED=1`); its baseline never does. Then
    the census (`config-surface`, `denominators`, `coverage-ledger`,
    `config-migration`, all `--check`), plus build-run and coerce-floor.

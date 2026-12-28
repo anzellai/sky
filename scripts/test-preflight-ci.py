@@ -33,10 +33,10 @@ class Admission(unittest.TestCase):
                     "event": "workflow_dispatch", "path": ci.WORKFLOW,
                     "workflow_id": 7, "head_sha": self.head, "run_attempt": 1,
                     "status": "completed", "conclusion": "success"}
-        self.jobs = [{"id": i + 100, "run_id": 5, "run_attempt": 1,
+        self.jobs = [{"id": i + 1000, "run_id": 5, "run_attempt": 1,
                       "head_sha": self.head, "name": "gate-" + str(i),
                       "status": "completed", "conclusion": "success"} for i in range(ci.EXPECTED_SUCCESS)]
-        self.jobs += [{"id": i + 200, "run_id": 5, "run_attempt": 1,
+        self.jobs += [{"id": i + 5000, "run_id": 5, "run_attempt": 1,
                        "head_sha": self.head, "name": name,
                        "status": "completed", "conclusion": "skipped"}
                       for i, name in enumerate(sorted(ci.PUBLISHERS))]

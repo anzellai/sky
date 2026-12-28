@@ -2115,10 +2115,11 @@ impl Emulator {
     /// Evidence for a failed emulator step, taken while the device is still
     /// in the failed state: the log lines of the app, the shell's permission
     /// broker (`SkyPermissions`, `SkyNative`), ActivityManager and the
-    /// permission controller; the focused window; a screenshot and the UI
-    /// tree; and the backend's report log. Saved under SKYTEST_EVIDENCE_DIR
-    /// (else the temp dir); the returned text names the folder and carries
-    /// the focus and the broker's log.
+    /// permission controller; the focused window; a screenshot, the UI tree
+    /// and the input window list (`dumpsys input`); and the backend's report
+    /// log. Saved under SKYTEST_EVIDENCE_DIR (else the temp dir); the
+    /// returned text names the folder and carries the focus and the broker's
+    /// log.
     fn capture_evidence(&self, tag: &str, backend: &str) -> String {
         let root = std::env::var_os("SKYTEST_EVIDENCE_DIR")
             .map(PathBuf::from)
@@ -2167,6 +2168,11 @@ impl Emulator {
         let shot = self.adb(&["exec-out", "screencap", "-p"]);
         let _ = std::fs::write(dir.join("screen.png"), &shot.stdout);
         let _ = std::fs::write(dir.join("ui.xml"), ui_dump(self).unwrap_or_default());
+        // The input dispatcher's window list: which window a tap reaches.
+        let _ = std::fs::write(
+            dir.join("input.txt"),
+            self.shell_text(&["dumpsys", "input"]),
+        );
         format!(
             "evidence in {}\n--- focus\n{}\n--- SkyPermissions / SkyNative\n{}\n--- backend\n{}",
             dir.display(),
@@ -2467,7 +2473,12 @@ fn ui_dump(emu: &Emulator) -> Option<String> {
 /// ends with one of `ids`, from a uiautomator dump.
 #[cfg(unix)]
 fn ui_node_centre(emu: &Emulator, ids: &[&str]) -> Option<(i32, i32)> {
-    let xml = ui_dump(emu)?;
+    node_centre(&ui_dump(emu)?, ids)
+}
+
+/// The centre of the first node in a uiautomator dump whose `resource-id`
+/// ends with one of `ids`.
+fn node_centre(xml: &str, ids: &[&str]) -> Option<(i32, i32)> {
     for node in xml.split("<node ") {
         let attr = |name: &str| -> Option<String> {
             let key = format!("{name}=\"");
@@ -2502,11 +2513,203 @@ fn permission_prompt_focused(emu: &Emulator) -> bool {
         .any(|l| l.contains("mCurrentFocus=") && l.contains("GrantPermissionsActivity"))
 }
 
+/// One window of the input dispatcher's window list (`dumpsys input`).
+#[derive(Debug)]
+struct InputWindow {
+    name: String,
+    /// The `inputConfig=` flags, such as `NOT_VISIBLE | NOT_TOUCHABLE`.
+    config: String,
+    alpha: String,
+    /// The touchable region, as `[left, top, right, bottom]` rectangles.
+    region: Vec<[i32; 4]>,
+}
+
+impl InputWindow {
+    fn has_flag(&self, flag: &str) -> bool {
+        self.config.split('|').any(|f| f.trim() == flag)
+    }
+}
+
+/// The windows of display 0 in the input dispatcher's window list, top
+/// first, from `dumpsys input`. Each is one line of the form
+/// `0: name='…', id=…, displayId=0, inputConfig=A | B, alpha=1.00,
+/// frame=[l,t][r,b], …, touchableRegion=[l,t][r,b]|[l,t][r,b], …`.
+fn input_windows(dump: &str) -> Vec<InputWindow> {
+    fn rects(s: &str) -> Vec<[i32; 4]> {
+        // `[l,t][r,b]` rectangles joined by `|`, up to the first other text.
+        let mut out = Vec::new();
+        let mut rest = s;
+        loop {
+            rest = rest.strip_prefix('|').unwrap_or(rest);
+            let mut nums = [0i32; 4];
+            let mut ok = true;
+            for pair in 0..2 {
+                let Some(r) = rest.strip_prefix('[') else {
+                    ok = false;
+                    break;
+                };
+                let Some(end) = r.find(']') else {
+                    ok = false;
+                    break;
+                };
+                let xy: Vec<i32> = r[..end]
+                    .split(',')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect();
+                if xy.len() != 2 {
+                    ok = false;
+                    break;
+                }
+                nums[pair * 2] = xy[0];
+                nums[pair * 2 + 1] = xy[1];
+                rest = &r[end + 1..];
+            }
+            if !ok {
+                return out;
+            }
+            out.push(nums);
+            if !rest.starts_with('|') {
+                return out;
+            }
+        }
+    }
+    let field = |line: &str, key: &str| -> Option<String> {
+        let i = line.find(key)? + key.len();
+        Some(line[i..].split(", ").next()?.trim().to_string())
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for line in dump.lines() {
+        if !line.contains("inputConfig=") || !line.contains("frame=[") {
+            continue;
+        }
+        if field(line, "displayId=").is_some_and(|d| d != "0") {
+            continue;
+        }
+        let Some(start) = line.find("name='").map(|i| i + "name='".len()) else {
+            continue;
+        };
+        let Some(len) = line[start..].find("', ") else {
+            continue;
+        };
+        let name = line[start..start + len].to_string();
+        if !seen.insert(name.clone()) {
+            continue; // the same window listed again further on
+        }
+        let region = match line.find("touchableRegion=") {
+            Some(i) => rects(&line[i + "touchableRegion=".len()..]),
+            None => rects(&line[line.find("frame=").unwrap_or(0) + "frame=".len()..]),
+        };
+        out.push(InputWindow {
+            name,
+            config: field(line, "inputConfig=").unwrap_or_default(),
+            alpha: field(line, "alpha=").unwrap_or_default(),
+            region,
+        });
+    }
+    out
+}
+
+/// Whether a tap at a point reaches the permission prompt.
+#[derive(Debug, PartialEq)]
+enum PromptTouch {
+    /// The prompt's window is the one a tap at the point goes to.
+    Ready,
+    /// Another window, or none, takes the tap; the text says which, and the
+    /// state of the prompt's own window.
+    Elsewhere(String),
+    /// The dump has no window list in the form `input_windows` reads.
+    Unknown,
+}
+
+/// The window a tap at `at` goes to, as the input dispatcher picks it: the
+/// topmost window that is visible, touchable, not a spy (a spy window sees
+/// the touch beside the target) and whose touchable region holds the point.
+fn prompt_touch_target(dump: &str, at: (i32, i32)) -> PromptTouch {
+    let windows = input_windows(dump);
+    if windows.is_empty() {
+        return PromptTouch::Unknown;
+    }
+    let (x, y) = at;
+    let target = windows.iter().find(|w| {
+        !w.has_flag("SPY")
+            && !w.has_flag("NOT_VISIBLE")
+            && !w.has_flag("NOT_TOUCHABLE")
+            && w.region
+                .iter()
+                .any(|r| r[0] <= x && x < r[2] && r[1] <= y && y < r[3])
+    });
+    if target.is_some_and(|w| w.name.contains("GrantPermissionsActivity")) {
+        return PromptTouch::Ready;
+    }
+    let prompt = match windows
+        .iter()
+        .find(|w| w.name.contains("GrantPermissionsActivity"))
+    {
+        Some(w) => format!(
+            "the prompt's window has inputConfig={} alpha={} touchableRegion={:?}",
+            w.config, w.alpha, w.region
+        ),
+        None => "the prompt's window is not in the input window list".to_string(),
+    };
+    match target {
+        Some(w) => PromptTouch::Elsewhere(format!(
+            "a tap at ({x}, {y}) goes to '{}'; {prompt}",
+            w.name
+        )),
+        None => PromptTouch::Elsewhere(format!("no window takes a tap at ({x}, {y}); {prompt}")),
+    }
+}
+
+/// Wait (up to `wait`) until a tap at `at` reaches the permission prompt.
+#[cfg(unix)]
+fn await_prompt_touchable(
+    emu: &Emulator,
+    at: (i32, i32),
+    wait: std::time::Duration,
+) -> PromptTouch {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        let state = prompt_touch_target(&emu.shell_text(&["dumpsys", "input"]), at);
+        if !matches!(state, PromptTouch::Elsewhere(_)) || std::time::Instant::now() >= until {
+            return state;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Wait (up to `wait`) for a node whose `resource-id` ends with `id`.
+#[cfg(unix)]
+fn await_node(emu: &Emulator, id: &str, wait: std::time::Duration) -> Option<(i32, i32)> {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        let found = ui_node_centre(emu, &[id]);
+        if found.is_some() || std::time::Instant::now() >= until {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
 /// Tap a permission prompt button at `at` and confirm that the prompt closed.
-/// A tap sent while the prompt still animates in is dropped by the system:
-/// on the CI emulator the deny button was found and tapped, and the prompt
-/// stayed on screen with no answer (release run 45351237930). So the tap is
-/// checked: when the prompt still has the focus 5 s later, the button is
+///
+/// Before each tap the input dispatcher's window list must show that a tap
+/// at the button goes to the prompt's window. A prompt can have the focus
+/// and be in the UI tree (uiautomator reads it through accessibility) while
+/// its window is not on screen: in release run 52177184361 (#509) the
+/// notification prompt had the focus for two minutes, the screenshot showed
+/// the app with no prompt, and each of three taps on Allow went to the app's
+/// window under it (WindowManager started a TO_FRONT transition for the
+/// app's task and logged `setOccluded(false)` after each tap), so the prompt
+/// never answered. A tap sent while the prompt still comes in is dropped the
+/// same way (release run 45351237930). So the helper waits (up to 20 s) for
+/// the prompt to take the tap. When it never does, the prompt's window is
+/// stuck: the permission controller is restarted once, the app's broker gets
+/// the empty answer of a cancelled prompt and asks again
+/// (`SkyPermissions.onResult` keeps waiting on an empty answer), and the new
+/// prompt's button is tapped. Each step is logged.
+///
+/// After a tap, when the prompt still has the focus 5 s later, the button is
 /// found again and tapped again, at most three taps. The loop stops as soon
 /// as the prompt loses the focus, so a second prompt shown after the answer
 /// is not tapped here and the caller's "prompt showed again" check still
@@ -2514,8 +2717,46 @@ fn permission_prompt_focused(emu: &Emulator) -> bool {
 #[cfg(unix)]
 fn tap_permission_button(emu: &Emulator, button: &str, at: (i32, i32)) {
     let mut at = Some(at);
-    for _ in 0..3 {
-        let Some((x, y)) = at else { return };
+    let mut restarted = false;
+    let mut taps = 0;
+    while taps < 3 {
+        let Some((x, y)) = at else {
+            eprintln!("the {button} button is not on screen, so it is not tapped");
+            return;
+        };
+        match await_prompt_touchable(emu, (x, y), std::time::Duration::from_secs(20)) {
+            PromptTouch::Ready => {}
+            PromptTouch::Unknown => eprintln!(
+                "dumpsys input has no window list this test reads; tapping {button} without the check"
+            ),
+            PromptTouch::Elsewhere(why) => {
+                if !permission_prompt_focused(emu) {
+                    eprintln!("the permission prompt closed before a tap on {button}: {why}");
+                    return;
+                }
+                eprintln!(
+                    "the permission prompt has the focus, but for 20 s a tap on {button} would not reach it: {why}"
+                );
+                if !restarted {
+                    restarted = true;
+                    eprintln!(
+                        "restarting the permission controller; the app's broker asks again and a new prompt shows"
+                    );
+                    for pkg in [
+                        "com.google.android.permissioncontroller",
+                        "com.android.permissioncontroller",
+                    ] {
+                        let _ = emu.adb(&["shell", "am", "force-stop", pkg]);
+                    }
+                    at = await_node(emu, button, std::time::Duration::from_secs(60));
+                    continue;
+                }
+                eprintln!(
+                    "the new prompt does not take the tap either; tapping {button}, and the caller's check reports the outcome"
+                );
+            }
+        }
+        taps += 1;
         let _ = emu.adb(&["shell", "input", "tap", &x.to_string(), &y.to_string()]);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < until {
@@ -2527,6 +2768,149 @@ fn tap_permission_button(emu: &Emulator, button: &str, at: (i32, i32)) {
         eprintln!("the permission prompt is still up after a tap on {button}, tapping again");
         at = ui_node_centre(emu, &[button]);
     }
+}
+
+/// The checks `tap_permission_button` makes before a tap, without an
+/// emulator (#509). The UI tree is the one the CI emulator dumped in release
+/// run 52177184361 while the notification prompt had the focus and was not
+/// on screen: uiautomator still found Allow at (160, 351). The input window
+/// lists follow the format of the input dispatcher's `dumpsys input` (one
+/// line per window, top first), with the windows of that run: the
+/// navigation bar, a spy window over the whole screen, the prompt, the app
+/// and the wallpaper. A tap reaches the prompt only when its window is the
+/// topmost visible, touchable window under the point; with the prompt's
+/// window `NOT_VISIBLE` the tap goes to the app, as it did in that run.
+#[test]
+fn a_tap_reaches_the_permission_prompt_only_when_its_window_takes_it() {
+    let ui = include_str!("fixtures/android-permission-prompt/notify-prompt-ui.xml");
+    let allow = node_centre(ui, &["permission_allow_button"]);
+    assert_eq!(
+        allow,
+        Some((160, 351)),
+        "the Allow button in the captured UI tree"
+    );
+    assert_eq!(
+        node_centre(ui, &["permission_deny_button"]),
+        Some((160, 411)),
+        "the deny button in the captured UI tree"
+    );
+    assert_eq!(node_centre(ui, &["aerr_wait"]), None);
+
+    let window = |name: &str, config: &str, alpha: &str, frame: &str, region: &str| {
+        format!(
+            "        {name}, id=1, displayId=0, inputConfig={config}, alpha={alpha}, \
+             frame={frame}, globalScale=1.000000, applicationInfo.name=, \
+             applicationInfo.token=<null>, touchableRegion={region}, ownerPid=1, \
+             ownerUid=1, dispatchingTimeout=5000ms, hasToken=true\n"
+        )
+    };
+    let nav = window(
+        "0: name='a1 NavigationBar0'",
+        "NOT_FOCUSABLE | TRUSTED_OVERLAY | WATCH_OUTSIDE_TOUCH | SLIPPERY",
+        "1.00",
+        "[0,608][320,640]",
+        "[0,608][320,640]",
+    );
+    let spy = window(
+        "1: name='PointerEventDispatcher0'",
+        "NOT_FOCUSABLE | TRUSTED_OVERLAY | SPY",
+        "1.00",
+        "[0,0][320,640]",
+        "[0,0][320,640]",
+    );
+    let prompt = |config: &str, alpha: &str| {
+        window(
+            "2: name='3ab38e0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity'",
+            config,
+            alpha,
+            "[8,161][312,479]",
+            "[8,161][312,479]",
+        )
+    };
+    let app = window(
+        "3: name='c979f38 com.example.probe/com.example.probe.MainActivity'",
+        "0x0",
+        "1.00",
+        "[0,0][320,640]",
+        "[0,0][320,640]",
+    );
+    let wallpaper = window(
+        "4: name='b931f83 com.android.systemui.wallpapers.ImageWallpaper'",
+        "NOT_FOCUSABLE | NOT_TOUCHABLE | IS_WALLPAPER",
+        "1.00",
+        "[0,0][320,640]",
+        "[0,0][320,640]",
+    );
+    let dump = |prompt: &str| {
+        format!(
+            "INPUT DISPATCHER STATE (dumpsys input)\n  Display: 0\n    Windows:\n{nav}{spy}{prompt}{app}{wallpaper}  Global monitors on display 0:\n    0: 'PointerLocation'\n"
+        )
+    };
+    let at = allow.unwrap();
+
+    // The prompt on screen: a tap on Allow reaches it.
+    assert_eq!(
+        prompt_touch_target(&dump(&prompt("0x0", "1.00")), at),
+        PromptTouch::Ready
+    );
+    // The prompt's window not visible (run 52177184361): the tap goes to the
+    // app under it.
+    match prompt_touch_target(&dump(&prompt("NOT_VISIBLE", "0.00")), at) {
+        PromptTouch::Elsewhere(why) => assert!(
+            why.contains("com.example.probe/com.example.probe.MainActivity")
+                && why.contains("inputConfig=NOT_VISIBLE")
+                && why.contains("alpha=0.00"),
+            "{why}"
+        ),
+        other => panic!("a hidden prompt must not take the tap: {other:?}"),
+    }
+    // A prompt that does not take touches, or is not in the list at all.
+    assert!(matches!(
+        prompt_touch_target(&dump(&prompt("NOT_TOUCHABLE", "1.00")), at),
+        PromptTouch::Elsewhere(_)
+    ));
+    match prompt_touch_target(&dump(""), at) {
+        PromptTouch::Elsewhere(why) => {
+            assert!(why.contains("not in the input window list"), "{why}")
+        }
+        other => panic!("no prompt window must not be Ready: {other:?}"),
+    }
+    // A point outside the prompt (the navigation bar) is not the prompt's.
+    assert!(matches!(
+        prompt_touch_target(&dump(&prompt("0x0", "1.00")), (160, 620)),
+        PromptTouch::Elsewhere(_)
+    ));
+    // A touchable region of several rectangles, and a window of another
+    // display, which never takes a tap on display 0.
+    let split = window(
+        "2: name='3ab38e0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity'",
+        "0x0",
+        "1.00",
+        "[8,161][312,479]",
+        "[8,161][312,300]|[8,300][312,479]",
+    );
+    assert_eq!(prompt_touch_target(&dump(&split), at), PromptTouch::Ready);
+    let other_display = window(
+        "0: name='d1 com.example.other/.Main'",
+        "0x0",
+        "1.00",
+        "[0,0][320,640]",
+        "[0,0][320,640]",
+    )
+    .replace("displayId=0", "displayId=2");
+    assert_eq!(
+        prompt_touch_target(
+            &format!("{other_display}{}", dump(&prompt("0x0", "1.00"))),
+            at
+        ),
+        PromptTouch::Ready
+    );
+    // A dump with no window list this parser reads is not a verdict.
+    assert_eq!(prompt_touch_target("", at), PromptTouch::Unknown);
+    assert_eq!(
+        prompt_touch_target("INPUT MANAGER (dumpsys input)\n  Display: 0\n", at),
+        PromptTouch::Unknown
+    );
 }
 
 /// `Native.scanCode` at first launch waits for the camera prompt's answer.

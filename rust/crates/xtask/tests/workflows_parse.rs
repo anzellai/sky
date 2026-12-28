@@ -1470,14 +1470,27 @@ fn the_tag_run_proves_every_gate_cold() {
     let env = doc.get("env").expect("release.yml has a workflow env");
     assert_eq!(
         env.get("FALSIFIER_MODE").and_then(|v| v.as_str()),
-        Some("${{ startsWith(github.ref, 'refs/tags/v') && '--all' || '--reuse' }}"),
-        "a tag run must prove every gate with nothing carried"
+        Some("${{ (startsWith(github.ref, 'refs/tags/v') || inputs.cold) && '--all' || '--reuse --reuse-from /tmp/sky-reuse-proofs' }}"),
+        "a tag run (and a cold dispatch) must prove every gate with nothing carried"
     );
     assert_eq!(
         env.get("ASSEMBLE_COLD").and_then(|v| v.as_str()),
-        Some("${{ startsWith(github.ref, 'refs/tags/v') && '--require-cold' || '' }}"),
+        Some("${{ (startsWith(github.ref, 'refs/tags/v') || inputs.cold) && '--require-cold' || '' }}"),
         "a tag run's verdict must refuse a proof that was not taken cold"
     );
+    // Earlier checks' proofs are fetched only when reuse is allowed (never on
+    // a tag), and only by the one script that fetches proof ledgers.
+    let fetch = doc["jobs"]["reuse-proofs"]["steps"]
+        .as_array()
+        .expect("reuse-proofs has steps")
+        .iter()
+        .find(|s| {
+            s["run"]
+                .as_str()
+                .is_some_and(|r| r.contains("fetch-reuse-proofs.sh"))
+        })
+        .expect("reuse-proofs runs fetch-reuse-proofs.sh");
+    assert_eq!(fetch["if"].as_str(), Some("env.REUSE_ALLOWED == 'true'"));
     let jobs = doc.get("jobs").and_then(|j| j.as_object()).unwrap();
     for (name, job) in jobs {
         if job
@@ -6342,6 +6355,16 @@ fn build_artefacts_come_only_from_the_same_run() {
                     "{file}: {name} downloads an artifact of ANOTHER run: {step}"
                 );
             }
+            // No `run:` reads another run's artifacts either, except the two
+            // scripts that fetch proof ledgers and the rust-ci verdict (never
+            // a binary): scripts/ci/fetch-reuse-proofs.sh, rust-ci-reuse.py.
+            for step in job["steps"].as_array().into_iter().flatten() {
+                let r = step["run"].as_str().unwrap_or("");
+                assert!(
+                    !(r.contains("gh run download") || r.contains("/artifacts")),
+                    "{file}: {name} fetches another run's artifacts in a run step: {r}"
+                );
+            }
         }
     }
 }
@@ -6481,4 +6504,273 @@ fn verify_ci_green_waits_at_the_end_of_the_run() {
         rel.iter().any(|n| n == "verify-ci-green"),
         "release must need verify-ci-green"
     );
+}
+
+/// The key a command is matched by across rust-ci and the release: the
+/// normalised command without the flags that only split one command's work
+/// across jobs (`--shard=k/n`, nextest's `--partition` and `-E` filter).
+fn reuse_key_of(cmd: &str) -> String {
+    // `${{ matrix.x }}` holds spaces: make it one token first.
+    let mut flat = String::new();
+    let mut rest = cmd;
+    while let Some(at) = rest.find("${{") {
+        flat.push_str(&rest[..at]);
+        let end = rest[at..]
+            .find("}}")
+            .map(|e| at + e + 2)
+            .unwrap_or(rest.len());
+        flat.push_str("EXPR");
+        rest = &rest[end..];
+    }
+    flat.push_str(rest);
+    let mut out: Vec<&str> = Vec::new();
+    let mut it = flat.split_whitespace().peekable();
+    while let Some(w) = it.next() {
+        if w.starts_with("--shard=") {
+            continue;
+        }
+        if w == "--partition" {
+            it.next();
+            continue;
+        }
+        if w == "-E" {
+            // the filter is one quoted argument, possibly with spaces
+            let mut f = it.next().unwrap_or("").to_string();
+            while !(f.ends_with('"') && f.len() > 1) {
+                match it.next() {
+                    Some(n) => f = format!("{f} {n}"),
+                    None => break,
+                }
+            }
+            continue;
+        }
+        out.push(w);
+    }
+    out.join(" ")
+}
+
+/// The commands of one `run:` body, with the release's corpus loop
+/// (`for g in a b; do … xtask -- "$g"; done`) expanded and the shell lines
+/// that run nothing (`set`, `echo`, `do`, `done`) left out.
+fn commands_of(run: &str) -> Vec<String> {
+    let cmds = normalised_commands(run);
+    let mut out = Vec::new();
+    let mut loop_items: Option<Vec<String>> = None;
+    for c in cmds {
+        if let Some(rest) = c.strip_prefix("for g in ") {
+            let items = rest.trim_end_matches("; do").trim_end_matches(';').trim();
+            loop_items = Some(items.split_whitespace().map(str::to_string).collect());
+            continue;
+        }
+        if c == "done" {
+            loop_items = None;
+            continue;
+        }
+        if c.starts_with("set ") || c.starts_with("echo ") || c == "do" {
+            continue;
+        }
+        match &loop_items {
+            Some(items) if c.contains("\"$g\"") => {
+                for g in items {
+                    out.push(c.replace("\"$g\"", g));
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A release step that stands on rust-ci (`if: needs.ci-reuse.outputs.<g> !=
+/// 'true'`) may skip ONLY commands the rust-ci jobs of its group run on the
+/// same tree (scripts/ci/rust-ci-reuse.json): every command of the step, by
+/// its split-insensitive key, is a command of those jobs, or a command whose
+/// listed rust-ci equivalents all are. The sky tests are split two ways in
+/// rust-ci (the heavy filter and its complement), so both halves must run.
+/// A tag run and a cold dispatch never reuse (`REUSE_ALLOWED`).
+#[test]
+fn release_reuses_rust_ci_only_for_the_same_commands() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let spec: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("scripts/ci/rust-ci-reuse.json")).expect("map"),
+    )
+    .expect("map parses");
+    let release = read_workflow("release.yml");
+    let rust_ci = read_workflow("rust-ci.yml");
+    assert_eq!(
+        release["env"]["REUSE_ALLOWED"].as_str(),
+        Some("${{ (startsWith(github.ref, 'refs/tags/v') || inputs.cold) && 'false' || 'true' }}"),
+        "a tag run and a cold dispatch must reuse nothing"
+    );
+    let reuse_job = &release["jobs"]["ci-reuse"];
+    assert!(
+        job_runs(reuse_job).contains("--allowed \"$REUSE_ALLOWED\""),
+        "ci-reuse must pass REUSE_ALLOWED to scripts/ci/rust-ci-reuse.py"
+    );
+    let groups = spec["groups"].as_object().expect("groups");
+    let equivalent = spec["equivalent"].as_object().expect("equivalent");
+    let mut guarded = 0;
+    for (gname, gjobs) in groups {
+        let mut have: std::collections::BTreeSet<String> = Default::default();
+        for j in gjobs.as_array().expect("job list") {
+            let j = j.as_str().unwrap();
+            let job = &rust_ci["jobs"][j];
+            assert!(
+                job.is_object(),
+                "rust-ci.yml has no job `{j}` (group {gname})"
+            );
+            for step in job["steps"].as_array().into_iter().flatten() {
+                if let Some(r) = step["run"].as_str() {
+                    have.extend(commands_of(r).iter().map(|c| reuse_key_of(c)));
+                }
+            }
+            assert!(
+                reuse_job["outputs"][gname.as_str()].is_string(),
+                "ci-reuse has no output `{gname}`"
+            );
+        }
+        let guard = format!("needs.ci-reuse.outputs.{gname} != 'true'");
+        for (jname, job) in release["jobs"].as_object().unwrap() {
+            for step in job["steps"].as_array().into_iter().flatten() {
+                if !step["if"].as_str().is_some_and(|c| c.contains(&guard)) {
+                    continue;
+                }
+                guarded += 1;
+                let Some(r) = step["run"].as_str() else {
+                    continue;
+                };
+                for c in commands_of(r) {
+                    // Tool installs and CI helpers test nothing.
+                    if c.starts_with("curl ") || c.contains("scripts/ci/") {
+                        continue;
+                    }
+                    let k = reuse_key_of(&c);
+                    let covered = have.contains(&k)
+                        || equivalent
+                            .get(&k)
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|v| {
+                                v.iter().all(|e| have.contains(e.as_str().unwrap_or("")))
+                            });
+                    assert!(
+                        covered,
+                        "release `{jname}` skips `{c}` when rust-ci group `{gname}` is green, \
+                         but no job of that group runs it (key `{k}`)"
+                    );
+                }
+                if gname == "sky" && r.contains("nextest run") {
+                    let sky_runs: Vec<String> = ["test-sky", "test-sky-heavy"]
+                        .iter()
+                        .flat_map(|j| {
+                            rust_ci["jobs"][*j]["steps"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|s| s["run"].as_str().map(str::to_string))
+                                .collect::<Vec<_>>()
+                        })
+                        .collect();
+                    assert!(
+                        sky_runs.iter().any(|r| r.contains("-E \"not ($SKY_HEAVY_TESTS)\""))
+                            && sky_runs.iter().any(|r| r.contains("-E \"$SKY_HEAVY_TESTS\"")),
+                        "rust-ci must run both halves of the sky tests for the release to stand on them"
+                    );
+                }
+            }
+        }
+    }
+    assert!(guarded >= 10, "found only {guarded} guarded release steps");
+    // rust-ci writes the verdict the reuse reads, after every job is green.
+    let green = &rust_ci["jobs"]["ci-green"];
+    let names: Vec<&str> = green["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap_or(""))
+        .collect();
+    let assert_at = names
+        .iter()
+        .position(|n| *n == "Assert every upstream job succeeded")
+        .expect("ci-green asserts its upstream jobs");
+    let record_at = names
+        .iter()
+        .position(|n| *n == "Record the verdict for a release check of this tree")
+        .expect("ci-green records the verdict");
+    assert!(
+        record_at > assert_at,
+        "the verdict is recorded only after the assertion"
+    );
+}
+
+/// The artifact client fails at once on a DNS error (`ENOTFOUND`) and does not
+/// retry it (#507: release run 52169856232). So every upload in the release
+/// and rust-ci workflows is tried once more on failure, except in the jobs
+/// whose tests forbid any `continue-on-error` (security scans, fuzzers).
+#[test]
+fn every_upload_is_retried_once_on_failure() {
+    for file in ["release.yml", "rust-ci.yml"] {
+        let doc = read_workflow(file);
+        for (name, job) in doc["jobs"].as_object().unwrap() {
+            if is_security_job(name, job) || name.starts_with("gate-fuzz-") {
+                continue;
+            }
+            let steps: Vec<&serde_json::Value> =
+                job["steps"].as_array().into_iter().flatten().collect();
+            for (i, s) in steps.iter().enumerate() {
+                if !s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with("actions/upload-artifact@"))
+                {
+                    continue;
+                }
+                if s["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with("Retry the upload once"))
+                {
+                    continue;
+                }
+                let id = s["id"].as_str().unwrap_or_else(|| {
+                    panic!(
+                        "{file}: `{name}` upload step {} has no id for its retry",
+                        i + 1
+                    )
+                });
+                assert_eq!(
+                    s["continue-on-error"],
+                    serde_json::json!(true),
+                    "{file}: `{name}` {id}"
+                );
+                let next = steps
+                    .get(i + 1)
+                    .unwrap_or_else(|| panic!("{file}: `{name}` {id}: no retry"));
+                assert!(
+                    next["if"]
+                        .as_str()
+                        .is_some_and(|c| c.contains(&format!("steps.{id}.outcome == 'failure'"))),
+                    "{file}: `{name}`: the step after {id} must retry it on failure"
+                );
+                assert!(
+                    next["continue-on-error"].is_null(),
+                    "{file}: `{name}`: the retry must not be soft"
+                );
+                assert_eq!(
+                    next["uses"], s["uses"],
+                    "{file}: `{name}`: the retry uploads the same way"
+                );
+                let mut w = next["with"].clone();
+                assert_eq!(
+                    w["overwrite"],
+                    serde_json::json!(true),
+                    "{file}: `{name}`: retry overwrites"
+                );
+                w.as_object_mut().unwrap().remove("overwrite");
+                let mut orig = s["with"].clone();
+                orig.as_object_mut().unwrap().remove("overwrite");
+                assert_eq!(
+                    w, orig,
+                    "{file}: `{name}`: the retry uploads the same files"
+                );
+            }
+        }
+    }
 }

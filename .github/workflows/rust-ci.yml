@@ -639,8 +639,20 @@ jobs:
       - name: Archive the sky crate's tests (nextest)
         run: cargo nextest archive -p sky --locked $(bash ../scripts/ci/test-archive-cargo-config.sh) --archive-file "$RUNNER_TEMP/sky-tests.tar.zst"
       - name: Retain the test archive for this run's slices
+        id: upload1
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: sky-tests-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sky-tests.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: sky-tests-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sky-tests.tar.zst
           if-no-files-found: error
@@ -1886,9 +1898,21 @@ jobs:
         working-directory: .
         run: bash scripts/bench-build.sh --reps 3 --cases app --sizes 50 --targets web --out build-perf.json --budget docs/perf/build-budget.json --budget-subset
       - name: Keep the measurements
+        id: upload1
+        continue-on-error: true
         if: always() && steps.paths.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: build-perf
+          path: |
+            build-perf.json
+            build-budget.proposed.json
+          if-no-files-found: ignore
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: (always() && steps.paths.outputs.run == 'true') && steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: build-perf
           path: |
             build-perf.json
@@ -2016,9 +2040,21 @@ jobs:
         working-directory: .
         run: bash scripts/bench-build.sh --reps 3 --cases app --sizes 50 --targets web:app --out build-perf.json --budget docs/perf/build-budget.json --budget-subset
       - name: Keep the measurements
+        id: upload1
+        continue-on-error: true
         if: always() && steps.paths.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: build-perf-2
+          path: |
+            build-perf.json
+            build-budget.proposed.json
+          if-no-files-found: ignore
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: (always() && steps.paths.outputs.run == 'true') && steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: build-perf-2
           path: |
             build-perf.json
@@ -2230,9 +2266,20 @@ jobs:
           CGO_ENABLED: '1'
         run: bash ../scripts/ci/crash-evidence.sh collect "$RUNNER_TEMP/crash-evidence" ./rt -race
       - name: Upload crash evidence
+        id: upload1
+        continue-on-error: true
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: (failure()) && steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/crash-evidence
           if-no-files-found: warn
@@ -2365,9 +2412,20 @@ jobs:
           CGO_ENABLED: '1'
         run: bash ../scripts/ci/crash-evidence.sh collect "$RUNNER_TEMP/crash-evidence" ./rt -race
       - name: Upload crash evidence
+        id: upload1
+        continue-on-error: true
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: (failure()) && steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/crash-evidence
           if-no-files-found: warn
@@ -2480,9 +2538,20 @@ jobs:
           CGO_ENABLED: '1'
         run: bash ../scripts/ci/crash-evidence.sh collect "$RUNNER_TEMP/crash-evidence" ./rt -race
       - name: Upload crash evidence
+        id: upload1
+        continue-on-error: true
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+          name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: (failure()) && steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
           name: crash-evidence-${{ github.job }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/crash-evidence
           if-no-files-found: warn
@@ -3244,6 +3313,44 @@ jobs:
             exit 1
           fi
           echo "all upstream jobs succeeded"
+
+      # The verdict a release check of THE SAME TREE may stand on
+      # (release.yml `ci-reuse`, scripts/ci/rust-ci-reuse.py): the tree this
+      # run tested (a pull request tests its merge commit), every job's result
+      # and the plan. Written only after every job is known green.
+      - name: Record the verdict for a release check of this tree
+        working-directory: .
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          PLAN_LINUX: ${{ needs.plan.outputs.linux }}
+          PLAN_DOCS: ${{ needs.plan.outputs.docs }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci-verdict"
+          printf '%s' "$NEEDS_JSON" | jq --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            --arg sha "$GITHUB_SHA" --arg event "$GITHUB_EVENT_NAME" \
+            --arg linux "$PLAN_LINUX" --arg docs "$PLAN_DOCS" \
+            '{tree: $tree, sha: $sha, event: $event, plan: {linux: $linux, docs: $docs},
+              needs: (to_entries | map({key, value: {result: .value.result}}) | from_entries)}' \
+            > "$RUNNER_TEMP/ci-verdict/ci-verdict.json"
+          jq -c '{tree, event, plan}' "$RUNNER_TEMP/ci-verdict/ci-verdict.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload1
+        continue-on-error: true
+        with:
+          name: ci-verdict
+          path: ${{ runner.temp }}/ci-verdict/ci-verdict.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retry the upload once (the artifact client does not retry a DNS failure, #507)
+        if: steps.upload1.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          overwrite: true
+          name: ci-verdict
+          path: ${{ runner.temp }}/ci-verdict/ci-verdict.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Assert the T1 tier budget
         working-directory: .

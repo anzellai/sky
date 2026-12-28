@@ -170,8 +170,16 @@ Each record also carries what the release's verdict and the CI cost plan read:
   tools are on `PATH` and which service variables are set (presence only, never
   a value). It leaves out the run and the job, so two jobs on one image agree.
 - `cold` — the proof carried nothing (`--all`). `toolchain`, and `reuse_digest`:
-  a hash of the inputs digest, the baseline's environment fingerprint and the
-  toolchain. `--verify-falsifiers --reuse` carries a recorded proof only when
+  a hash of the inputs digest, the shared verdict tree, the baseline's
+  environment fingerprint and the toolchain. The shared tree is every tracked
+  file but the documentation, the workflows, the release's output records and
+  what only some gates read (the `xtask` code outside a gate's closure, the
+  `xtask` tests, `scripts/ci/`, Go test files and, unless the gate runs
+  `cargo test --test …`, the crates' `tests/` trees); a gate that reads one of
+  those has it in its own inputs. `--reuse-from <dir>` adds the ledgers earlier
+  release checks recorded (`scripts/ci/fetch-reuse-proofs.sh`) as candidates,
+  carried on the same rule. `--plan-only` prints `prove=<n>` so a job with
+  nothing to prove builds no compiler. `--verify-falsifiers --reuse` carries a recorded proof only when
   this full key matches the gate's key on this checkout and this host exactly,
   and stamps the carried record into the run (`cold: false`, `reused_from`:
   the run that took it), so `--assemble` counts it. A dispatched release check

@@ -1,0 +1,73 @@
+{
+  "note": "Release step groups (release.yml `ci-reuse` outputs) and the rust-ci jobs whose green result for THE SAME TREE stands in for them. workflows_parse::release_reuses_rust_ci_only_for_the_same_commands checks that every command a guarded release step runs is run by these rust-ci jobs.",
+  "groups": {
+    "core": [
+      "test-rest",
+      "test-rest-2",
+      "test-rest-3"
+    ],
+    "ty": [
+      "test-ty",
+      "test-ty-2"
+    ],
+    "sky": [
+      "build-tests",
+      "test-sky",
+      "test-sky-heavy"
+    ],
+    "buildrun": [
+      "build-corpus",
+      "build-corpus-2",
+      "build-corpus-3",
+      "build-corpus-4"
+    ],
+    "corpus": [
+      "parity-accept",
+      "parity-reject",
+      "lsp-fuzz",
+      "repro",
+      "repro-2"
+    ],
+    "docs": [
+      "behaviour-docs"
+    ]
+  },
+  "plan": {
+    "core": [
+      "linux"
+    ],
+    "ty": [
+      "linux"
+    ],
+    "sky": [
+      "linux"
+    ],
+    "buildrun": [
+      "linux"
+    ],
+    "corpus": [
+      "linux"
+    ],
+    "docs": [
+      "linux",
+      "docs"
+    ]
+  },
+  "equivalent": {
+    "note": "A release command that rust-ci runs as several commands: the union of the right-hand side covers the left (cargo test's default targets are lib, bins, tests and doctests).",
+    "cargo test --workspace --exclude sky --exclude ty": [
+      "cargo test --workspace --exclude ty --exclude sky --exclude project --exclude xtask",
+      "cargo test -p project --lib --bins --tests",
+      "cargo test -p xtask",
+      "cargo test --workspace --doc"
+    ],
+    "cargo test -p ty": [
+      "cargo test -p ty --lib",
+      "cargo test -p ty --test '*'",
+      "cargo test -p ty --doc"
+    ],
+    "scripts/doc-examples.sh": [
+      "SKY_BIN=\"$(cargo_bin_path \"$PWD\" sky --release)\" ../scripts/doc-examples.sh"
+    ]
+  }
+}
