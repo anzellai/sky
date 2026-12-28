@@ -38,7 +38,7 @@
 # On the build host's platform (no emulation for the checks); TARGETARCH picks
 # the archive, BUILDARCH the cosign binary. golang:trixie carries curl,
 # ca-certificates and sha256sum.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS fetch
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS fetch
 
 ARG SKY_VERSION=""
 ARG SKY_BASE_URL=""
@@ -127,7 +127,7 @@ RUN set -e; \
 # rust/crates/project/src/go_floor.rs), so a rebuild cannot silently take a different image. Dependabot
 # (docker, /) proposes each new digest. gate-image in release.yml builds this
 # file and scans the result with Trivy before a release is published.
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
 
 # Debian's default locale is POSIX/C (ASCII). Set a UTF-8 locale so the Go
 # toolchain and any locale-sensitive IO handle .sky source files containing
