@@ -209,7 +209,12 @@ usage: xtask harness [options]
                                  exactly, and stamp the carried record into this run
                                  (cold: false, reused_from: the run it came from), so
                                  `--assemble` counts it. A dispatched release check
-                                 passes it; a tag run passes --all instead
+                                 passes it; a tag run passes --all instead. The shared
+                                 part of the digest is the compiler, runtime, stdlib and
+                                 fixtures, not the code only some gates read
+  --reuse-from <dir>             with --reuse: also consider the proof ledgers under
+                                 <dir> (earlier release checks' records), each carried
+                                 on the same exact-digest rule
   --no-final-rebuild             with --verify-falsifiers: skip the rebuild after the
                                  LAST revert (every earlier one still runs before the
                                  next child run). For a CI job whose later steps run no
@@ -236,6 +241,7 @@ struct Opts {
     merged_out: Option<PathBuf>,
     require_cold: bool,
     reuse: bool,
+    reuse_from: Option<PathBuf>,
     no_final_rebuild: bool,
     list: bool,
     help: bool,
@@ -294,6 +300,9 @@ impl Opts {
                 "--run-id" => o.run_id = Some(value(args, &mut i, "--run-id")?),
                 "--require-cold" => o.require_cold = true,
                 "--reuse" => o.reuse = true,
+                "--reuse-from" => {
+                    o.reuse_from = Some(PathBuf::from(value(args, &mut i, "--reuse-from")?))
+                }
                 "--no-final-rebuild" => o.no_final_rebuild = true,
                 "--merged-out" => {
                     o.merged_out = Some(PathBuf::from(value(args, &mut i, "--merged-out")?))
@@ -312,6 +321,9 @@ impl Opts {
         }
         if (o.reuse || o.no_final_rebuild) && !o.verify_falsifiers {
             return Err("--reuse and --no-final-rebuild only apply to --verify-falsifiers".into());
+        }
+        if o.reuse_from.is_some() && !o.reuse {
+            return Err("--reuse-from only applies to --reuse".into());
         }
         if o.reuse && o.all {
             return Err("--reuse and --all contradict each other: --all carries nothing".into());
@@ -810,6 +822,17 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
     // "later" would be taken while a sibling's mutation could be journalled.
     let digests = proof_inputs::fingerprint(root, &selection);
     let proofs = Proofs::load(root);
+    // `--reuse-from DIR`: the proof ledgers earlier release checks recorded
+    // (scripts/ci/fetch-reuse-proofs.sh downloads them). Each is only a
+    // CANDIDATE: a record is carried on exactly the rule a committed one is
+    // (`decide_reuse`, the full input digest), never because of where it came
+    // from. An unreadable file adds nothing.
+    let foreign = o
+        .reuse_from
+        .as_deref()
+        .map(candidate_ledgers)
+        .unwrap_or_default();
+    let mut adopted: Vec<(&'static str, serde_json::Value)> = Vec::new();
     let now = now_unix();
     let mut carried: Vec<(&'static str, u64)> = Vec::new();
     let mut reproved: Vec<(&'static str, String)> = Vec::new();
@@ -819,12 +842,17 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
     for g in selection {
         let digest = digests.get(g.name).and_then(|d| d.as_ref().ok());
         let decision = match &reuse_env {
-            Some((env, tc)) => decide_reuse(
-                proofs.entries.get(g.name),
-                g,
-                digest.map(|d| reuse_key(root, &d.hash, env, tc)).as_deref(),
-                now,
-            ),
+            Some((env, tc)) => {
+                let key = digest.map(|d| reuse_key(root, d, env, tc));
+                let committed = decide_reuse(proofs.entries.get(g.name), g, key.as_deref(), now);
+                match (&committed, best_candidate(&foreign, g, key.as_deref(), now)) {
+                    (Decision::Carry { .. }, _) | (_, None) => committed,
+                    (_, Some((entry, proven_at))) => {
+                        adopted.push((g.name, entry.clone()));
+                        Decision::Carry { proven_at }
+                    }
+                }
+            }
             None => decide(proofs.entries.get(g.name), g, digest, now, o.all),
         };
         match decision {
@@ -903,6 +931,13 @@ fn run_falsifiers(o: &Opts, root: &Path) -> i32 {
         &Provenance::from_env(root, o.all),
     ) {
         eprintln!("xtask harness: cannot write {PROOF_LEDGER}: {e}");
+    }
+    // A proof carried from an earlier release check joins this run's ledger
+    // first, so the stamp below finds it.
+    if !adopted.is_empty() {
+        if let Err(e) = Proofs::adopt(root, &adopted) {
+            eprintln!("xtask harness: cannot write {PROOF_LEDGER}: {e}");
+        }
     }
     // `--reuse`: a carried proof is stamped into this run, so the release
     // verdict (`--assemble`, which counts only this run's records) counts it.
@@ -984,6 +1019,14 @@ fn explain_inputs(name: &str, root: &Path) -> i32 {
             println!(
                 "  body closure: {}",
                 inp.items.iter().cloned().collect::<Vec<_>>().join(", ")
+            );
+            println!(
+                "  reuse key: + the shared tree{} + environment + toolchain",
+                if inp.crate_tests {
+                    " WITH the crates' tests/ (the gate runs cargo test targets)"
+                } else {
+                    " (no crate tests/, no xtask code outside its closure, no scripts/ci)"
+                }
             );
         }
         Err(e) => {
@@ -1097,10 +1140,56 @@ fn decide_reuse(
     }
 }
 
+/// Every proof record under `dir` (any depth): the `gates` map of each
+/// `*.json` ledger an earlier release check uploaded. Sorted by path, so the
+/// choice among equal candidates is stable.
+fn candidate_ledgers(dir: &Path) -> Vec<serde_json::Map<String, serde_json::Value>> {
+    let mut files = Vec::new();
+    let mut work = vec![dir.to_path_buf()];
+    while let Some(d) = work.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                work.push(p);
+            } else if p.extension().is_some_and(|x| x == "json") {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .filter_map(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .filter_map(|v| v.get("gates").and_then(|g| g.as_object()).cloned())
+        .collect()
+}
+
+/// The newest candidate record of `g` that [`decide_reuse`] carries under
+/// `key`, with its proof time.
+fn best_candidate<'a>(
+    ledgers: &'a [serde_json::Map<String, serde_json::Value>],
+    g: &Gate,
+    key: Option<&str>,
+    now: u64,
+) -> Option<(&'a serde_json::Value, u64)> {
+    ledgers
+        .iter()
+        .filter_map(|l| l.get(g.name))
+        .filter_map(|e| match decide_reuse(Some(e), g, key, now) {
+            Decision::Carry { proven_at } => Some((e, proven_at)),
+            Decision::Reprove(_) => None,
+        })
+        .max_by_key(|(_, at)| *at)
+}
+
 /// The full input digest of a gate: the hash [`Proofs::record_with`] stores
 /// as `reuse_digest`.
-fn reuse_key(root: &Path, inputs_hash: &str, env: &str, toolchain: &str) -> String {
-    let key = reuse_digest_text(inputs_hash, env, toolchain);
+fn reuse_key(root: &Path, d: &proof_inputs::Digest, env: &str, toolchain: &str) -> String {
+    let key = reuse_digest_text(&d.hash, env, toolchain, d.crate_tests);
     proof_inputs::hash_text(root, &key).unwrap_or(key)
 }
 
@@ -1407,7 +1496,7 @@ impl Proofs {
                 // rule reads `"reuse_key": "<hex>"` in the committed ledger as
                 // a secret (release run 51901667285).
                 entry["reuse_digest"] =
-                    serde_json::json!(reuse_key(root, &d.hash, &env, &toolchain()));
+                    serde_json::json!(reuse_key(root, d, &env, &toolchain()));
             }
             map.insert(gate.to_string(), entry);
         }
@@ -1416,6 +1505,16 @@ impl Proofs {
 }
 
 impl Proofs {
+    /// Put records carried from an earlier release check (`--reuse-from`) into
+    /// this checkout's ledger, replacing what it held for those gates.
+    fn adopt(root: &Path, records: &[(&str, serde_json::Value)]) -> std::io::Result<()> {
+        let mut map = Proofs::load(root).entries;
+        for (g, e) in records {
+            map.insert(g.to_string(), e.clone());
+        }
+        write_ledger(&proof_ledger_path(root), map)
+    }
+
     /// Stamp the carried records of `gates` into this run (`--reuse`): `run`
     /// becomes this run, `cold` false, and `reused_from` names the run that
     /// took the proof. Everything else (the digests, the baseline, the
@@ -1594,15 +1693,21 @@ fn env_fingerprint_text(
     t
 }
 
-/// The text the reuse digest hashes: sources digest, environment, toolchain.
-fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str) -> String {
-    reuse_digest_text_with(inputs_hash, env, toolchain, &source_tree_digest())
+/// The text the reuse digest hashes: the gate's own inputs, the shared tree
+/// its verdict reads, the environment and the toolchain.
+fn reuse_digest_text(inputs_hash: &str, env: &str, toolchain: &str, crate_tests: bool) -> String {
+    reuse_digest_text_with(inputs_hash, env, toolchain, &verdict_tree_digest(crate_tests))
 }
 
-/// [`reuse_digest_text`] over an explicit source-tree digest.
+/// [`reuse_digest_text`] over an explicit shared-tree digest.
+///
+/// v3 (2026-12-28): `tree` is the [`verdict_tree_digest`], not every tracked
+/// file. Under v2 the whole tree was the key, and the only recorded proofs
+/// came from main's tag runs, so a dispatched check reused almost nothing
+/// (release run 52183159563: 0 of 73 gates carried; every record "differs").
 fn reuse_digest_text_with(inputs_hash: &str, env: &str, toolchain: &str, tree: &str) -> String {
     format!(
-        "sky-gate-reuse-v2\ninputs={inputs_hash}\ntree={tree}\nenv={env}\ntoolchain={toolchain}\n"
+        "sky-gate-reuse-v3\ninputs={inputs_hash}\ntree={tree}\nenv={env}\ntoolchain={toolchain}\n"
     )
 }
 
@@ -1636,49 +1741,100 @@ fn verdict_inert(path: &str) -> bool {
     false
 }
 
-/// The SOURCES part of the reuse key: a hash of every tracked file (path,
-/// mode, blob) but the [`verdict_inert`] ones. A gate's proof inputs
-/// (`inputs_hash`) name what its MUTATION depends on; its VERDICT also depends
-/// on the compiler, the stdlib, the runtime and every fixture it builds, which
-/// the proof inputs leave out on purpose (`--all` covers them). So a proof is
-/// reused only when the whole verdict-relevant tree is the one it was taken
-/// on. `None` (never reuse) when the tree cannot be read or the working tree
-/// differs from the index outside the inert paths.
-fn source_tree_digest() -> String {
-    static D: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    D.get_or_init(|| {
-        let root = crate::repo_root();
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .arg("-C")
-                .arg(&root)
-                .args(args)
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        };
-        let Some(list) = git(&["ls-files", "-s"]) else {
-            return "unreadable".into();
-        };
-        let dirty = git(&["diff", "--name-only", "HEAD"]).map(|d| {
-            d.lines()
-                .filter(|p| !p.trim().is_empty() && !verdict_inert(p.trim()))
-                .count()
-        });
-        if dirty != Some(0) {
-            // A tree the index does not describe: a digest of it would vouch
-            // for files it never hashed. A unique value never matches.
-            return format!("dirty-{}", std::process::id());
+/// Tracked paths that only SOME gates read, and that a gate which reads them
+/// already has in its own proof inputs (`inputs_hash`: the body closure, the
+/// `xtask` modules it calls, every path its literals and scripts name). They
+/// are left out of the SHARED part of the reuse key, so a change to one gate's
+/// code, a crate's tests or a CI helper does not re-prove every other gate.
+///
+/// * `rust/crates/xtask/src/**` but `harness/mod.rs`: a gate runs only the
+///   modules its closure calls (in its inputs), the runner (`falsify.rs`,
+///   `child.rs`, in every gate's inputs) and the verdict rule (`classify`, in
+///   `harness/mod.rs`, kept here).
+/// * `rust/crates/xtask/tests/**`: the workflow and repo-shape tests no gate
+///   runs (a gate that reads a file there names it).
+/// * `rust/crates/<c>/tests/**`, unless `crate_tests`: a crate's test targets
+///   and fixtures. A gate that runs `cargo test --test …` keeps every crate's
+///   tests in its key; a fixture a gate builds is named in its inputs.
+/// * `scripts/ci/**`: workflow helpers. A gate that runs one names it.
+/// * `runtime-go/**/*_test.go` and `runtime-go/**/testdata/**`: Go test code,
+///   compiled into no Sky app. The Go runtime gates name `runtime-go` and so
+///   carry it all in their inputs.
+fn verdict_gate_specific(path: &str, crate_tests: bool) -> bool {
+    if path.starts_with("rust/crates/xtask/src/") {
+        return path != "rust/crates/xtask/src/harness/mod.rs";
+    }
+    if path.starts_with("rust/crates/xtask/tests/") || path.starts_with("scripts/ci/") {
+        return true;
+    }
+    if path.starts_with("runtime-go/")
+        && (path.ends_with("_test.go") || path.contains("/testdata/"))
+    {
+        return true;
+    }
+    if !crate_tests {
+        let parts: Vec<&str> = path.splitn(5, '/').collect();
+        if parts.len() >= 5 && parts[0] == "rust" && parts[1] == "crates" && parts[3] == "tests" {
+            return true;
         }
-        let kept: String = list
-            .lines()
-            .filter(|l| l.split_once('\t').is_some_and(|(_, p)| !verdict_inert(p)))
-            .map(|l| format!("{l}\n"))
-            .collect();
-        proof_inputs::hash_text(&root, &kept).unwrap_or_else(|_| "unhashable".into())
-    })
-    .clone()
+    }
+    false
+}
+
+/// The SHARED part of the reuse key: a hash of every tracked file (path, mode,
+/// blob) but the [`verdict_inert`] and [`verdict_gate_specific`] ones. A
+/// gate's proof inputs (`inputs_hash`) name what its MUTATION depends on; its
+/// VERDICT also depends on the compiler, the stdlib, the runtime and every
+/// fixture it builds, which the proof inputs leave out on purpose (`--all`
+/// covers them). This digest is that toolchain. `dirty-<pid>` (never reused)
+/// when the tree cannot be read or the working tree differs from the index
+/// outside the inert paths.
+fn verdict_tree_digest(crate_tests: bool) -> String {
+    static D: [std::sync::OnceLock<String>; 2] =
+        [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    D[usize::from(crate_tests)]
+        .get_or_init(|| {
+            let root = crate::repo_root();
+            let git = |args: &[&str]| {
+                std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&root)
+                    .args(args)
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            };
+            let Some(list) = git(&["ls-files", "-s"]) else {
+                return "unreadable".into();
+            };
+            let dirty = git(&["diff", "--name-only", "HEAD"]).map(|d| {
+                d.lines()
+                    .filter(|p| !p.trim().is_empty() && !verdict_inert(p.trim()))
+                    .count()
+            });
+            if dirty != Some(0) {
+                // A tree the index does not describe: a digest of it would vouch
+                // for files it never hashed. A unique value never matches.
+                return format!("dirty-{}", std::process::id());
+            }
+            proof_inputs::hash_text(&root, &verdict_tree_text(&list, crate_tests))
+                .unwrap_or_else(|_| "unhashable".into())
+        })
+        .clone()
+}
+
+/// The `git ls-files -s` lines [`verdict_tree_digest`] hashes.
+fn verdict_tree_text(ls_files: &str, crate_tests: bool) -> String {
+    ls_files
+        .lines()
+        .filter(|l| {
+            l.split_once('\t').is_some_and(|(_, p)| {
+                !verdict_inert(p) && !verdict_gate_specific(p, crate_tests)
+            })
+        })
+        .map(|l| format!("{l}\n"))
+        .collect()
 }
 
 /// The Rust and Go toolchains this process builds with, read once.
@@ -1735,10 +1891,10 @@ mod provenance_tests {
     /// The reuse key changes with each of its three parts.
     #[test]
     fn the_reuse_digest_joins_sources_environment_and_toolchain() {
-        let k = reuse_digest_text("src", "env", "tc");
-        assert_ne!(k, reuse_digest_text("src2", "env", "tc"));
-        assert_ne!(k, reuse_digest_text("src", "env2", "tc"));
-        assert_ne!(k, reuse_digest_text("src", "env", "tc2"));
+        let k = reuse_digest_text("src", "env", "tc", false);
+        assert_ne!(k, reuse_digest_text("src2", "env", "tc", false));
+        assert_ne!(k, reuse_digest_text("src", "env2", "tc", false));
+        assert_ne!(k, reuse_digest_text("src", "env", "tc2", false));
     }
 
     /// A run with a run id stamps it; a cold (`--all`) run says so.
@@ -1912,6 +2068,7 @@ mod incremental_tests {
         Digest {
             hash: h.into(),
             files: 1,
+            crate_tests: false,
         }
     }
 
@@ -2013,15 +2170,110 @@ mod incremental_tests {
         assert_ne!(a, reuse_digest_text_with("i", "e", "t", "tree2"));
     }
 
+    /// The shared part of the reuse key leaves out what only some gates read
+    /// (and those gates carry in their own inputs), and keeps the compiler,
+    /// the runtime, the stdlib, the fixtures and the verdict rule.
+    #[test]
+    fn the_shared_verdict_tree_leaves_out_only_gate_specific_paths() {
+        for p in [
+            "rust/crates/xtask/src/ci_shards.rs",
+            "rust/crates/xtask/src/harness/bodies.rs",
+            "rust/crates/xtask/tests/workflows_parse.rs",
+            "rust/crates/sky/tests/cli_verb_flow.rs",
+            "rust/crates/ty/tests/reject/corpus/a.sky",
+            "scripts/ci/ci-plan.py",
+            "runtime-go/rt/image_gif_test.go",
+            "runtime-go/rt/testdata/fuzz/FuzzImage/x",
+        ] {
+            assert!(verdict_gate_specific(p, false), "{p} is gate-specific");
+        }
+        for p in [
+            "rust/crates/xtask/src/harness/mod.rs",
+            "rust/crates/sky/src/main.rs",
+            "rust/crates/ty/src/infer.rs",
+            "rust/Cargo.lock",
+            "runtime-go/rt/image_gif.go",
+            "runtime-go/go.mod",
+            "sky-stdlib/Sky/Core/List.sky",
+            "examples/01-hello-world/src/Main.sky",
+            "scripts/build.sh",
+            "scripts/lib/with-timeout.sh",
+            "rust/crates/xtask/coerce_floor.golden",
+        ] {
+            assert!(!verdict_gate_specific(p, false), "{p} is shared");
+        }
+        // A gate that runs `cargo test --test …` keeps the crates' tests.
+        assert!(!verdict_gate_specific("rust/crates/sky/tests/cli_verb_flow.rs", true));
+        assert!(verdict_gate_specific("rust/crates/xtask/tests/workflows_parse.rs", true));
+        let ls = "100644 aaa 0\trust/crates/ty/src/infer.rs\n\
+                  100644 bbb 0\trust/crates/sky/tests/a_flow.rs\n\
+                  100644 ccc 0\tscripts/ci/ci-plan.py\n\
+                  100644 ddd 0\tREADME.md\n";
+        assert_eq!(
+            verdict_tree_text(ls, false),
+            "100644 aaa 0\trust/crates/ty/src/infer.rs\n"
+        );
+        assert_eq!(
+            verdict_tree_text(ls, true),
+            "100644 aaa 0\trust/crates/ty/src/infer.rs\n100644 bbb 0\trust/crates/sky/tests/a_flow.rs\n"
+        );
+    }
+
+    /// A record from an earlier release check is carried on the same rule as
+    /// a committed one: only its full input digest decides, and the newest
+    /// matching record wins.
+    #[test]
+    fn a_candidate_from_an_earlier_check_is_carried_only_on_its_digest() {
+        let g = gate("reject");
+        let ids: Vec<&str> = g.mutations.as_slice().iter().map(|m| m.id).collect();
+        let mut old = proof("reject.neutralise-axis", Some("abc"), NOW - 600);
+        old["mutations"] = serde_json::json!(ids);
+        old["reuse_digest"] = serde_json::json!("k1");
+        let mut new = old.clone();
+        new["proven_at_unix"] = serde_json::json!(NOW - 60);
+        let mut other = old.clone();
+        other["reuse_digest"] = serde_json::json!("k2");
+        other["proven_at_unix"] = serde_json::json!(NOW - 1);
+        let ledger = |e: &serde_json::Value| {
+            let mut m = serde_json::Map::new();
+            m.insert("reject".into(), e.clone());
+            m
+        };
+        let ls = vec![ledger(&old), ledger(&new), ledger(&other)];
+        let (_, at) = best_candidate(&ls, g, Some("k1"), NOW).expect("a match");
+        assert_eq!(at, NOW - 60);
+        assert!(best_candidate(&ls, g, Some("k3"), NOW).is_none());
+        assert!(best_candidate(&ls, g, None, NOW).is_none());
+        assert!(best_candidate(&[], g, Some("k1"), NOW).is_none());
+        let dir = std::env::temp_dir().join(format!("sky-reuse-from-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("falsifier-proofs-gate-x-1")).unwrap();
+        std::fs::write(
+            dir.join("falsifier-proofs-gate-x-1/falsifier-proofs.json"),
+            serde_json::json!({"gates": {"reject": new}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("junk.json"), "not json").unwrap();
+        let found = candidate_ledgers(&dir);
+        assert_eq!(found.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The reuse key joins the three parts, so each one changes it.
     #[test]
     fn the_reuse_key_moves_with_sources_environment_and_toolchain() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let k = reuse_key(&root, "src", "env", "tc");
-        assert_ne!(k, reuse_key(&root, "src2", "env", "tc"));
-        assert_ne!(k, reuse_key(&root, "src", "env2", "tc"));
-        assert_ne!(k, reuse_key(&root, "src", "env", "tc2"));
-        assert_eq!(k, reuse_key(&root, "src", "env", "tc"));
+        let k = reuse_key(&root, &digest("src"), "env", "tc");
+        assert_ne!(k, reuse_key(&root, &digest("src2"), "env", "tc"));
+        assert_ne!(k, reuse_key(&root, &digest("src"), "env2", "tc"));
+        assert_ne!(k, reuse_key(&root, &digest("src"), "env", "tc2"));
+        assert_eq!(k, reuse_key(&root, &digest("src"), "env", "tc"));
+        // A gate that runs crate tests reads another shared tree.
+        let mut ct = digest("src");
+        ct.crate_tests = true;
+        // (The two shared trees differ by `verdict_tree_text`, tested below;
+        // this checkout may be dirty, which makes both `dirty-<pid>`.)
+        let _ = reuse_key(&root, &ct, "env", "tc");
     }
 
     /// A reused record is stamped into this run, marked not cold, and names
@@ -2054,6 +2306,8 @@ mod incremental_tests {
         assert!(a(&["--verify-falsifiers", "--reuse"]).is_ok());
         assert!(a(&["--verify-falsifiers", "--all", "--no-final-rebuild"]).is_ok());
         assert!(a(&["--verify-falsifiers", "--reuse", "--all"]).is_err());
+        assert!(a(&["--verify-falsifiers", "--reuse", "--reuse-from", "d"]).is_ok());
+        assert!(a(&["--verify-falsifiers", "--all", "--reuse-from", "d"]).is_err());
         assert!(a(&["--reuse"]).is_err());
         assert!(a(&["--no-final-rebuild"]).is_err());
     }

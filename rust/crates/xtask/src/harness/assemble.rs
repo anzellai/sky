@@ -506,6 +506,7 @@ mod tests {
                     Ok(proof_inputs::Digest {
                         hash: h.to_string(),
                         files: 1,
+                        crate_tests: false,
                     }),
                 )
             })

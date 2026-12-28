@@ -123,6 +123,11 @@ pub struct Inputs {
     pub paths: BTreeSet<String>,
     /// The body-source items in the closure, by name.
     pub items: BTreeSet<String>,
+    /// The gate runs a crate's own test targets (`cargo test --test …`), so
+    /// its verdict also depends on the crates' `tests/` trees. The reuse key
+    /// (`harness/mod.rs`, `verdict_tree_digest`) keeps those trees in for
+    /// such a gate and leaves them out for every other one.
+    pub crate_tests: bool,
 }
 
 /// Every top-level item of the body sources, by name. Items with the same name
@@ -607,9 +612,12 @@ fn inputs_with(
     // Fixtures and scripts named by string literals — the closure's own, and
     // those of every xtask module it calls into.
     let mut literals = string_literals(&closure_text);
+    let mut crate_tests = runs_crate_tests(&strip_rust_comments(&closure_text));
     for f in &rust_sources {
         if let Ok(text) = std::fs::read_to_string(root.join(f)) {
-            literals.extend(string_literals(&strip_rust_comments(&text)));
+            let code = strip_rust_comments(&text);
+            crate_tests |= runs_crate_tests(&code);
+            literals.extend(string_literals(&code));
         }
     }
     // Depth 0: what the gate names itself (literals, mutation targets). A
@@ -651,6 +659,7 @@ fn inputs_with(
             })
             .collect::<Vec<_>>()
             .join("\n");
+        crate_tests |= code.contains("cargo test") || code.contains("cargo nextest");
         let base = rel
             .rsplit_once('/')
             .map(|(d, _)| d)
@@ -676,7 +685,17 @@ fn inputs_with(
         registration,
         paths,
         items: seen,
+        crate_tests,
     })
+}
+
+/// Does this Rust source run a crate's test targets? A gate body that spawns
+/// `cargo test … --test <suite>` (or nextest) does; its verdict then reads the
+/// crates' `tests/` trees, which are otherwise left out of the reuse key.
+/// `"--test"` and `"nextest"` as string literals are the shapes the bodies use
+/// (`.args(["test", "-p", "sky", "--test", "cli_verb_flow"])`).
+fn runs_crate_tests(code: &str) -> bool {
+    code.contains("\"--test\"") || code.contains("\"nextest\"")
 }
 
 /// The tracked files under the given paths.
@@ -785,6 +804,8 @@ pub(crate) fn hash_text(root: &Path, text: &str) -> Result<String, String> {
 pub struct Digest {
     pub hash: String,
     pub files: usize,
+    /// [`Inputs::crate_tests`] of the gate.
+    pub crate_tests: bool,
 }
 
 /// Digest every gate in `gates`. A gate whose inputs cannot be resolved maps to
@@ -837,6 +858,7 @@ pub fn fingerprint(root: &Path, gates: &[&Gate]) -> BTreeMap<String, Result<Dige
                 hash_text(root, &manifest).map(|hash| Digest {
                     hash,
                     files: files.len(),
+                    crate_tests: inp.crate_tests,
                 })
             }
         };
@@ -974,6 +996,23 @@ mod tests {
             .remove("t-gate")
             .unwrap()
             .expect("the inputs resolve")
+    }
+
+    /// A gate whose body runs a crate's test targets is marked, so the reuse
+    /// key keeps the crates' `tests/` trees for it; a gate that runs none is
+    /// not, so a new Rust test does not re-prove it.
+    #[test]
+    fn a_gate_that_runs_crate_tests_is_marked() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for (name, want) in [
+            ("cli-verbs", true),
+            ("ai-device-partition", true),
+            ("reject", false),
+        ] {
+            let g = crate::harness::registry::find(name).expect("registered");
+            let inp = inputs_for(&root, g).expect("the inputs resolve");
+            assert_eq!(inp.crate_tests, want, "{name}");
+        }
     }
 
     /// The real `illtyped-deep` gate: its body calls `crate::illtyped`, which
