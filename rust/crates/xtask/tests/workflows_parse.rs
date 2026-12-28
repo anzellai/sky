@@ -6905,7 +6905,7 @@ fn fan_in_problems(doc: &serde_json::Value) -> Vec<String> {
         .any(|r| {
             r.contains("cargo build --release --locked")
                 && r.contains("-p xtask")
-                && r.contains("sha256=$(sha256sum")
+                && r.contains("sha256sum \"$bin\"") && r.contains("sha256=$1")
         });
     if !builds {
         p.push(
@@ -6967,15 +6967,14 @@ fn late_queued_problems(doc: &serde_json::Value) -> (Vec<String>, usize) {
                 .is_some_and(|u| u.starts_with("actions/download-artifact@"))
                 && s["with"]["name"]
                     .as_str()
-                    .is_some_and(|n| n.starts_with("reuse-proofs-"));
+                    .is_some_and(|n| n == "reuse-proofs");
             if !reads {
                 continue;
             }
             readers += 1;
             let awaited = steps[..i].iter().any(|e| {
                 e["run"].as_str().is_some_and(|r| {
-                    r.contains("scripts/ci/await-run-artifact.sh")
-                        && r.contains("reuse-proofs-${{ github.run_attempt }}")
+                    r.contains("scripts/ci/await-run-artifact.sh") && r.contains("\"reuse-proofs\"")
                 })
             });
             if !awaited {

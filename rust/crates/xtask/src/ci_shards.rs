@@ -322,10 +322,10 @@ pub fn render(jobs: &[Job]) -> String {
             "      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)\n\
              \x20       env:\n\
              \x20         GH_TOKEN: ${{{{ github.token }}}}\n\
-             \x20       run: bash scripts/ci/await-run-artifact.sh \"reuse-proofs-${{{{ github.run_attempt }}}}\"\n\
+             \x20       run: bash scripts/ci/await-run-artifact.sh \"reuse-proofs\"\n\
              \x20     - uses: {DOWNLOAD}\n\
              \x20       with:\n\
-             \x20         name: reuse-proofs-${{{{ github.run_attempt }}}}\n\
+             \x20         name: reuse-proofs\n\
              \x20         path: /tmp/sky-reuse-proofs\n\
              \x20     - name: Plan the proofs (how many gates this job re-proves)\n\
              \x20       id: plan\n\

@@ -14,9 +14,10 @@ REPO = "o/r"
 TREES = {"s1": "T", "s2": "T", "s3": "U"}
 
 
-def run(i, sha, created, status="in_progress", event="workflow_dispatch", repo=REPO):
+def run(i, sha, created, status="in_progress", event="workflow_dispatch", repo=REPO, branch=None):
     return {"id": i, "head_sha": sha, "created_at": created, "status": status,
-            "event": event, "head_repository": {"full_name": repo}}
+            "event": event, "head_repository": {"full_name": repo},
+            "head_branch": branch or f"b{i}"}
 
 
 def decide(own_id, own_created, runs, tree="T"):
@@ -31,6 +32,12 @@ class Decide(unittest.TestCase):
     def test_the_earlier_check_does_not_defer_to_a_later_one(self):
         runs = [run(1, "s1", "2026-12-28T01:00:00Z"), run(2, "s2", "2026-12-28T02:00:00Z")]
         self.assertIsNone(decide(1, "2026-12-28T01:00:00Z", runs))
+
+    def test_a_run_on_the_same_ref_does_not_count(self):
+        # The group cancels it; deferring to it would leave no check at all.
+        runs = [run(1, "s1", "2026-12-28T01:00:00Z", branch="x")]
+        self.assertIsNone(one.earlier_same_tree(2, "2026-12-28T02:00:00Z", runs, TREES.get, "T", REPO, "x"))
+        self.assertEqual(one.earlier_same_tree(2, "2026-12-28T02:00:00Z", runs, TREES.get, "T", REPO, "y"), 1)
 
     def test_another_tree_does_not_count(self):
         runs = [run(1, "s3", "2026-12-28T01:00:00Z")]

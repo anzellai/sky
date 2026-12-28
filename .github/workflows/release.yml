@@ -528,7 +528,10 @@ jobs:
         id: upload1
         continue-on-error: true
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          # No attempt number: a "re-run failed jobs" attempt re-runs proving
+          # jobs but not a green reuse-proofs, and they must still find it.
+          overwrite: true
+          name: reuse-proofs
           path: ${{ runner.temp }}/reuse-proofs
           if-no-files-found: error
           retention-days: 1
@@ -537,7 +540,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           overwrite: true
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: ${{ runner.temp }}/reuse-proofs
           if-no-files-found: error
           retention-days: 1
@@ -932,10 +935,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (leak-idle)
         if: matrix.part == 'proof'
@@ -1077,10 +1080,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1124,10 +1127,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1171,10 +1174,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1218,10 +1221,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1265,10 +1268,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1313,10 +1316,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1360,10 +1363,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1407,10 +1410,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1454,10 +1457,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1501,10 +1504,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1548,10 +1551,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1595,10 +1598,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1642,10 +1645,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1689,10 +1692,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1736,10 +1739,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1783,10 +1786,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1830,10 +1833,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1877,10 +1880,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -1938,10 +1941,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -2170,10 +2173,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (the device browser gates)
         timeout-minutes: 60
@@ -2333,10 +2336,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Plan the proofs (how many gates this job re-proves)
         id: plan
@@ -3549,10 +3552,10 @@ jobs:
       - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs-${{ github.run_attempt }}"
+        run: bash scripts/ci/await-run-artifact.sh "reuse-proofs"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: reuse-proofs-${{ github.run_attempt }}
+          name: reuse-proofs
           path: /tmp/sky-reuse-proofs
       - name: Falsifier verification (emit-diff)
         working-directory: rust
@@ -4151,8 +4154,10 @@ jobs:
           cargo build --release --locked -q -p xtask
           source ../scripts/lib/cargo-target.sh
           mkdir -p "$RUNNER_TEMP/verdict-xtask"
-          cp "$(cargo_bin_path "$PWD" xtask --release)" "$RUNNER_TEMP/verdict-xtask/xtask"
-          echo "sha256=$(sha256sum "$RUNNER_TEMP/verdict-xtask/xtask" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          bin="$RUNNER_TEMP/verdict-xtask/xtask"
+          cp "$(cargo_bin_path "$PWD" xtask --release)" "$bin"
+          set -- $(sha256sum "$bin")
+          echo "sha256=$1" >> "$GITHUB_OUTPUT"
       - name: Retain the xtask for suite-verdict
         id: upload1
         continue-on-error: true

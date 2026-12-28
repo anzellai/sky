@@ -32,14 +32,20 @@ def gh_json(path):
     return json.loads(out)
 
 
-def earlier_same_tree(own_id, own_created, runs, tree_of, tree, repo):
+def earlier_same_tree(own_id, own_created, runs, tree_of, tree, repo, own_branch=None):
     """Pure: the id of an earlier release check of `tree` that is still
     queued or running, else None.
+
+    A run on this run's own ref is skipped: the concurrency group already
+    cancels it (it stays `in_progress` while it cancels), and deferring to it
+    would leave no check of the tree at all.
 
     `runs` are workflow-run objects of release.yml; `tree_of(sha)` gives a
     commit's tree (None when it cannot be read)."""
     for r in sorted(runs, key=lambda r: (r.get("created_at", ""), r.get("id", 0))):
         if r.get("id") == own_id:
+            continue
+        if own_branch is not None and r.get("head_branch") == own_branch:
             continue
         if r.get("status") not in ("queued", "in_progress", "waiting", "pending", "requested"):
             continue
@@ -97,7 +103,8 @@ def main(argv):
                     cache[sha] = None
             return cache[sha]
 
-        other = earlier_same_tree(a.run, own.get("created_at", ""), runs, tree_of, a.tree, a.repo)
+        other = earlier_same_tree(a.run, own.get("created_at", ""), runs, tree_of, a.tree, a.repo,
+                                  own.get("head_branch"))
     except (subprocess.SubprocessError, KeyError, ValueError) as e:
         print(f"one-check-per-tree: cannot read the release runs ({e}); this check runs")
         return 0
