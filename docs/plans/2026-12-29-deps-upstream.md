@@ -100,3 +100,9 @@ PostgreSQL uses. Hold a package only for a stated reason.
   picks the release line. The go-redis `ignore` also stops Dependabot security PRs for
   `>= 9.22.0`; the Dependabot alert and `sky audit` still report an advisory, and #529 names an
   advisory as a reason to lift the hold.
+- 2026-12-29: the CHANGELOG entries (design 7) are left out of this PR. Any edit to
+  `CHANGELOG.md` makes `piv validate` scan the whole file, and its `docs.link` check reads
+  inline code (a generic call followed by parentheses) as Markdown links: 8 blocking
+  findings on lines this change does not touch, which the file's own rule forbids rewriting.
+  Reported to the PIV kit. The entry text goes to the owner with the PR for the next release.
+  `docs/skydb/overview.md` still carries the verify-ca note.
