@@ -83,6 +83,13 @@ func Config_bool() any {
 }
 
 // Config_nullable: Decoder a -> Decoder (Maybe a).
+//
+// Nothing only when the value is absent: the node is null, or a `field` /
+// `at` the inner decoder runs at this level (directly, or through `map` /
+// `andThen`) found its key missing or null (#506). A key missing inside a
+// present key's value, and a present value of the wrong shape, are the inner
+// decoder's Err, as Json.Decode.Pipeline.optional since v0.27.12: a wrong
+// config value is never silently treated as missing.
 func Config_nullable(inner any) any {
 	d := castConfigDecoder(inner)
 	return configDecoder(func(node any) any {
@@ -91,12 +98,59 @@ func Config_nullable(inner any) any {
 			return Ok[any, any](makeMaybeNothing())
 		}
 		r := d(node)
-		if cfgIsErr(r) {
-			// Treat decode failure as Nothing for nullable.
+		if cfgIsAbsent(r) {
 			return Ok[any, any](makeMaybeNothing())
+		}
+		if cfgIsErr(r) {
+			return r
 		}
 		return Ok[any, any](makeMaybeJust(cfgUnwrapOk(r)))
 	})
+}
+
+// cfgAbsentCode marks the Err of a `field` / `at` whose key is missing
+// (MissingKey) or null (NullValue). It is a domain failure (domain
+// "config"), so Sky code can read it with Error.domain too. Only a field /
+// at at the decoder's own level keeps the code: an absence found while
+// decoding a PRESENT key's value is re-wrapped by cfgPresent as a plain
+// Decode error, so `nullable` cannot mistake it for an absent value.
+const (
+	cfgCodeMissingKey = "MissingKey"
+	cfgCodeNullValue  = "NullValue"
+)
+
+func cfgAbsent(code, key, msg string) any {
+	return Err[any, any](ErrDomain(3, msg, DomainFailure{
+		Domain:       "config",
+		Code:         code,
+		RetryAfterMs: -1,
+		Attrs:        [][2]string{{"key", key}},
+	}))
+}
+
+func cfgIsAbsent(r any) bool {
+	rr, ok := r.(SkyResult[any, any])
+	if !ok || rr.Tag != 1 {
+		return false
+	}
+	f, ok := DomainOf(rr.ErrValue)
+	return ok && f.Domain == "config" && (f.Code == cfgCodeMissingKey || f.Code == cfgCodeNullValue)
+}
+
+// cfgPresent runs d on the value of the present key `where`. A null value
+// the decoder refuses is NullValue (absent); any other Err is a plain
+// Decode error naming the key, so an absence deeper inside a present value
+// is never read as the absence of this one, and every refusal says which
+// key it was.
+func cfgPresent(where string, d configDecoder, child any) any {
+	r := d(child)
+	if !cfgIsErr(r) {
+		return r
+	}
+	if child == nil {
+		return cfgAbsent(cfgCodeNullValue, where, "config.field: null value at "+where)
+	}
+	return Err[any, any](ErrDecode("config.field " + where + ": " + errMsg(r)))
 }
 
 // Config_field: String -> Decoder a -> Decoder a.
@@ -111,9 +165,9 @@ func Config_field(nameArg, inner any) any {
 		}
 		child, ok := m[name]
 		if !ok {
-			return Err[any, any](ErrDecode("config.field: missing key " + name))
+			return cfgAbsent(cfgCodeMissingKey, name, "config.field: missing key "+name)
 		}
-		return d(child)
+		return cfgPresent(name, d, child)
 	})
 }
 
@@ -135,11 +189,11 @@ func Config_at(pathArg, inner any) any {
 			}
 			child, ok := m[k]
 			if !ok {
-				return Err[any, any](ErrDecode("config.at: missing key " + k))
+				return cfgAbsent(cfgCodeMissingKey, k, "config.at: missing key "+k)
 			}
 			cur = child
 		}
-		return d(cur)
+		return cfgPresent(strings.Join(pathStrs, "."), d, cur)
 	})
 }
 
@@ -375,8 +429,17 @@ func nodeAsMap(v any) (map[string]any, bool) {
 }
 
 func nodeAsSlice(v any) ([]any, bool) {
-	if xs, ok := v.([]any); ok {
+	switch xs := v.(type) {
+	case []any:
 		return xs, true
+	case []map[string]any:
+		// A TOML array of tables (`[[item]]`) arrives from the TOML
+		// reader as []map[string]any, not []any (#505).
+		out := make([]any, len(xs))
+		for i, m := range xs {
+			out[i] = m
+		}
+		return out, true
 	}
 	return nil, false
 }
@@ -405,6 +468,14 @@ func normaliseConfigNode(v any) any {
 			out[i] = normaliseConfigNode(it)
 		}
 		return out
+	case []map[string]any:
+		// A TOML array of tables (`[[item]]`, #505): the TOML reader
+		// gives []map[string]any, which is a list like any other array.
+		out := make([]any, len(n))
+		for i, it := range n {
+			out[i] = normaliseConfigNode(it)
+		}
+		return out
 	}
 	return v
 }
@@ -426,7 +497,10 @@ func cfgUnwrapOk(r any) any {
 
 func errMsg(r any) string {
 	if rr, ok := r.(SkyResult[any, any]); ok {
-		return fmt.Sprintf("%v", stackShallow(rr.ErrValue))
+		// The Error's own message, not the printed ADT (which read as
+		// `{0 Error [3 {config.int: … {1 <nil>}}] }` inside a wrapped
+		// message).
+		return skyErrorMessage(rr.ErrValue)
 	}
 	return ""
 }

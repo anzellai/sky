@@ -958,7 +958,12 @@ passes a "9-minute tier".
    them as outputs; `ci-green` computes
    `setup_elapsed + max(job_elapsed) ≤ tier_ceiling` and **FAILS** otherwise.
    Job *elapsed*, not wall clock — queue time between jobs is not ours to
-   control and must not be charged to the budget. A 10 % grace absorbs runner
+   control and must not be charged to the budget. For the same reason the
+   job's `actions/checkout` step is not charged (v0.35.2, #523): it is a fetch
+   from GitHub's git service, which once stalled for 406 s on a job whose own
+   work fitted. Up to 600 s per job is left out (`CHECKOUT_MAX_SECONDS`), and
+   time past that is charged. A checkout over 60 s is named in a `::warning::`,
+   so a stall is never silent. A 10 % grace absorbs runner
    variance; beyond that it fails, because a budget that does not fail is not a
    budget.
 

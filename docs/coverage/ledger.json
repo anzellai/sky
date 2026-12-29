@@ -27265,8 +27265,8 @@
       "id": "tests/conformance",
       "modules_imported": 68,
       "path": "tests/conformance",
-      "refs_generous": 1090,
-      "refs_qualified": 1063,
+      "refs_generous": 1092,
+      "refs_qualified": 1065,
       "role": "Conformance",
       "sky_files": 74,
       "sky_toml_sections": []
