@@ -87,6 +87,19 @@ fn the_yaml_reader_is_as_strict_as_github() {
         serde_json::json!(["yes", "off", "1_000", "0755", true, 30]),
         "YAML 1.2 scalars"
     );
+    // Quoted scalars stay text, and the standard `!!str` tag wins.
+    let doc = yaml::parse("p: \"8080\"\nq: '1_0'\nr: !!str 5\n").expect("parses");
+    assert_eq!(
+        doc,
+        serde_json::json!({ "p": "8080", "q": "1_0", "r": "5" }),
+        "quoted and tagged scalars"
+    );
+    // serde-saphyr 3: an integer too large for a JSON number is refused. The
+    // 2.x reader rounded it to a float, which silently changed the value.
+    assert!(
+        yaml::parse("big: 123456789012345678901234567890\n").is_err(),
+        "an over-long integer must not be rounded"
+    );
 }
 
 /// A parseable workflow must still have the shape GitHub requires, or it parses
@@ -3886,6 +3899,8 @@ fn the_tier_budget_script_holds_warm_jobs_to_the_warm_ceiling() {
             .env("T1_GRACE_PERCENT", &grace)
             .env("SETUP_INDEPENDENT_JOBS", "test-sky test-rest")
             .env("COLD_JOBS", cold_jobs)
+            .env("CHECKOUT_MAX_SECONDS", env("CHECKOUT_MAX_SECONDS"))
+            .env("CHECKOUT_WARN_SECONDS", env("CHECKOUT_WARN_SECONDS"))
             .env_remove("T1_COLD_CEILING_SECONDS")
             .env_remove("MACOS_JOBS");
         if let Some(c) = cold_ceiling {
@@ -3974,6 +3989,244 @@ fn the_tier_budget_script_holds_warm_jobs_to_the_warm_ceiling() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #523: a job's `actions/checkout` step is a fetch from GitHub's git
+/// service, not work this repository controls, so the tier budget measures a
+/// job from the end of its checkout. A 406 s fetch stall (rust-ci run
+/// 52306583132, `repro-2`) failed a commit whose own work was inside the
+/// ceiling. The stall is still named in a `::warning::`, and a job whose own
+/// work is over the ceiling is still red.
+#[test]
+fn the_tier_budget_does_not_charge_a_checkout_stall() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let script = root.join("scripts/ci/assert-tier-budget.sh");
+    let doc = read_workflow("rust-ci.yml");
+    let warm: u64 = doc["env"]["T1_CEILING_SECONDS"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let grace: u64 = doc["env"]["T1_GRACE_PERCENT"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let allowed = warm * (100 + grace) / 100;
+    // The bound the workflow sets. Passed explicitly: CI exports the
+    // workflow env into this test's own environment.
+    let cmax: u64 = doc["env"]["CHECKOUT_MAX_SECONDS"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("sky-tier-checkout-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let iso = |s: u64| {
+        format!(
+            "2026-01-01T{:02}:{:02}:{:02}Z",
+            s / 3600,
+            (s / 60) % 60,
+            s % 60
+        )
+    };
+    let step = |name: &str, from: u64, to: u64| serde_json::json!({ "name": name, "started_at": iso(from), "completed_at": iso(to) });
+    let checkout = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+    // repro-2: a 406 s checkout, then `own` seconds of the job's own steps.
+    let run = |label: &str, own: u64| {
+        let total = 1 + 406 + own;
+        let payload = serde_json::json!({ "jobs": [
+            { "name": "setup", "started_at": iso(0), "completed_at": iso(20),
+              "steps": [ step("Set up job", 0, 1), step(checkout, 1, 5), step("build", 5, 20) ] },
+            { "name": "repro-2", "started_at": iso(0), "completed_at": iso(total),
+              "steps": [ step("Set up job", 0, 1), step(checkout, 1, 407), step("gate", 407, total),
+                         step(&format!("Post {checkout}"), total, total) ] }
+        ]});
+        let path = dir.join(format!("{label}.json"));
+        std::fs::write(&path, payload.to_string()).unwrap();
+        let out = std::process::Command::new("bash")
+            .arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", warm.to_string())
+            .env("T1_GRACE_PERCENT", grace.to_string())
+            .env("SETUP_INDEPENDENT_JOBS", "repro-2")
+            .env("COLD_JOBS", "")
+            .env("CHECKOUT_MAX_SECONDS", cmax.to_string())
+            .env("CHECKOUT_WARN_SECONDS", "60")
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS")
+            .output()
+            .expect("run bash");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    };
+    // The job's own work, plus the stall time past the bound, fits; with the
+    // whole stall the job's elapsed does not.
+    let own = allowed - 10 - 406u64.saturating_sub(cmax);
+    assert!(
+        1 + 406 + own > allowed,
+        "the fixture must exceed the ceiling with the stall"
+    );
+    let (ok, text) = run("stall", own);
+    assert!(
+        ok,
+        "a checkout stall must not fail the tier budget:\n{text}"
+    );
+    assert!(
+        text.contains("::warning::") && text.contains("checkout") && text.contains("406s"),
+        "a slow checkout must be named in a warning:\n{text}"
+    );
+    let (ok, text) = run("own-over", allowed + 1);
+    assert!(
+        !ok && text.contains("T1 TIER BUDGET EXCEEDED"),
+        "a job whose own work is over the ceiling must still fail:\n{text}"
+    );
+    // Past CHECKOUT_MAX_SECONDS the checkout is charged again: with a 406 s
+    // checkout and a 200 s bound, 206 s is charged, which takes `own` over
+    // the ceiling.
+    let out = {
+        let total = 1 + 406 + own;
+        let payload = serde_json::json!({ "jobs": [
+            { "name": "setup", "started_at": iso(0), "completed_at": iso(20) },
+            { "name": "repro-2", "started_at": iso(0), "completed_at": iso(total),
+              "steps": [ step(checkout, 1, 407), step("gate", 407, total) ] }
+        ]});
+        let path = dir.join("bounded.json");
+        std::fs::write(&path, payload.to_string()).unwrap();
+        std::process::Command::new("bash")
+            .arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", warm.to_string())
+            .env("T1_GRACE_PERCENT", grace.to_string())
+            .env("SETUP_INDEPENDENT_JOBS", "repro-2")
+            .env("COLD_JOBS", "")
+            .env("CHECKOUT_MAX_SECONDS", "200")
+            .env("CHECKOUT_WARN_SECONDS", "60")
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS")
+            .output()
+            .expect("run bash")
+    };
+    assert!(
+        !out.status.success(),
+        "checkout time past CHECKOUT_MAX_SECONDS must be charged:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #523 review: the checkout bounds have no default. A workflow that does not
+/// set `CHECKOUT_MAX_SECONDS` (or `CHECKOUT_WARN_SECONDS`) once ran on a
+/// silent 600 s, twice the 300 s rust-ci.yml chose. A missing, empty or
+/// non-numeric bound must fail loudly and name the variable.
+#[test]
+fn the_tier_budget_refuses_a_missing_checkout_bound() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let script = root.join("scripts/ci/assert-tier-budget.sh");
+    let dir = std::env::temp_dir().join(format!("sky-tier-bound-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("jobs.json");
+    let payload = serde_json::json!({ "jobs": [
+        { "name": "setup", "started_at": "2026-01-01T00:00:00Z", "completed_at": "2026-01-01T00:00:20Z" },
+        { "name": "test-sky", "started_at": "2026-01-01T00:00:00Z", "completed_at": "2026-01-01T00:01:40Z" }
+    ]});
+    std::fs::write(&path, payload.to_string()).unwrap();
+    let run = |max: Option<&str>, warn: Option<&str>| {
+        let mut cmd = std::process::Command::new("bash");
+        cmd.arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", "900")
+            .env("T1_GRACE_PERCENT", "10")
+            .env("SETUP_INDEPENDENT_JOBS", "test-sky")
+            .env("COLD_JOBS", "")
+            .env_remove("CHECKOUT_MAX_SECONDS")
+            .env_remove("CHECKOUT_WARN_SECONDS")
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS");
+        if let Some(v) = max {
+            cmd.env("CHECKOUT_MAX_SECONDS", v);
+        }
+        if let Some(v) = warn {
+            cmd.env("CHECKOUT_WARN_SECONDS", v);
+        }
+        let out = cmd.output().expect("run bash");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    };
+    let (ok, text) = run(Some("300"), Some("60"));
+    assert!(ok, "a run with both bounds set must pass:\n{text}");
+    for (label, max, warn, key) in [
+        ("no max", None, Some("60"), "CHECKOUT_MAX_SECONDS"),
+        ("empty max", Some(""), Some("60"), "CHECKOUT_MAX_SECONDS"),
+        ("no warn", Some("300"), None, "CHECKOUT_WARN_SECONDS"),
+    ] {
+        let (ok, text) = run(max, warn);
+        assert!(
+            !ok && text.contains(&format!("{key} is not set")),
+            "{label}: a missing bound must fail and name {key}:\n{text}"
+        );
+    }
+    let (ok, text) = run(Some("5m"), Some("60"));
+    assert!(
+        !ok && text.contains("CHECKOUT_MAX_SECONDS must be a whole number"),
+        "a non-numeric bound must be refused:\n{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #523: the tier budget leaves out the time of a step whose REST name is
+/// `Run actions/checkout@...`. Only this repository's own pinned, unnamed
+/// checkout may have that name: a step NAMED like it would hide real work,
+/// and a checkout of another repository or with LFS is not the shallow
+/// fetch the exclusion is for.
+#[test]
+fn only_the_plain_checkout_is_left_out_of_the_tier_budget() {
+    let doc = read_workflow("rust-ci.yml");
+    let mut problems = Vec::new();
+    // The bounds of the left-out time are pinned: raising one loosens the
+    // budget, which is the drift the tier gate exists to stop.
+    for (key, want) in [
+        ("CHECKOUT_MAX_SECONDS", "300"),
+        ("CHECKOUT_WARN_SECONDS", "60"),
+    ] {
+        if doc["env"][key].as_str() != Some(want) {
+            problems.push(format!(
+                "rust-ci.yml env {key} is {:?}, pinned to {want}; change it only from measured runs",
+                doc["env"][key]
+            ));
+        }
+    }
+    for (job, s) in all_steps(&doc) {
+        if let Some(name) = s["name"].as_str() {
+            if name.trim_start().starts_with("Run actions/checkout") {
+                problems.push(format!(
+                    "`{job}`: a step named `{name}` would not be charged"
+                ));
+            }
+        }
+        if s["uses"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("actions/checkout@"))
+        {
+            if s["name"].as_str().is_some() {
+                problems.push(format!("`{job}`: a checkout step with a `name:`"));
+            }
+            for key in ["repository", "lfs"] {
+                if !s["with"][key].is_null() {
+                    problems.push(format!("`{job}`: a checkout with `{key}:`"));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 /// What breaks the "pin every action to a commit" rule in one parsed file.

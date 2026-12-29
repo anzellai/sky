@@ -16,7 +16,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.2 — pgx SQL injection fixes, Std.Config arrays of tables and nullable (2026-12-29)
+
+### Security
+
+- **pgx v5.14.1 closes two SQL injections that reach every Sky app on
+  PostgreSQL (#530).** Sky runs every app database on pgx's simple protocol,
+  where pgx itself puts each argument into the SQL text. Its sanitizer
+  misread an unquoted identifier that ends in `$$` or `e'`
+  (GHSA-xj8m-whmx-jxhc) and an `E''` string that goes on to the next line
+  (GHSA-m6r9-8553-h4xj), so a crafted argument could change the statement.
+  pgx v5.14.0 fixed the first and v5.14.1 the second, so Sky takes
+  v5.14.1. A live PostgreSQL test sends each case through `Db.connect`.
+  Rebuild your app with this release: the fix is in the runtime your binary
+  links.
+- **`sslmode=verify-ca` with no `sslrootcert=` checks the host name
+  (GHSA-w722-7wvf-5whx, #530).** pgx accepted any publicly trusted
+  certificate for any host, and Sky reported the connection as verified TLS.
+  See Migration below.
 
 ### Fixed
 
@@ -39,6 +56,70 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   composes its frame with no copy of the screen. A 100 megapixel resize takes
   about 0.3 s instead of 1.1 s. The input from #503 is a `FuzzImage` seed, so
   `go test` runs it on every change, under the race detector too.
+- **Std.Config: a TOML array of tables decodes as a list (#505).**
+  `Config.list` refused `[[item]]` as "expected array", because the TOML
+  reader gives an array of tables as a list of tables of another Go type.
+  It now decodes like any other array, at the top level and inside a table.
+- **Std.Ai.Train: the Unsloth lock takes the fixed transformers, datasets
+  and fsspec (#478).** unsloth 2026.12.17 allows them, so the lock moves to
+  unsloth 2026.12.17, transformers 5.27.1, datasets 5.2.0, fsspec 2026.9.0
+  and torch 2.16.0 (CUDA 13.2), and three advisory ignores are removed.
+  Pillow 13.0.0 has no fixed release yet, so its ignore stays until
+  2027-01-31.
+
+### Migration
+
+- **Std.Config: `Config.nullable` keeps the error of a present value
+  (#506).** `Config.nullable (Config.field "port" Config.int)` gave
+  `Ok Nothing` for `port = "eighty"`, so a wrong config value read as a
+  missing one. Only a missing or null value is `Nothing` now, as
+  `Json.Decode.Pipeline.optional` since v0.27.12, and a present value the
+  decoder refuses is an `Err` that names the key. A missing key is an `Err`
+  with the domain `"config"` and the code `"MissingKey"`. A key missing
+  inside a present key's value is an `Err`, not `Nothing`. The messages of
+  `Config.field` and `Config.list` refusals name the key or index and carry
+  the inner message as text, not the printed error value. The old answer was
+  a silent wrong answer, so this patch changes it: a config file that holds
+  a wrong value under `nullable` now fails to load and names the key. Fix the
+  value. `Config.nullable (Config.field "a" (Config.field "b" dec))` with
+  `a` present and `b` missing is now an `Err`; write
+  `Config.nullable (Config.at [ "a", "b" ] dec)` when both may be missing.
+  See `docs/migration/v0.35.md`.
+- **PostgreSQL: `sslmode=verify-ca` with the system trust roots checks the
+  host name (#530).** With no `sslrootcert=`, pgx accepted any publicly
+  trusted certificate, issued for any host, so a connection Sky reported as
+  verified TLS could reach another server (GHSA-w722-7wvf-5whx). pgx v5.14.1
+  checks the host name in this case. A deploy whose server certificate does
+  not name the host in its URL now fails to connect. Fix it with
+  `sslrootcert=/path/ca.pem` for the CA that issued the certificate (then
+  `verify-ca` checks the chain only), or connect by a host name the
+  certificate names. A root certificate from `PGSSLROOTCERT` or
+  `~/.postgresql/root.crt` counts as `sslrootcert=`, so such a deploy is
+  unchanged. See `docs/migration/v0.35.md`.
+
+### Under the hood
+
+- **Compiler crates are current (#530):** salsa 0.29.0, serde-saphyr 3.2.0,
+  pulldown-cmark 0.13.6, nix 0.32.0 and base64 0.23.1. The workflow YAML
+  reader now refuses an integer too long for a float (it was rounded), and a
+  test pins it. Rendered Markdown and parsed workflows are unchanged.
+- **go-redis stays at v9.21.0 (#529).** v9.22 and later raise the compile of
+  the go-redis package from 0.93 GB to 1.64 GB peak memory for every Sky app,
+  and no advisory names v9.21.0. Dependabot skips the held range.
+
+### CI and tooling
+
+- **The T1 tier budget does not charge a job's checkout (#523).** A shallow
+  fetch from GitHub that stalled for 406 s failed `ci-green` on a job whose
+  own work fitted the ceiling. `assert-tier-budget.sh` now measures each job
+  without its `actions/checkout` step, as it already leaves out queue time,
+  up to `CHECKOUT_MAX_SECONDS` (300 s in `rust-ci.yml`) per job: checkout
+  time past that is charged. The script has no default for that bound or for
+  `CHECKOUT_WARN_SECONDS`: a workflow that does not set one fails and names
+  it, where it once ran on a silent 600 s. A checkout over
+  60 s is named in a warning, and a test refuses a step named like a
+  checkout and a checkout of another repository or with LFS. The ceiling is
+  unchanged.
 
 ## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
 
@@ -831,9 +912,9 @@ name gets `[E1012]`, which names both modules: write `String.any` /
   the typed runtime helpers on a list whose Go type is `[]any`. The census
   falls from 13839 to 13748.
 - **An annotated polymorphic def is a Go generic (#229).** A def such as
-  `count : List a -> Int` is emitted once as `func Main_count[T1 any](…)`,
+  `count : List a -> Int` is emitted once as `func Main_count[T1 any] (…)`,
   and a direct call names its type arguments from the arguments' own Go
-  types (`Main_count[Main_Item_R](items)`), so the caller no longer rebuilds
+  types (`Main_count[Main_Item_R] (items)`), so the caller no longer rebuilds
   a typed list as `[]any` and narrows the result back (doc 14 origin R12,
   lever §5.5). One emit per definition, never one per instantiation. A
   constrained (`number`, `comparable`, …), row-polymorphic or unannotated
@@ -5844,7 +5925,7 @@ finds a header whatever the case of its name.
   String.
 
 - **`x :: xs` is amortised O(1).** A typed `::` lowered to
-  `rt.AsListT[T](rt.List_cons(any(x), any(xs)))`, which reflect-widened the
+  `rt.AsListT[T] (rt.List_cons(any(x), any(xs)))`, which reflect-widened the
   whole tail and narrowed it back on every cons: an accumulator loop of n
   conses was O(n²) (32,000 conses took 13 s). It now lowers to the typed twin
   `rt.List_consT[T]`, which writes into free room in front of the list's
@@ -9074,7 +9155,7 @@ entries.
   `docs/history/v0.27/phase7-plan.md`.)
 - **A `case` on a typed Result or Maybe reads its payload without a runtime
   narrowing.** `case parse s of Ok n -> … ; Err e -> …` emitted
-  `rt.AsInt(_subj.OkValue)` and `rt.Coerce[Sky_Core_Error_Error](_subj.ErrValue)`
+  `rt.AsInt(_subj.OkValue)` and `rt.Coerce[Sky_Core_Error_Error] (_subj.ErrValue)`
   even when the subject was an `rt.SkyResult[Sky_Core_Error_Error, int]`, so
   the field was boxed into `any` and asserted straight back. The payload is
   now read at its own Go type (doc 14 origin R8, lever §5.2). The coerce-floor
@@ -13153,7 +13234,7 @@ RED rather than something someone remembers.
 
 - **Blockquotes and images render.** `> quote` consumes its marker and renders
   with a left rule (typed `Border` attributes, so it follows the theme);
-  `![alt](url)` renders a real `<img>`. Both were previously "deliberately not
+  `![alt](https://…)` renders a real `<img>`. Both were previously "deliberately not
   supported in v1", with the marker or a literal `!` left in the text. An
   image's `src` goes through the same URL guard as a link's `href`, so
   `![x](javascript:…)` becomes `about:blank` and `data:image/…` still works.
@@ -13194,7 +13275,7 @@ which cannot fail is worse than no gate.
 
 - **`Std.Markdown` renders blockquotes and images.** `> quote` consumes its
   marker and renders with a left rule (typed `Border` attributes, so it follows
-  the theme); `![alt](url)` renders a real `<img>`. Both were previously
+  the theme); `![alt](https://…)` renders a real `<img>`. Both were previously
   "deliberately not supported in v1", with the marker or a literal `!` left in
   the text. An image's `src` goes through the same URL guard as a link's `href`,
   so `![x](javascript:…)` becomes `about:blank` and `data:image/…` still works.
@@ -13249,7 +13330,7 @@ which cannot fail is worse than no gate.
 
 - **`Std.Markdown` documented tables as unsupported while rendering them.**
   The docstring now matches the parser, and says what the genuinely unsupported
-  constructs do instead (a blockquote keeps its `>` marker; an `![alt](url)`
+  constructs do instead (a blockquote keeps its `>` marker; an `![alt](https://…)`
   renders as `!` plus a link).
 
 ## v0.20.0 — the tests that find bugs, and the 30 they found (2026-08-11)
@@ -14375,7 +14456,7 @@ full current-state catalog. Items closed since v0.16.x:
 
 - Passing a let-bound func-typed field-access (`let submit =
   cfg.wfSubmit in submitProbe cfg submit`) to a SAME-MODULE
-  generic helper still emits `rt.Coerce[func(P) any](submit)`,
+  generic helper still emits `rt.Coerce[func(P) any] (submit)`,
   which fails Go's call-site inference against the callee's
   `func(P) T1` slot. Workaround in user code: pass the field
   directly (`submitProbe cfg cfg.wfSubmit`). Sky-editor's

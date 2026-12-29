@@ -83,7 +83,10 @@ bool =
 -- ─── Field accessors ───────────────────────────────────────────────
 -- | `field name decoder` — decode the named field at the current
 -- level.  Fails if the field is missing or its value doesn't
--- match `decoder`.
+-- match `decoder`; the `Err` names the key. A missing key is an `Err`
+-- with the domain `"config"` and the code `"MissingKey"` (a null value
+-- the decoder refuses: `"NullValue"`), which is what `nullable` reads
+-- as absent.
 field : String -> Decoder a -> Decoder a
 field =
     Ffi.kernel "Config_field"
@@ -97,14 +100,33 @@ at =
     Ffi.kernel "Config_at"
 
 
--- | `nullable decoder` — like `decoder`, but `Nothing` on null /
--- missing.
+-- | `nullable decoder` — like `decoder`, but `Nothing` when the value
+-- is absent: the value is null, or a key the decoder reads at this level
+-- (with `field` or `at`, also through `map` / `andThen`) is missing or
+-- null. A present value that `decoder` refuses is an `Err` naming the key,
+-- never `Nothing` (since v0.35.2), as `Json.Decode.Pipeline.optional`.
+-- A key missing inside a present key's value is an `Err` too.
+--
+--     port = Config.nullable (Config.field "port" Config.int)
+--     Config.decodeToml "host = \"h\"\n" port      == Ok Nothing
+--     Config.decodeToml "port = 8080\n" port         == Ok (Just 8080)
+--     Config.decodeToml "port = \"eighty\"\n" port  -- Err (names "port")
 nullable : Decoder a -> Decoder (Maybe a)
 nullable =
     Ffi.kernel "Config_nullable"
 
 
 -- ─── Collections ───────────────────────────────────────────────────
+-- | `list decoder` — decode an array, every element with `decoder`, in
+-- file order. A TOML array of tables (`[[item]]`) is an array too (since
+-- v0.35.2). A refused element is an `Err` that names its index.
+--
+--     -- [[item]]
+--     -- name = "a"
+--     -- [[item]]
+--     -- name = "b"
+--     Config.decodeToml src (Config.field "item" (Config.list (Config.field "name" Config.string)))
+--         == Ok [ "a", "b" ]
 list : Decoder a -> Decoder (List a)
 list =
     Ffi.kernel "Config_list"
