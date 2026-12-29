@@ -18,6 +18,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ## Unreleased
 
+### Security
+
+- **PostgreSQL driver pgx v5.14.1 (from v5.13.0).** The app database runs
+  pgx's simple protocol, so pgx puts each argument into the SQL text. Two
+  sanitizer flaws let a string argument end up as SQL. An unquoted identifier
+  was not read as one token, so `col$$` started a dollar quote and the type
+  name in `name'\'` started an `E''` string (GHSA-xj8m-whmx-jxhc). An `E''`
+  string continued on the next line was read with the wrong rules
+  (GHSA-m6r9-8553-h4xj). Both are fixed, and a live test runs each shape
+  through `Db.connect`. The release also fixes `CopyFrom` row injection
+  through a field of about 4 GiB (GHSA-6h54-xp68-7vc5); Sky does not call
+  `CopyFrom`.
+- **Compiler dependencies moved to their current releases:** salsa 0.29.0,
+  serde-saphyr 3.2.0, pulldown-cmark 0.13.6, nix 0.32.0 and base64 0.23.1.
+  No user-visible change: the
+  `sky doc` Markdown output is the same for every file under `docs/`, and the
+  workflow YAML reader reads every workflow the same. An integer too large
+  for a JSON number in a workflow is now an error, not a rounded float.
+
+### Migration
+
+- **`sslmode=verify-ca` with no root certificate now checks the host name**
+  (pgx GHSA-w722-7wvf-5whx). With no `sslrootcert=`, no `PGSSLROOTCERT` and
+  no `~/.postgresql/root.crt`, the server certificate is checked against the
+  system roots, and before this release any publicly trusted certificate for
+  any host passed. Such a connection now also needs the certificate to name
+  the host, as `verify-full` does. If it does not, name the server's CA with
+  `sslrootcert=/path/ca.pem`, which keeps the `verify-ca` behaviour.
+
 ### Fixed
 
 - **Std.Image: a small GIF with a huge logical screen no longer costs seconds

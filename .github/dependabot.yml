@@ -85,6 +85,16 @@ updates:
           - '*'
         update-types:
           - major
+    # go-redis is held at v9.21.0 (runtime-go/go.mod, #438, #516): v9.22.0 and
+    # later raise the compile of the package, the largest compile of every Sky
+    # app, from 0.93 GB to 1.64 GB peak RSS (v9.24.1, linux/amd64) and fail
+    # the build-perf gate. No advisory names v9.21.0. Only the held range is
+    # ignored, so a v9.21.x patch is still proposed. Remove this entry when
+    # the hold is lifted (#529).
+    ignore:
+      - dependency-name: github.com/redis/go-redis/v9
+        versions:
+          - '>= 9.22.0'
 
   - package-ecosystem: npm
     directory: /

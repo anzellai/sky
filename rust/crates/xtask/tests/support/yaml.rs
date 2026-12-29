@@ -11,7 +11,7 @@
 pub fn parse(text: &str) -> Result<serde_json::Value, String> {
     let options = serde_saphyr::options! {
         strict_booleans: true,
-        underscored_numbers_as_strings: true,
+        allow_numeric_underscores: false,
         leading_zero_numbers_as_strings: true,
         merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
         duplicate_keys: serde_saphyr::DuplicateKeyPolicy::Error,

@@ -240,13 +240,13 @@ impl StderrCapture {
     #[cfg(unix)]
     fn start() -> Option<Self> {
         use std::io::Read;
-        use std::os::fd::{AsFd, AsRawFd};
+        use std::os::fd::AsFd;
         let _ = std::io::stderr().flush();
         let saved = std::io::stderr().as_fd().try_clone_to_owned().ok()?;
         let (r, w) = nix::unistd::pipe().ok()?;
-        nix::unistd::dup2(w.as_raw_fd(), 2).ok()?;
-        if nix::unistd::dup2(w.as_raw_fd(), 1).is_err() {
-            let _ = nix::unistd::dup2(saved.as_raw_fd(), 2);
+        nix::unistd::dup2_stderr(&w).ok()?;
+        if nix::unistd::dup2_stdout(&w).is_err() {
+            let _ = nix::unistd::dup2_stderr(&saved);
             return None;
         }
         drop(w);
@@ -294,13 +294,12 @@ impl StderrCapture {
 #[cfg(unix)]
 impl Drop for StderrCapture {
     fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
         let _ = std::io::stderr().flush();
         // Point 1 and 2 back at the real stderr; the pipe's last writer closes
         // and the pump ends (bounded: a child still holding the pipe must not
         // hang sky's exit).
-        let _ = nix::unistd::dup2(self.saved.as_raw_fd(), 2);
-        let _ = nix::unistd::dup2(self.saved.as_raw_fd(), 1);
+        let _ = nix::unistd::dup2_stderr(&self.saved);
+        let _ = nix::unistd::dup2_stdout(&self.saved);
         let _ = self
             .done
             .recv_timeout(std::time::Duration::from_millis(500));
@@ -315,7 +314,7 @@ fn redirect_stdout() -> Box<dyn Write> {
     let Ok(saved) = std::io::stdout().as_fd().try_clone_to_owned() else {
         return Box::new(std::io::stdout());
     };
-    if nix::unistd::dup2(2, 1).is_err() {
+    if nix::unistd::dup2_stdout(std::io::stderr()).is_err() {
         return Box::new(std::io::stdout());
     }
     Box::new(std::io::LineWriter::new(std::fs::File::from(saved)))
