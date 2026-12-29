@@ -93,7 +93,7 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
 ];
 
 /// The Go functions of `runtime-go/rt` (not tests): name → body text. A
-/// method is keyed by its name too, and same names join their bodies.
+/// method is keyed by its name too, and same names join their funcs.
 fn go_functions(repo_root: &Path) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     let rt = repo_root.join("runtime-go/rt");
@@ -195,7 +195,7 @@ fn kernel_effects(go: &GoIndex, name: &str) -> BTreeSet<&'static str> {
         if !seen.insert(f.clone()) {
             continue;
         }
-        let Some(body) = go.bodies.get(&f) else {
+        let Some(body) = go.funcs.get(&f) else {
             continue;
         };
         e.extend(direct_effects(body));
@@ -223,26 +223,26 @@ const SHARED_FAN_IN: usize = 6;
 
 /// The Go functions and how many functions call each.
 pub(crate) struct GoIndex {
-    bodies: HashMap<String, String>,
+    funcs: HashMap<String, String>,
     fan_in: HashMap<String, usize>,
 }
 
 impl GoIndex {
     fn new(repo_root: &Path) -> GoIndex {
-        let bodies = go_functions(repo_root);
+        let funcs = go_functions(repo_root);
         let mut fan_in: HashMap<String, usize> = HashMap::new();
-        for (name, body) in &bodies {
+        for (name, body) in &funcs {
             for c in callees(body) {
-                if &c != name && bodies.contains_key(&c) {
+                if &c != name && funcs.contains_key(&c) {
                     *fan_in.entry(c).or_default() += 1;
                 }
             }
         }
-        GoIndex { bodies, fan_in }
+        GoIndex { funcs, fan_in }
     }
 
     fn contains(&self, name: &str) -> bool {
-        self.bodies.contains_key(name)
+        self.funcs.contains_key(name)
     }
 }
 
