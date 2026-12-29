@@ -34,16 +34,9 @@ const SKIP: &[(&str, &str)] = &[
 ];
 
 /// `(project, rule, file, definition)` of each reviewed finding.
-const REVIEWED: &[(&str, &str, &str, &str)] = &[
-    // `/api/fetch?url=…` fetches the URL the caller names, and the app does
-    // not refuse private addresses. A true positive, reported to the owner.
-    (
-        "apps/relay",
-        "sky/ssrf",
-        "src/Handlers.sky",
-        "Handlers.fetch",
-    ),
-];
+/// Empty: the one real fault the first run found (`apps/relay`
+/// `/api/fetch?url=` with private addresses allowed) is fixed.
+const REVIEWED: &[(&str, &str, &str, &str)] = &[];
 
 #[test]
 fn examples_and_apps_have_only_reviewed_findings() {

@@ -408,17 +408,33 @@ stripPort addr =
 -- continuation receives the closure instead of the resolved
 -- `HttpResponse`.  The `Task.onError` arm keeps the failure path live
 -- so `Error.toString` is reached on a real error value.
+--
+-- A `?url=` comes from the caller, so its request refuses private,
+-- loopback and reserved addresses (`Http.publicOnly`): the caller cannot
+-- make the relay call a service on its own network (SSRF). The default
+-- target is the relay's own `/upstream` route on loopback, which the
+-- operator configures, so it keeps private addresses allowed.
 fetch : Config -> String -> Request -> Task Error Response
 fetch cfg baseUrl req =
     let
-        url =
-            Maybe.withDefault
-                (baseUrl ++ cfg.upstreamPath)
-                (Server.queryParam "url" req)
+        target =
+            case Server.queryParam "url" req of
+
+                Just given ->
+                    { url = given
+                    , request = Http.defaultRequest given |> Http.publicOnly
+                    }
+
+                Nothing ->
+                    let
+                        own = baseUrl ++ cfg.upstreamPath
+                    in
+                        { url = own, request = Http.defaultRequest own }
+        url = target.url
     in
         Trace.span
             "relay.fetch"
-            (Http.defaultRequest url |> Http.withMethod "GET"
+            (target.request |> Http.withMethod "GET"
                 |> Http.withHeader "X-Relay-Hop" "1"
                 |> Http.withHeader "Accept" "application/json"
                 |> Http.withTimeout 5000
