@@ -178,3 +178,18 @@ This change is based on #538 (and so on #528). It targets `main`, because
   them `Webview.url`), the one-level subpackage read, comment-aware header
   reading, `List String` parameters, and O3 (`Store.localPath`). Three
   rounds are spent, so by PIV the owner decides how to go on.
+- 2026-12-29: the owner accepts the change as it is and asks to go on. The
+  open items are recorded here and stay open after the merge:
+  - R1. A deeper reconciliation pass: with no fan-in cut, following every
+    shared Go helper that has an effect flags 663 functions, mostly through
+    a panic logger; a reviewer's copy of the scan with a deeper call depth
+    finds about 56 more kernels (for example `Webview.url`). It needs a
+    design choice before it can be a test.
+  - O2. A path or URL inside a record-alias parameter
+    (`Http.request { base | url = … }`, `Process.runCommand`,
+    `WebSocket.connectWith`) is not seen by the test.
+  - O3. `Ai.Store.localPath` should refuse `..` and absolute keys at run
+    time; today only the analysis reports a flow to it.
+  - O1. The `apps-relay` cost in `docs/perf/ci-gate-costs.json` waits for
+    the first release check with five mutations.
+  #528 and #538 are merged; `main` is merged into this branch.
