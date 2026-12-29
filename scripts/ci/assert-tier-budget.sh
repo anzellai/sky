@@ -31,10 +31,10 @@
 # work this repository controls: the same shallow fetch takes a few seconds in
 # most runs and once took 406 s (rust-ci run 52306583132, `repro-2`) and failed
 # a commit whose own work was inside the ceiling. Like queue time, it is
-# subtracted from the job's elapsed, up to CHECKOUT_MAX_SECONDS (default 600)
-# per job: time past that bound is charged, so a checkout that grows slow for
+# subtracted from the job's elapsed, up to CHECKOUT_MAX_SECONDS per job (the
+# workflow sets it; there is no default): time past that bound is charged, so a checkout that grows slow for
 # this repository's own reasons still turns the budget red. It is never
-# silent: a checkout over CHECKOUT_WARN_SECONDS (default 60) is named in a
+# silent: a checkout over CHECKOUT_WARN_SECONDS (also required) is named in a
 # ::warning::, and every job prints its checkout time beside its charged time.
 # Only the unnamed `uses: actions/checkout@<pinned sha>` step of this
 # repository counts; workflows_parse.rs refuses a step NAMED like it and a
@@ -43,6 +43,7 @@
 # Input: the run's jobs as GitHub's REST payload
 # (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`) on stdin or in $1.
 # Env: T1_CEILING_SECONDS, T1_GRACE_PERCENT, SETUP_JOB_NAME (default "setup").
+#      CHECKOUT_MAX_SECONDS, CHECKOUT_WARN_SECONDS — required, whole seconds.
 #      IGNORE_JOBS — space-separated job names excluded from max() (the fan-in
 #      job itself, which is still running and has no completed_at).
 #      SETUP_INDEPENDENT_JOBS — space-separated jobs that do not `needs: setup`.
@@ -112,8 +113,25 @@ else
   json=$(cat)
 fi
 
-checkout_warn="${CHECKOUT_WARN_SECONDS:-60}"
-checkout_max="${CHECKOUT_MAX_SECONDS:-600}"
+# Both checkout bounds are required. A workflow that forgets one must fail
+# here, not run on a bound nobody chose: a silent default of 600 s left out
+# twice the time rust-ci.yml allows (300 s).
+checkout_warn="${CHECKOUT_WARN_SECONDS:-}"
+checkout_max="${CHECKOUT_MAX_SECONDS:-}"
+for pair in "CHECKOUT_MAX_SECONDS=$checkout_max" "CHECKOUT_WARN_SECONDS=$checkout_warn"; do
+  key="${pair%%=*}"
+  val="${pair#*=}"
+  if [ -z "$val" ]; then
+    echo "::error::tier budget: ${key} is not set — the workflow must set it; refusing to guess a bound (#523)" >&2
+    exit 1
+  fi
+  case "$val" in
+    *[!0-9]*)
+      echo "::error::tier budget: ${key} must be a whole number of seconds, got '${val}'" >&2
+      exit 1
+      ;;
+  esac
+done
 
 # name<TAB>charged_seconds<TAB>checkout_seconds for every job that actually
 # ran to completion. charged = elapsed - min(checkout, CHECKOUT_MAX_SECONDS).
