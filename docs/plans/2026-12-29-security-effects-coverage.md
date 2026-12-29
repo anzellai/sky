@@ -33,7 +33,7 @@ This change is based on #538 (and so on #528). It targets `main`, because
 4. `Audit.verifyFile`, `Ai.Cloud.Google.keyFileAt` and
    `Ai.Train.readCloudFile` are not exposed by their modules, so app code
    cannot call them. Their exposed callers take no `String` path
-   (`Audit.verify`, `Google.keyFile`). Command: the module headers of
+   (`Audit.verify`; for `keyFileAt`, `Google.accessToken` and its relatives). Command: the module headers of
    `sky-stdlib/Std/Audit.sky`, `Std/Ai/Cloud/Google.sky`, `Std/Ai/Train.sky`.
 5. The `leak-gate` job of `rust-ci.yml` installs `sky-out/sky` with
    `scripts/build.sh` and runs `harness --only leak-idle` on every commit.
@@ -51,10 +51,12 @@ This change is based on #538 (and so on #528). It targets `main`, because
    function that reaches an effect: a kernel of an effect family, or a
    kernel whose Go body or a helper it calls (two levels, helpers with a fan-in
    of at most 6, calls into the subpackages of `runtime-go/rt` included)
-   calls an `os` file function or `filepath.Walk`, `exec.Command`, opens a
-   network connection (HTTP, `net`, TLS, SMTP, WebSocket) or opens a database
-   (`sql.Open`, Redis); and, to a fixed point, a stdlib function whose body
-   references one. It also says whether a parameter is a `String` or a
+   calls an `os` file function, `os.Link` or `filepath.Walk`, `exec.Command`,
+   opens or listens on a network connection (HTTP, `net`, TLS, SMTP,
+   WebSocket) or opens a database (`sql.Open`, Redis, `pgxpool`); and, to a
+   fixed point, a stdlib function whose body references one. Three shared
+   helpers whose job is an effect (`aiFileSha256`, `aiWriteFileAtomic`,
+   `fileExists`) are followed by name. It also says whether a parameter is a `String` or a
    `Maybe String`.
 2. The test `every_effectful_stdlib_function_is_classed` fails for each such
    function with a `String` parameter that is not a sink, not a sanitiser and
@@ -66,7 +68,12 @@ This change is based on #538 (and so on #528). It targets `main`, because
    `Ai.Dataset.fromJsonLines`, `fromJsonl`, `fromCsv`, `writeJsonl` (paths)
    and `WebSocket.connect` (URL), and the builder `Audit.jsonLines` (the path
    of an audit log that a later call opens). The rest are listed as safe with
-   reasons, by name, `Db.open` among them (the operator's DSN):
+   reasons, by name, `Db.open` among them (the operator's DSN). The AI
+   artefact store joins a key onto its folder without refusing `..`
+   (`Store.localPath`), so the key-taking functions of `Std.Ai.Store`, the
+   run-folder functions of `Std.Ai.Train`, the name-taking reads of
+   `Std.Ai.Registry`, and `Process.withCwd` are path sinks too. The
+   remaining safe entries are
    developer configuration of the AI lifecycle, in-memory functions the
    detector reaches through a shared helper, data on a connection a sink
    already covers, browser calls to the same site.
@@ -97,7 +104,22 @@ This change is based on #538 (and so on #528). It targets `main`, because
   not a hole: the entry is then removed with a look at the function.
 - Anyone who can change the test can add a safe entry. Review of the diff is
   the guard.
-- `leak-gate` takes about 20 s longer. Its timeout is 25 min.
+- `leak-gate` takes about 20 s longer. The binding limit is the T1 tier
+  budget (`T1_CEILING_SECONDS` 900 s plus 10 %, 1200 s with a cold Go
+  cache, checked by `assert-tier-budget.sh`). The last green runs took 567
+  to 678 s. It runs on every code change (the plan's `linux` group), not on
+  a change to docs only.
+- A function whose path or URL is a field of a record-alias parameter
+  (`Http.request { base | url = … }`, `Process.runCommand`,
+  `WebSocket.connectWith`) has no `String` parameter, so the test does not
+  see it. This gap is older than this change. Open item O2.
+- `Store.localPath` itself still accepts `..`. The analysis now reports a
+  flow to it, but the stdlib does not refuse it. Open item O3: refuse `..`
+  and absolute keys in `localPath`, with a test.
+- The Go call list is fixed. A call outside it (a request sent with
+  `client.Do` from a request another function built) is not seen.
+- SQL run on a `Db` handle stays in the hand list (the SQL sinks). The
+  detector sees only the open of a database.
 - Rollback: revert the commit.
 
 ## Tests
@@ -106,6 +128,8 @@ This change is based on #538 (and so on #528). It targets `main`, because
   is removed (checked: removing `Std.Webview` names `Std.Webview.bundled`).
 - Unit tests in `effects.rs`: the Go call matcher, the module header
   reader, the kernel-bound definition reader and the annotation reader.
+- `store_keys_and_working_folders_are_paths`: `Store.putAt store req.body`
+  and `Process.withCwd req.body` fire `sky/path-traversal`.
 - The rules and corpus tests still pass with the new sinks.
 
 ## Done criteria
@@ -115,7 +139,7 @@ This change is based on #538 (and so on #528). It targets `main`, because
 3. `cd rust && cargo test -p project --test security_corpus` passes.
 4. `cd rust && cargo test -p xtask --test workflows_parse` passes.
 5. The `leak-gate` job of the pull request runs `apps-relay` and it passes:
-   `gh run view <id> -R anzellai/sky --log | grep -E 'harness: apps-relay -> Pass|HARNESS VERDICT: PASS'`
+   `gh run view <id> -R anzellai/sky --job <leak-gate job id> --log | grep -E 'harness: apps-relay -> Pass|HARNESS VERDICT: PASS'`
    prints both lines.
 6. `python3 -I piv.pyz validate` passes after the final record (`piv.pyz`
    from the kit's `dist/v1`, as AGENTS.md says), and
@@ -134,3 +158,12 @@ This change is based on #538 (and so on #528). It targets `main`, because
   sink; the builder gap, the parameter-index limit, the fan-in setting and
   the review guard are written in Risks; the test asserts that the Go scan
   ran.
+- 2026-12-29: design review round 2: CHANGES (1 blocker, 3 major, 5 minor).
+  Fixed: the key, folder and name parameters of `Std.Ai.Store`,
+  `Std.Ai.Train` and `Std.Ai.Registry`, and `Process.withCwd`, are path
+  sinks, with a flow test; `os.Link`, `net.Listen` and `pgxpool.New` are
+  known calls; three effectful shared helpers are followed by name (following
+  every effectful helper flagged 663 functions, mostly through a panic
+  logger); record-alias parameters (O2), `Store.localPath` (O3), the fixed
+  call list and SQL are written in Risks; the tier budget, the job scope of
+  criterion 5 and fact 4 are corrected.

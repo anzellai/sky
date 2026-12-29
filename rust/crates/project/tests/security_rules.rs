@@ -712,14 +712,7 @@ const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
     ),
     (
         "Sky.Core.Process",
-        &[
-            "withEnv",
-            "withCwd",
-            "withStdin",
-            "writeRaw",
-            "write",
-            "screenRaw",
-        ],
+        &["withEnv", "withStdin", "writeRaw", "write", "screenRaw"],
         "data for a program the code names; not command text",
     ),
     (
@@ -1045,10 +1038,10 @@ const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
     ("Std.Ai.Cloud.Google", &["artifactExists", "bucketLocation", "cancelCustomJob", "createCustomJob", "createService", "deleteCustomJob", "deleteService", "ensureRepository", "getCustomJob", "getOperation", "getService", "grantInvoker", "idToken", "jobFailure", "listCustomJobs", "listServices", "logTail", "packDirectory", "patchService", "quota", "refused", "skus"],
         "Google Cloud API calls of the AI lifecycle, with names and buckets from the developer's configuration",
     ),
-    ("Std.Ai.Registry", &["allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "readManifest", "readPointer", "register", "registerDataset", "registerWith", "resolve", "rollback", "trainedOn", "version"], "the model registry in the app's configured folder or store"),
+    ("Std.Ai.Registry", &["allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "register", "registerDataset", "registerWith", "rollback", "trainedOn"], "the model registry in the app's configured folder or store"),
     ("Std.Ai.Pipeline", &["evalAgainst", "evalSuite", "evaluate", "freezeDataset", "pipeline", "promote", "runTask", "warmSlot"], "the AI lifecycle pipeline the developer declares"),
-    ("Std.Ai.Train", &["baseFromReference", "cancelAt", "decodeEvent", "exportAt", "inputsJson", "progressAt", "resumeAt", "runs", "workflow"], "training runs in the configured runs folder"),
-    ("Std.Ai.Store", &["configured", "deletePrefix", "fetch", "fetchAt", "fromUrl", "getAt", "getObject", "list", "put", "putAt", "putIf"], "the artefact store at the configured URL or folder"),
+    ("Std.Ai.Train", &["baseFromReference", "decodeEvent", "inputsJson", "workflow"], "training runs in the configured runs folder"),
+    ("Std.Ai.Store", &["configured", "fromUrl", "put"], "the artefact store at the configured URL or folder"),
     ("Std.Ai.Device", &["prepare", "provider"], "on-device model slots the developer declares"),
     ("Std.Ai.Endpoint", &["endpoint"], "an AI endpoint slot from the developer's configuration"),
     ("Std.Ai.Eval", &["runAs"], "evaluation suites the developer declares"),
@@ -1127,4 +1120,27 @@ fn every_effectful_stdlib_function_is_classed() {
             );
         }
     }
+}
+
+/// Keys and folders of the AI artefact store and runs, and the working folder
+/// of a process, are paths.
+#[test]
+fn store_keys_and_working_folders_are_paths() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    case Store.fromUrl "file:///srv/store" of
+        Ok store ->
+            Store.putAt store req.body "data" -- expect sky/path-traversal
+                |> Task.andThen (\_ -> Process.command "ls" |> Process.withCwd req.body |> Process.runCommand) -- expect sky/path-traversal
+                |> Task.map (\_ -> Server.text "ok")
+
+        Err _ ->
+            Task.succeed (Server.text "no store")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Std.Ai.Store as Store\n",
+    );
+    check("store", &src);
 }

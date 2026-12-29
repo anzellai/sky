@@ -59,6 +59,7 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
             "os.MkdirTemp(",
             "filepath.Walk(",
             "filepath.WalkDir(",
+            "os.Link(",
         ],
     ),
     ("exec", &["exec.Command(", "exec.CommandContext("]),
@@ -76,6 +77,7 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
             "smtp.SendMail(",
             "smtp.Dial(",
             "websocket.Dial(",
+            "net.Listen(",
         ],
     ),
     (
@@ -85,6 +87,7 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
             "sql.OpenDB(",
             "redis.NewClient(",
             "redis.NewClusterClient(",
+            "pgxpool.New(",
         ],
     ),
 ];
@@ -177,8 +180,9 @@ const EFFECT_FAMILIES: &[(&str, &str)] = &[
 /// The effects of Go kernel `name`: its family, and the effectful Go calls
 /// in its own body (with the closure it returns) and in the helpers it calls,
 /// two levels down. A helper that many functions call (a logger, a recorder,
-/// an error wrapper) is shared, not part of the job of one kernel, so it is
-/// not followed: following it flags pure functions.
+/// an error wrapper) is shared and is not followed: following every shared
+/// helper with an effect flags most of the stdlib (a panic logger writes a
+/// file). The shared helpers whose job is an effect are followed by name.
 fn kernel_effects(go: &GoIndex, name: &str) -> BTreeSet<&'static str> {
     let mut e: BTreeSet<&'static str> = EFFECT_FAMILIES
         .iter()
@@ -197,7 +201,10 @@ fn kernel_effects(go: &GoIndex, name: &str) -> BTreeSet<&'static str> {
         e.extend(direct_effects(body));
         if depth < 2 {
             for c in callees(body) {
-                if go.fan_in.get(&c).copied().unwrap_or(0) <= SHARED_FAN_IN {
+                // A shared helper is cut, except the ones whose job is a file
+                // or network effect (EFFECT_HELPERS).
+                let shared = go.fan_in.get(&c).copied().unwrap_or(0) > SHARED_FAN_IN;
+                if !shared || EFFECT_HELPERS.contains(&c.as_str()) {
                     todo.push((c, depth + 1));
                 }
             }
@@ -205,6 +212,10 @@ fn kernel_effects(go: &GoIndex, name: &str) -> BTreeSet<&'static str> {
     }
     e
 }
+
+/// Shared Go helpers whose job is a file, process or network effect, so a
+/// kernel that calls one reaches it.
+const EFFECT_HELPERS: &[&str] = &["aiFileSha256", "aiWriteFileAtomic", "fileExists"];
 
 /// A Go function called from more than this many functions is a shared
 /// helper.
