@@ -1283,7 +1283,7 @@ not verified TLS:
 |---|---|---|
 | No `sslmode` | libpq's default, `prefer` | Sky opens one probe connection. Plaintext, or TLS with no certificate check, gives one WARN at start and a warning line in the start-up report |
 | `sslmode=disable`, `allow`, `prefer` or `require` | As written | One INFO line and a note, "declared: sslmode=…" |
-| `sslmode=verify-ca` or `verify-full` | As written, with the system trust roots or `sslrootcert=` | None |
+| `sslmode=verify-ca` or `verify-full` | As written, with the system trust roots or `sslrootcert=`. With the system roots, `verify-ca` checks the host name too | None |
 
 A unix-socket connection (the embedded cluster, `host=/var/run/postgresql`), a
 loopback host, and every host outside production get no report. A report names

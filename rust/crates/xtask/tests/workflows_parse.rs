@@ -87,6 +87,19 @@ fn the_yaml_reader_is_as_strict_as_github() {
         serde_json::json!(["yes", "off", "1_000", "0755", true, 30]),
         "YAML 1.2 scalars"
     );
+    // Quoted scalars stay text, and the standard `!!str` tag wins.
+    let doc = yaml::parse("p: \"8080\"\nq: '1_0'\nr: !!str 5\n").expect("parses");
+    assert_eq!(
+        doc,
+        serde_json::json!({ "p": "8080", "q": "1_0", "r": "5" }),
+        "quoted and tagged scalars"
+    );
+    // serde-saphyr 3: an integer too large for a JSON number is refused. The
+    // 2.x reader rounded it to a float, which silently changed the value.
+    assert!(
+        yaml::parse("big: 123456789012345678901234567890\n").is_err(),
+        "an over-long integer must not be rounded"
+    );
 }
 
 /// A parseable workflow must still have the shape GitHub requires, or it parses
