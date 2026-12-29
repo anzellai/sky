@@ -725,6 +725,9 @@ impl<'a> Engine<'a> {
                     return self.union_args(cx, args);
                 };
                 if self.project.contains(&loc.module) {
+                    if let Some((h, m, n, _)) = self.partial_stdlib(cx, head) {
+                        return self.stdlib_call(cx, e, h, (&m, &n), args, &[]);
+                    }
                     let taints: Vec<Taint> = args.iter().map(|a| self.eval(cx, *a)).collect();
                     let range = body.expr_span(head).map(|s| s.range).unwrap_or((0, 0));
                     let name = format!("{}.{}", self.db.module_name(loc.module), loc.name.as_str());
@@ -745,6 +748,7 @@ impl<'a> Engine<'a> {
             }
             Expr::Var(Res::Local(l)) => {
                 if let Some((h, m, n, mut first)) = cx.partials.get(&l).cloned() {
+                    let h = if first.is_empty() { head } else { h };
                     first.extend(args.iter().copied());
                     return self.stdlib_call(cx, e, h, (&m, &n), &first, &[]);
                 }
@@ -867,7 +871,16 @@ impl<'a> Engine<'a> {
             if taints[i].is_some() {
                 continue;
             }
+            let partial = self.partial_stdlib(cx, *a);
             let r = match body.exprs[*a].clone() {
+                _ if partial.is_some() => {
+                    // A stdlib function partly applied, or passed bare
+                    // (`List.map (Db.execRaw db) xs`, `Task.andThen
+                    // File.readFile`): it runs with the other arguments'
+                    // taint as its missing argument.
+                    let (h, m, n, hargs) = partial.expect("checked");
+                    self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[values.clone()])
+                }
                 Expr::Lambda { params, body: b } => {
                     let given: Vec<Taint> = params.iter().map(|_| values.clone()).collect();
                     let saved = cx.env.clone();
@@ -890,15 +903,7 @@ impl<'a> Engine<'a> {
                     let range = body.expr_span(*a).map(|s| s.range).unwrap_or((0, 0));
                     self.apply_summary(cx, d, &given, range, &label)
                 }
-                _ => match self.partial_stdlib(cx, *a) {
-                    // A stdlib function partly applied (`List.map (Db.execRaw
-                    // db) xs`): it runs with the other arguments' taint as
-                    // its missing argument.
-                    Some((h, m, n, hargs)) => {
-                        self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[values.clone()])
-                    }
-                    None => self.eval(cx, *a),
-                },
+                _ => self.eval(cx, *a),
             };
             results.extend(r.iter().copied());
             taints[i] = Some(r);
@@ -966,13 +971,15 @@ impl<'a> Engine<'a> {
         let body = cx.body;
         match &body.exprs[a] {
             Expr::Lambda { .. } => true,
-            Expr::Var(Res::Def(d)) => self.db.def_loc(*d).is_some_and(|l| {
-                self.project.contains(&l.module)
-                    && self
-                        .db
-                        .elaborated_body_of(l.module, *d)
-                        .is_some_and(|b| !b.params.is_empty())
-            }),
+            Expr::Var(Res::Def(d)) => {
+                self.db.def_loc(*d).is_some_and(|l| {
+                    self.project.contains(&l.module)
+                        && self
+                            .db
+                            .elaborated_body_of(l.module, *d)
+                            .is_some_and(|b| !b.params.is_empty())
+                }) || self.partial_stdlib(cx, a).is_some()
+            }
             _ => self.partial_stdlib(cx, a).is_some(),
         }
     }
@@ -983,7 +990,41 @@ impl<'a> Engine<'a> {
         if !matches!(cx.types.expr(e), Some(Ty::Fun(..))) {
             return None;
         }
-        let (head, args) = flatten(cx.body, e)?;
+        match &cx.body.exprs[e] {
+            // A `let` name for one (`let reader = Csv.parseStreamFromFile`).
+            // A bare one is reported where the name is used; one with
+            // arguments where they are given.
+            Expr::Var(Res::Local(l)) => {
+                return cx.partials.get(l).cloned().map(|(h, m, n, args)| {
+                    if args.is_empty() {
+                        (e, m, n, args)
+                    } else {
+                        (h, m, n, args)
+                    }
+                });
+            }
+            // A project value that names one (`readCsv = Csv.parseStreamFromFile`):
+            // its body is another definition's, so only a bare function
+            // follows, at this reference.
+            Expr::Var(Res::Def(d)) => {
+                if let Some(loc) = self.db.def_loc(*d) {
+                    if self.project.contains(&loc.module) {
+                        let b = self.db.elaborated_body_of(loc.module, *d)?;
+                        let b: &Body = &b;
+                        if !b.params.is_empty() {
+                            return None;
+                        }
+                        let root = b.root?;
+                        let (m, n) = self.stdlib_ref(b, root)?;
+                        return Some((e, m, n, Vec::new()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        // A bare stdlib function passed as a value (`Task.andThen
+        // File.readFile`) is the same, with no argument yet.
+        let (head, args) = flatten(cx.body, e).unwrap_or((e, Vec::new()));
         let (m, n) = self.stdlib_ref(cx.body, head)?;
         Some((head, m, n, args))
     }

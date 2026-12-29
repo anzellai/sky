@@ -690,6 +690,17 @@ fn mutation_ffi_rule_can_fail() {
 /// classed.
 const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
     (
+        "Std.Csv",
+        &[
+            "withHeader",
+            "withRows",
+            "parse",
+            "parseWithDelimiter",
+            "encodeWithDelimiter",
+        ],
+        "CSV text in memory, not a file path",
+    ),
+    (
         "Sky.Core.File",
         &["tempFile", "tempDir", "statRaw", "lstatRaw"],
         "a temporary name prefix, or the raw form behind a listed sink",
@@ -870,6 +881,7 @@ fn catalogue_classes_every_string_function_of_the_dangerous_modules() {
         ("Sky.Http.Server", "Sky/Http/Server.sky"),
         ("Sky.Core.WebSocket", "Sky/Core/WebSocket.sky"),
         ("Sky.Core.Io", "Sky/Core/Io.sky"),
+        ("Std.Csv", "Std/Csv.sky"),
     ];
     let mut unclassed = Vec::new();
     let mut seen_safe = Vec::new();
@@ -937,4 +949,53 @@ handle db req =
         "import Std.Log as Log\nimport Sky.Core.Io as Io\nimport Sky.Core.List as List\n",
     );
     check("partials", &src);
+}
+
+/// File reads outside `Sky.Core.File`: `Csv.parseStreamFromFile` and
+/// `Config.loadFromFile` are path sinks, called directly or passed as a
+/// function value (`Task.andThen Csv.parseStreamFromFile`). `File.resolveWithin`
+/// before it clears the flow, in both forms.
+#[test]
+fn file_readers_are_path_sinks_in_both_forms() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    Csv.parseStreamFromFile req.body -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen Csv.parseStreamFromFile) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen File.readFile) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Config.loadFromFile req.body Config.string) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen Csv.parseStreamFromFile)
+        |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen (\p -> Csv.parseStreamFromFile p))
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Std.Csv as Csv\nimport Std.Config as Config\n",
+    );
+    check("csv", &src);
+}
+
+/// A stdlib reader under another name: a project value, or a `let` name.
+#[test]
+fn aliased_file_readers_are_followed() {
+    let src = server(
+        r#"readCsv =
+    Csv.parseStreamFromFile
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        reader = Csv.parseStreamFromFile
+    in
+    Task.succeed req.body
+        |> Task.andThen readCsv -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen reader) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> reader req.body) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> readCsv req.body) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen readCsv)
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace("import Std.Log as Log\n", "import Std.Log as Log\nimport Std.Csv as Csv\n");
+    check("alias", &src);
 }

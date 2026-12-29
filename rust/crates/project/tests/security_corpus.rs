@@ -1,8 +1,8 @@
 //! The noise gate of `sky check --security`: every example and app of this
 //! repository is analysed, and the findings must equal the reviewed list
-//! below. A new finding is either a real fault to fix (or to suppress with a
-//! reason), or noise to fix in the analysis. It is never added here without
-//! a review. It runs in the project crate's tests, so a change to an
+//! below, and no finding may be hidden by a suppression comment. A new
+//! finding is either a real fault to fix, or noise to fix in the analysis.
+//! It is never added here without a review. It runs in the project crate's tests, so a change to an
 //! example, an app, the stdlib or the checker can turn it red.
 
 use std::path::PathBuf;
@@ -34,16 +34,9 @@ const SKIP: &[(&str, &str)] = &[
 ];
 
 /// `(project, rule, file, definition)` of each reviewed finding.
-const REVIEWED: &[(&str, &str, &str, &str)] = &[
-    // `/api/fetch?url=…` fetches the URL the caller names, and the app does
-    // not refuse private addresses. A true positive, reported to the owner.
-    (
-        "apps/relay",
-        "sky/ssrf",
-        "src/Handlers.sky",
-        "Handlers.fetch",
-    ),
-];
+/// Empty: the one real fault the first run found (`apps/relay`
+/// `/api/fetch?url=` with private addresses allowed) is fixed.
+const REVIEWED: &[(&str, &str, &str, &str)] = &[];
 
 #[test]
 fn examples_and_apps_have_only_reviewed_findings() {
@@ -66,6 +59,13 @@ fn examples_and_apps_have_only_reviewed_findings() {
             let r = project::security::analyse(&root, &d)
                 .unwrap_or_else(|e| panic!("{name}: the analysis failed: {e}"));
             analysed += 1;
+            // A suppression comment would hide a finding from this test, so
+            // none is allowed in the corpus without a change here.
+            assert!(
+                r.suppressed.is_empty(),
+                "{name}: {} finding(s) hidden by a suppression comment; review them",
+                r.suppressed.len()
+            );
             for f in r.findings {
                 got.push((name.clone(), f.rule.to_string(), f.loc.file, f.def));
             }
@@ -81,9 +81,8 @@ fn examples_and_apps_have_only_reviewed_findings() {
     assert_eq!(
         got, want,
         "the findings of `sky check --security` over examples/ and apps/ changed. For each new \
-         tuple (left), fix the fault in the project, hide it with `-- sky-security: \
-         ignore[<rule>] <reason>`, or fix the noise in rust/crates/project/src/security/. Add a \
-         tuple to REVIEWED only after a review. A project that no longer loads goes in SKIP \
+         tuple (left), fix the fault in the project, or fix the noise in \
+         rust/crates/project/src/security/. Add a tuple to REVIEWED only after a review. A project that no longer loads goes in SKIP \
          with its reason."
     );
 }

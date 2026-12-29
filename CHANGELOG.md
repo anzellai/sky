@@ -16,6 +16,32 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Added
+
+- **`sky check --security`: a source security check with SARIF output.** It
+  reads the type-checked program, with no Go build, and follows request and
+  page data to SQL text, commands, file paths, outbound URLs, raw HTML,
+  redirects and dangerous Go packages. It also reports revealed secrets in
+  logs and secrets in the source. `--format sarif` writes SARIF 2.1.0 for
+  `github/codeql-action/upload-sarif`. A sink passed as a function value
+  (`Task.andThen File.readFile`) or under another name is followed too, and
+  `Csv.parseStreamFromFile` and `Config.loadFromFile` count as file paths.
+  See `docs/security/check-security.md`.
+
+### Fixed
+
+- **`apps/relay`: `/api/fetch?url=` refuses private addresses.** The URL a
+  caller gives now goes through `Http.publicOnly`, so the relay cannot be
+  made to call a service on its own network (SSRF, found by
+  `sky check --security`). The default target, the relay's own `/upstream`
+  route, is unchanged.
+- **`apps/relay`: `/api/import?file=` reads only from `imports/`.** The path a
+  caller gives is resolved with `File.resolveWithin`, so a path that leads
+  out of the folder is refused (path traversal). The `apps-relay` gate
+  asserts both fixes at run time.
+
 ## v0.35.2 — pgx SQL injection fixes, Std.Config arrays of tables and nullable (2026-12-29)
 
 ### Security

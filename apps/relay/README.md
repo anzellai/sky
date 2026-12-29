@@ -70,9 +70,9 @@ JSON, then YAML, so `RELAY_CONFIG_TOML` accepts a JSON body too.
 | `GET /api/admin/whoami` | verifies the admin token (a `Secret`) via `Std.Auth.verifyToken` |
 | `GET /api/limited` | 429 after `limits.capacity` reqs — `Middleware.withRateLimit` |
 | `GET /api/bucket` | 429 after `limits.capacity` reqs — `RateLimit.allow` in-handler |
-| `GET /api/fetch[?url=]` | outbound `Http.request`; 502 + `Error.toString` on failure |
+| `GET /api/fetch[?url=]` | outbound `Http.request`; 502 + `Error.toString` on failure. A `?url=` refuses private, loopback and reserved addresses (`Http.publicOnly`) |
 | `GET /upstream` | loopback target for `/api/fetch` |
-| `POST /api/import[?delim=&file=]` | CSV bulk import (`Std.Csv`) |
+| `POST /api/import[?delim=&file=]` | CSV bulk import (`Std.Csv`). A `?file=` is read only from `imports/` (`File.resolveWithin`) |
 | `POST /api/broadcast` | `Std.PubSub`; 503 + reason in a non-Live process |
 | `GET /events` | bounded SSE — `stream.ticks` ticks then `done`, then EOF |
 | `GET /ws` | WebSocket echo (`echo: <msg>`) |

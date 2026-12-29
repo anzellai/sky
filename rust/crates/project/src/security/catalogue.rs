@@ -434,6 +434,21 @@ pub const SINKS: &[Sink] = &[
         0,
         "the file path",
     ),
+    // Other stdlib calls that read a file by its path.
+    sink(
+        PATH_TRAVERSAL,
+        "Std.Csv",
+        "parseStreamFromFile",
+        0,
+        "the file path",
+    ),
+    sink(
+        PATH_TRAVERSAL,
+        "Std.Config",
+        "loadFromFile",
+        0,
+        "the file path",
+    ),
     // Outbound HTTP.
     sink(SSRF, "Sky.Core.Http", "get", 0, "the URL"),
     sink(SSRF, "Sky.Core.Http", "post", 0, "the URL"),

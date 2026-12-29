@@ -67,9 +67,10 @@ The environment is not a source. The operator sets it.
 
 - Through `let`, `case`, `if`, records, lists, tuples, pipes (`|>`, `<|`),
   bind lines (`p <- e`), lambdas and local functions.
-- Through a stdlib function partly applied: a `let` name bound to one
-  (`run = Db.execRaw db`, then `run sql`), or one given to a stdlib
-  function (`List.map (Db.execRaw db) queries`).
+- Through a stdlib function partly applied or passed as a value: a `let`
+  name or a top-level value bound to one (`run = Db.execRaw db`, then
+  `run sql`; `readCsv = Csv.parseStreamFromFile`), or one given to a stdlib
+  function (`List.map (Db.execRaw db) queries`, `Task.andThen File.readFile`).
 - Through the project's own functions, in any module. Each function is
   summarised once: which parameters reach its result and which sinks. A call
   applies the summary, and the report shows the call as a step.
@@ -122,7 +123,8 @@ argument.
 
 Untrusted data reaches the path of a `Sky.Core.File` call: a read, a write,
 an append, a remove, a copy, a rename, `mkdirAll`, `readDir`, `chmod`,
-`stat` and the others.
+`stat` and the others, and of `Csv.parseStreamFromFile` and
+`Config.loadFromFile`.
 
 Fix: `File.resolveWithin root name |> Task.andThen File.readFile`, or
 `Path.safeJoin root name`. `Path.base` is not enough: `Path.base ".."` is
@@ -219,6 +221,8 @@ whole path. It does not follow:
 - data stored in the database, a file or a cache and read back later
   (stored XSS);
 - the code of a Sky package dependency, or the Go side of an FFI call;
+- a stdlib function that reads a file it is given and is not in the list
+  above (for example `Audit.verifyFile`);
 - implicit flows (a branch on untrusted data that picks a constant);
 - a URL in an attribute (`Attr.href`) with a `javascript:` scheme.
 
