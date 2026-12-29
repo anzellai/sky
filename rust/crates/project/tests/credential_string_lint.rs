@@ -465,3 +465,51 @@ main =
     assert!(w[0].contains("`rowToken : String`"), "{w:#?}");
     assert!(w[0].contains("a type a Codec describes"), "{w:#?}");
 }
+
+/// #536: a view parameter whose only use is the payload of a Msg constructor
+/// (a reset token read from the page URL). A Msg cannot carry a `Secret`, and
+/// the update arm wraps the value with `Secret.fromString`, so the warning
+/// would have no fix there. A parameter used any other way still warns.
+#[test]
+fn a_parameter_only_passed_into_a_msg_constructor_does_not_warn() {
+    let w = credential_warnings(
+        "msgpayload",
+        r#"type Msg
+    = Submit String
+    | WithRecord { token : String }
+    | Other
+
+
+onSubmit : Msg -> Int
+onSubmit _ =
+    0
+
+
+view : Int -> String -> Int
+view model token =
+    onSubmit (Submit token)
+
+
+viewBoth : Int -> String -> List Int
+viewBoth model resetToken =
+    [ onSubmit (Submit resetToken), onSubmit (Submit (resetToken)) ]
+
+
+viewPiped : Int -> String -> List Int
+viewPiped model linkToken =
+    [ onSubmit (linkToken |> Submit), onSubmit (Submit <| linkToken), onSubmit (WithRecord { token = linkToken }) ]
+
+
+leak : String -> String
+leak token =
+    let
+        _ =
+            Submit token
+    in
+    "Bearer " ++ token"#,
+    );
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].contains("`token : String`"), "{w:#?}");
+    assert!(!w.iter().any(|m| m.contains("resetToken")), "{w:#?}");
+    assert!(!w.iter().any(|m| m.contains("linkToken")), "{w:#?}");
+}

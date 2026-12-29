@@ -3236,7 +3236,7 @@
             "strength": 4
           },
           {
-            "by": ".github/workflows: go test -tags integration ./rt/ -run Postgres (`cmd:go test -tags integration ./rt/ -run Postgres` is not harness-registered — no proven falsifier)",
+            "by": ".github/workflows: go test -tags integration ./rt/ -run 'Postgres|^TestPg' (`cmd:go test -tags integration ./rt/ -run 'Postgres|^TestPg'` is not harness-registered — no proven falsifier)",
             "class": "Asserted",
             "strength": 3
           }
@@ -3247,7 +3247,7 @@
         "class": "Asserted",
         "evidence": [
           {
-            "by": "go test -tags integration ./rt/ -run Postgres (CI-wired: Postgres session store)",
+            "by": "go test -tags integration ./rt/ -run 'Postgres|^TestPg' (CI-wired: Postgres session store)",
             "class": "Asserted",
             "strength": 3
           },

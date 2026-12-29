@@ -2592,7 +2592,7 @@ jobs:
         working-directory: runtime-go
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: CGO_ENABLED=0 go test -tags integration ./rt/ -run Postgres -v
+        run: CGO_ENABLED=0 go test -tags integration ./rt/ -run 'Postgres|^TestPg' -v
       # The rt tests that run the embedded browser clients need node; a
       # missing one fails them (runtime-go/rt/live_gate_test.go).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7

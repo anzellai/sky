@@ -1570,11 +1570,16 @@ jobs:
         # The behavioral layer the corpus gates + oracle DON'T cover: asserts
         # documented stdlib semantics with adversarial inputs (Store multi-col
         # order, memoised-CAF stale reads, Log attrs, fromJson-ADT, stack safety).
+        # The case count is checked here, per commit, with the harness gate's
+        # own verdict (`xtask conformance-count`, #533). It used to be checked
+        # only in the release and nightly tiers, so a suite that gained cases
+        # merged green and first failed the release check.
         if: needs.plan.outputs.linux == 'true'
         working-directory: rust
         run: |
           source ../scripts/lib/cargo-target.sh
-          SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh
+          SKY_BIN="$(cargo_bin_path "$PWD" sky --release)" ../scripts/conformance.sh --json "$RUNNER_TEMP/conformance.json"
+          cargo run --release --locked -q -p xtask -- conformance-count "$RUNNER_TEMP/conformance.json"
       - name: Gate — deep expressions at the release optimisation level
         if: needs.plan.outputs.linux == 'true'
         # The deep-expression tests check the compiler's stack use. The other
@@ -1735,9 +1740,8 @@ jobs:
       # ratchets that previously asserted their count ONLY at tag/nightly — so
       # roundtrip (187) and shared-world (138) drift shipped silently and first
       # surfaced when a human cut a tag (the v0.23.0 attempts). Running the count
-      # form per-PR is what makes the tag gate boring. (conformance's count also
-      # drifts tier-only, but it needs an installed sky-out/sky to run the suites,
-      # so it stays in the nightly/release tier until config-gates installs one.)
+      # form per-PR is what makes the tag gate boring. (conformance's count is
+      # checked per-PR in behaviour-docs, after the suites run, #533.)
       - name: 'Gate — cli-verbs + analytics + roundtrip + fmt-clean (fast T1 counting gates)'
         working-directory: rust
         run: cargo run --release --locked -q -p xtask -- harness --only cli-verbs,analytics-retention-survives-a-panic,analytics-prune-errors-are-reported,console-analytics-queries-are-bounded,erasure-path-uses-an-index,roundtrip,fmt-clean
@@ -2387,7 +2391,7 @@ jobs:
         working-directory: runtime-go
         env:
           SKY_TEST_POSTGRES_DSN: postgres://sky:sky@localhost:5432/sky?sslmode=disable
-        run: CGO_ENABLED=0 go test -tags integration ./rt/ -run Postgres -v
+        run: CGO_ENABLED=0 go test -tags integration ./rt/ -run 'Postgres|^TestPg' -v
 
       # The rt tests that run the embedded browser clients need node; a
       # missing one fails them (runtime-go/rt/live_gate_test.go).

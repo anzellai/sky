@@ -34,6 +34,12 @@ two scanners.
 OSV-Scanner leaves out the standard library: the `go` line of a `go.mod` is a
 minimum, not the toolchain. govulncheck checks the toolchain that really
 builds the app.
+When `GOTOOLCHAIN` switches to another release (for example Go 1.26 on `PATH`
+and `GOTOOLCHAIN=go1.27.5`), `sky audit` puts the `go` of the switched
+toolchain first on govulncheck's `PATH`, so govulncheck reads the standard
+library at that release (v0.35.3). Before, it type-checked the Go 1.27
+standard library as Go 1.26, the module did not load, and the audit reported
+NOT CHECKED.
 
 Each failure names its fix:
 

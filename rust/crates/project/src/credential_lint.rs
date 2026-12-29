@@ -49,6 +49,13 @@
 //!   there: a codec row stores the digest or a sealed value, and a client
 //!   app keeps the credential out of the model, in `Std.Session` state.
 //!
+//! * A top-level parameter whose every use is an argument of a constructor of
+//!   the `Msg` type (or of a type it holds) does not warn: it only becomes a
+//!   Msg payload, which the build refuses as a `Secret`, and the server arm
+//!   that receives it wraps it (`view model token = … Ui.onSubmit (Submit
+//!   token)`, a reset token from the page URL, #536). Any other use of it
+//!   (`"Bearer " ++ token`) still warns.
+//!
 //! Each field or parameter warns once, at its own line.
 
 use std::collections::BTreeSet;
@@ -284,6 +291,74 @@ fn read_as_lexical_token(body: &SyntaxNode, name: &str) -> bool {
         }
     }
     false
+}
+
+/// #536: `name` is used in `body`, and every use becomes the payload of one
+/// of the Msg constructors `ctors`: an argument (not the head) of a call of
+/// one (`Submit token`), a pipeline into one (`token |> Submit`,
+/// `Submit <| token`), or a field of a record that is such an argument
+/// (`Submit { token = token }`). Parentheses are ignored.
+/// References are matched by name, so a shadowing binder of the same name
+/// counts as a use (a rare shape; the lint errs towards silence there).
+fn only_msg_payload(body: &SyntaxNode, name: &str, ctors: &BTreeSet<String>) -> bool {
+    let is_ctor = |n: &SyntaxNode| {
+        last_upper(&unparen(n).text().to_string()).is_some_and(|c| ctors.contains(&c))
+    };
+    let climb = |mut n: SyntaxNode| {
+        while let Some(p) = n.parent().filter(|p| p.kind() == SyntaxKind::ParenExpr) {
+            n = p;
+        }
+        n
+    };
+    let mut uses = 0usize;
+    for r in body
+        .descendants()
+        .filter(|n| n.kind() == SyntaxKind::RefExpr && n.text().to_string().trim() == name)
+    {
+        uses += 1;
+        let mut arg = climb(r.clone());
+        // `{ token = token }`: the record is the payload.
+        if let Some(field) = arg.parent().filter(|p| p.kind() == SyntaxKind::RecordField) {
+            match field
+                .parent()
+                .filter(|p| p.kind() == SyntaxKind::RecordExpr)
+            {
+                Some(rec) => arg = climb(rec),
+                None => return false,
+            }
+        }
+        let Some(parent) = arg.parent() else {
+            return false;
+        };
+        if parent.kind() == SyntaxKind::BinExpr {
+            let kids: Vec<SyntaxNode> = parent.children().collect();
+            let op = parent
+                .children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::Op)
+                .map(|t| t.text().to_string());
+            let ok = match (kids.as_slice(), op.as_deref()) {
+                ([l, r], Some("|>")) => l == &arg && is_ctor(r),
+                ([l, r], Some("<|")) => r == &arg && is_ctor(l),
+                _ => false,
+            };
+            if !ok {
+                return false;
+            }
+            continue;
+        }
+        let Some(call) = ast::CallExpr::cast(parent) else {
+            return false;
+        };
+        let parts = call.parts();
+        let Some((head, args)) = parts.split_first() else {
+            return false;
+        };
+        if !args.iter().any(|a| a.syntax() == &arg) || !is_ctor(head.syntax()) {
+            return false;
+        }
+    }
+    uses > 0
 }
 
 /// The type as written, when it is `String` or `Maybe String` (parentheses
@@ -884,6 +959,22 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
         }
     }
 
+    // The constructors of the Msg type and of the types it holds (#536).
+    let mut msg_ctors: BTreeSet<String> = BTreeSet::new();
+    for (mi, root) in modules.iter().enumerate() {
+        for u in root.children().filter_map(ast::UnionDecl::cast) {
+            let Some(n) = u.name() else { continue };
+            if wire.get(&(mi, n.text().to_string())) != Some(&Position::Msg) {
+                continue;
+            }
+            for v in u.variants() {
+                if let Some(c) = v.name() {
+                    msg_ctors.insert(c.text().to_string());
+                }
+            }
+        }
+    }
+
     let mut out = Vec::with_capacity(modules.len());
     for (mi, root) in modules.iter().enumerate() {
         let mut found = Vec::new();
@@ -950,7 +1041,10 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
                         && def
                             .body()
                             .is_some_and(|b| read_as_lexical_token(b.syntax(), &pname));
-                    if is_credential_name(&pname) && !lexical {
+                    let payload = def
+                        .body()
+                        .is_some_and(|b| only_msg_payload(b.syntax(), &pname, &msg_ctors));
+                    if is_credential_name(&pname) && !lexical && !payload {
                         let r = v.syntax().text_range();
                         found.push(Finding {
                             decl: format!("{pname} : {shown}"),

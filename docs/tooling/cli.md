@@ -585,7 +585,8 @@ or `.skyapp/<target>/`, and a Sky.Spa app's backend and `js/wasm` frontend)
 with pinned govulncheck v1.10.0 and OSV-Scanner 2.7.1. It fails on a
 vulnerability the app calls, on a known vulnerability in any required module
 (the runtime's or a `sky add` one), and on an advisory against the standard
-library of the Go toolchain on PATH, and each line names the fix (the Go
+library of the Go toolchain on PATH (after a `GOTOOLCHAIN` switch, the toolchain
+it switches to), and each line names the fix (the Go
 release to install, `sky add <module>@<version>`, or `sky upgrade`). It never
 passes without checking: no network, a module that does not load or a host
 with no pinned scanner fails as "NOT CHECKED". `--offline` checks nothing and
@@ -635,6 +636,13 @@ no `main` and no `Std.App` `app`) checks that module and what it imports the
 way a library check does: it type-checks, lowers and `go build`s them, and
 prints `Checked module <Name> …`. The program entry is checked by `sky check`
 with no path, or by naming the entry file.
+
+A module outside the `[source]` root (a helper under `tests/`) is checked from
+the root its declared name gives (`tests/Support/Fixture.sky` declaring
+`Support.Fixture` is loaded from `tests/`), with the app modules it imports
+(v0.35.3). A file whose path does not match its declared module name is
+refused with an error that says so. Before v0.35.3 such a module was not
+loaded at all, and a type error in it passed as "type-checks and builds".
 
 ### Machine-readable output: `--format json`
 

@@ -65,6 +65,14 @@ It does not warn on:
   is what the page sends, like a form record. The server arm that receives it
   wraps it with `Secret.fromString`. The `Msg` type is the union named `Msg`
   and the first argument type of `update`'s annotation.
+- A function parameter whose every use is an argument of a constructor of the
+  `Msg` type or of a type the Msg holds, matched by the constructor's name
+  (v0.35.3). In `view model token = Ui.form [ Ui.onSubmit (Submit
+  token) ] …`, `token` (a reset token the page reads from its URL) only becomes
+  a Msg payload, which does not warn (above), and the update arm wraps it with
+  `Secret.fromString`. A pipeline into the constructor (`token |> Submit`) and
+  a field of a record payload (`Submit { token = token }`) count too. A parameter that is also used another way (`"Bearer " ++
+  token`) still warns.
 
 Each field or parameter warns once.
 

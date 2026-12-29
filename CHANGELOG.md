@@ -41,6 +41,59 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   caller gives is resolved with `File.resolveWithin`, so a path that leads
   out of the folder is refused (path traversal). The `apps-relay` gate
   asserts both fixes at run time.
+- **A `Secret` as a SQL parameter is refused, at compile time and at run
+  time (#535).** `Db.exec db sql [ token ]` with a `Secret` used to bind its
+  redacted text on PostgreSQL: a lookup matched no row and returned `Ok`, and
+  a write stored the text `[REDACTED]` and returned `Ok`. A silent wrong
+  answer. The direct call (also through a `|>` pipeline
+  and through a helper that passes its parameter on) is now `[E2022]`, for
+  `Db.exec`, `Db.query`, `Db.queryDecode`, `Db.unsafeFindWhere`,
+  `Db.findOneByField`, `Db.findManyByField` and the `Std.Db.Table` lookups.
+  The message says to pass `Secret.reveal token` at
+  that one call, or to look the row up by a digest. Any other path that binds
+  a `Secret` or a `Std.Crypto` secret key is an `Err` on SQLite and
+  PostgreSQL, and writes nothing. See
+  `docs/errors/E2022-secret-sql-parameter.md`.
+- **`sky check <file>` checks a module outside the `[source]` root (#534).**
+  A helper under `tests/` was not loaded, so a type error in it passed as
+  "type-checks and builds". It is now loaded from the root its declared name
+  gives, with the app modules it imports. A file whose path does not match
+  its declared module name is refused.
+- **`[E2021]` does not warn on a parameter that only becomes a Msg payload
+  (#536).** In `view model token = Ui.form [ Ui.onSubmit (Submit token) ] …`
+  the parameter only becomes a Msg payload, and a Msg payload already does
+  not warn (#497): a client app (`web:app` and the native targets) refuses a
+  `Secret` in a Msg, and the update arm wraps it with `Secret.fromString`. A
+  parameter that is also used another way still warns.
+- **`sky audit` checks the app when `GOTOOLCHAIN` switches the Go release
+  (#537).** With Go 1.26 on `PATH` and `GOTOOLCHAIN=go1.27.5`, govulncheck
+  type-checked the Go 1.27 standard library as Go 1.26 and the audit reported
+  NOT CHECKED, so `sky verify` failed. The switched toolchain's `go` now goes
+  first on govulncheck's `PATH`.
+
+### Migration
+
+- **`[E2022]` refuses a `Secret` passed to `Db.exec`, `Db.query`,
+  `Db.queryDecode`, `Db.unsafeFindWhere`, `Db.findOneByField`,
+  `Db.findManyByField`, `Table.select`, `Table.findBy`, `Table.update` or
+  `Table.delete`.** On PostgreSQL such a lookup matched no row, and such a
+  write stored the text `[REDACTED]` (on SQLite both failed with "unsupported
+  type"). Write `Secret.reveal token` at the call, or look the row up by
+  `Crypto.sha256 (Secret.reveal token)`. If a PostgreSQL app wrote a `Secret`
+  this way, look for damaged rows (`SELECT … WHERE col = '[REDACTED]'`). The
+  app never wrote the real value, so issue a new token or secret there (for
+  example a new reset link) unless the original is kept elsewhere.
+
+- **`sky check <file>` refuses a module outside the `[source]` root whose path
+  does not match its declared name, or whose name an app module already
+  has.** Such a file used to pass unchecked. Rename the file or the module.
+
+### CI and tooling
+
+- **The conformance case count is checked on every pull request (#533).** The
+  per-commit conformance step writes its manifest and runs
+  `xtask conformance-count`, the harness gate's own verdict. Before, a suite
+  that gained cases merged green and first failed the release check.
 
 ## v0.35.2 — pgx SQL injection fixes, Std.Config arrays of tables and nullable (2026-12-29)
 

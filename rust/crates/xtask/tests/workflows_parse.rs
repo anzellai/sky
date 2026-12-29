@@ -7493,3 +7493,93 @@ fn the_linux_archive_gates_do_not_wait_for_the_whole_build_matrix() {
         "a release that publishes an unchecked archive went unnoticed"
     );
 }
+
+/// #533: the per-commit conformance step checks the case count. It runs
+/// `conformance.sh --json` and hands the manifest to `xtask
+/// conformance-count`, which applies the harness gate's own verdict
+/// (CONFORMANCE_EXPECTED). Before, the count was compared only in the release
+/// and nightly tiers, so a suite that gained cases merged green.
+#[test]
+fn the_per_commit_conformance_step_checks_the_case_count() {
+    let doc = read_workflow("rust-ci.yml");
+    let steps = doc["jobs"]["behaviour-docs"]["steps"]
+        .as_array()
+        .expect("behaviour-docs has steps");
+    let runs: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .filter(|r| r.contains("scripts/conformance.sh"))
+        .collect();
+    assert_eq!(
+        runs.len(),
+        1,
+        "one conformance step in behaviour-docs: {runs:#?}"
+    );
+    let run = runs[0];
+    let lines: Vec<&str> = run.lines().map(str::trim).collect();
+    let suite = lines
+        .iter()
+        .position(|l| l.contains("scripts/conformance.sh --json \"$RUNNER_TEMP/conformance.json\""))
+        .unwrap_or_else(|| panic!("the conformance run writes its manifest:\n{run}"));
+    let count = lines
+        .iter()
+        .position(|l| l.contains("-p xtask -- conformance-count \"$RUNNER_TEMP/conformance.json\""))
+        .unwrap_or_else(|| panic!("the step checks the case count of that manifest:\n{run}"));
+    assert!(
+        suite < count,
+        "the count is checked after the suites run:\n{run}"
+    );
+    // Every line of a `run:` block runs under `bash -e`: a red suite stops the
+    // step before the count, and a wrong count fails it.
+    assert!(
+        !run.contains("|| true") && !run.contains("set +e"),
+        "the conformance step must fail on either check:\n{run}"
+    );
+}
+
+/// Every test in an `integration`-tagged runtime file is selected by the
+/// `-run` pattern of the PostgreSQL job in rust-ci and in the release gate.
+/// The pattern was `Postgres`, so `TestPgListParam_*`, `TestPgIntCast_*` and
+/// the #535 `TestPgSecretParameterIsRefused` were never run in CI.
+#[test]
+fn every_postgres_integration_test_is_selected_in_ci() {
+    const RUN: &str = "go test -tags integration ./rt/ -run 'Postgres|^TestPg' -v";
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    for wf in ["rust-ci.yml", "release.yml"] {
+        let text = std::fs::read_to_string(root.join(".github/workflows").join(wf)).unwrap();
+        let runs: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("go test -tags integration ./rt/"))
+            .collect();
+        assert!(!runs.is_empty(), "{wf} runs the integration tests");
+        for l in runs {
+            assert!(l.contains(RUN), "{wf}: `{}` must use `{RUN}`", l.trim());
+        }
+    }
+    let mut missed = Vec::new();
+    for e in std::fs::read_dir(root.join("runtime-go/rt"))
+        .unwrap()
+        .flatten()
+    {
+        let p = e.path();
+        let src = std::fs::read_to_string(&p).unwrap_or_default();
+        if !p.to_string_lossy().ends_with("_test.go")
+            || !src.lines().any(|l| l.trim() == "//go:build integration")
+        {
+            continue;
+        }
+        for l in src.lines() {
+            let Some(rest) = l.strip_prefix("func Test") else {
+                continue;
+            };
+            let name = format!("Test{}", rest.split('(').next().unwrap_or(""));
+            if !name.contains("Postgres") && !name.starts_with("TestPg") {
+                missed.push(format!("{}: {name}", p.display()));
+            }
+        }
+    }
+    assert!(
+        missed.is_empty(),
+        "integration tests CI never selects: {missed:#?}"
+    );
+}

@@ -286,11 +286,20 @@ pub fn conformance(ctx: &GateCtx) -> GateOutcome {
         );
     };
 
+    conformance_verdict(&v)
+}
+
+/// The verdict on a `conformance.sh --json` manifest: every suite ran green
+/// and the suites hold EXACTLY [`CONFORMANCE_EXPECTED`] cases. The harness
+/// gate and the per-commit `conformance-count` check (#533) share it, so a
+/// case added without moving the count fails on the pull request, not first
+/// at the release.
+pub fn conformance_verdict(v: &serde_json::Value) -> GateOutcome {
     // The manifest names the suites; each suite's own `Sky.Test` report holds
     // the per-case truth. Aggregation happens HERE, in a real JSON parser,
     // rather than in the shell — a shell that parses its own output is how
     // `grep -qE "0 fail"` came to match inside "10 fail".
-    let suites_run = u(&v, "suites_run");
+    let suites_run = u(v, "suites_run");
     let empty = Vec::new();
     let suites = v.get("suites").and_then(|s| s.as_array()).unwrap_or(&empty);
 
@@ -2598,6 +2607,29 @@ pub fn apps_fleet(ctx: &GateCtx) -> GateOutcome {
         )
     } else {
         GateOutcome::new(false, a, fail.join(" | "))
+    }
+}
+
+/// `xtask conformance-count <manifest.json>` (#533): the verdict of
+/// [`conformance_verdict`] on a manifest `scripts/conformance.sh --json`
+/// wrote. rust-ci runs it after the per-commit conformance step, so the case
+/// count is checked on every pull request.
+pub fn conformance_count(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        eprintln!("usage: xtask conformance-count <conformance.sh --json manifest>");
+        return 2;
+    };
+    let Some(v) = read_json(Path::new(path)) else {
+        eprintln!("conformance-count: {path} is missing or not JSON; verdict refused");
+        return 1;
+    };
+    let out = conformance_verdict(&v);
+    if out.passed {
+        println!("conformance-count: PASS ({})", out.detail);
+        0
+    } else {
+        eprintln!("conformance-count: FAIL: {}", out.detail);
+        1
     }
 }
 
@@ -5612,4 +5644,44 @@ fn copy_source_tree(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod conformance_count_tests {
+    use super::*;
+
+    /// A manifest of one suite whose report holds `total` cases.
+    fn manifest(tag: &str, total: u64, failed: u64) -> serde_json::Value {
+        let dir = std::env::temp_dir().join(format!(
+            "xtask-conformance-count-{tag}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let report = dir.join("Suite.json");
+        std::fs::write(&report, format!(r#"{{"total":{total},"failed":{failed}}}"#)).unwrap();
+        serde_json::json!({
+            "suites_run": 1,
+            "suites": [ { "name": "Suite", "exit_code": 0, "report": report.display().to_string() } ]
+        })
+    }
+
+    /// #533: the per-commit check fails on a case count that differs from
+    /// CONFORMANCE_EXPECTED, with the harness gate's message.
+    #[test]
+    fn a_case_count_that_moved_fails_with_the_gate_message() {
+        let more = conformance_verdict(&manifest("more", CONFORMANCE_EXPECTED + 3, 0));
+        assert!(!more.passed);
+        assert!(
+            more.detail.contains(&format!(
+                "expected EXACTLY {CONFORMANCE_EXPECTED} conformance cases, got {}",
+                CONFORMANCE_EXPECTED + 3
+            )),
+            "{}",
+            more.detail
+        );
+        let exact = conformance_verdict(&manifest("exact", CONFORMANCE_EXPECTED, 0));
+        assert!(exact.passed, "{}", exact.detail);
+        let red = conformance_verdict(&manifest("red", CONFORMANCE_EXPECTED, 1));
+        assert!(!red.passed, "{}", red.detail);
+    }
 }

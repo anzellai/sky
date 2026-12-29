@@ -320,6 +320,7 @@ fn code_title(code: &str) -> &'static str {
         "E2019" => "COMPUTED TOPIC",
         "E2020" => "SESSION STATE",
         "E2021" => "CREDENTIAL AS STRING",
+        "E2022" => "SECRET AS SQL PARAMETER",
         "E3001" => "MISSING PATTERNS",
         "E4005" => "CODEGEN ERROR",
         // E5xxx: the Std.I18n catalogue check (docs/errors/i18n-catalogues.md).

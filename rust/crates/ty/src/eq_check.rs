@@ -122,10 +122,10 @@ fn unsafe_part(t: &Ty) -> Option<Unsafe> {
     unsafe_part_in(t, None)
 }
 
-struct Nominals<'a> {
-    world: &'a World,
-    sky: &'a dyn SkyDb,
-    memo: &'a mut HashMap<String, Option<String>>,
+pub(crate) struct Nominals<'a> {
+    pub(crate) world: &'a World,
+    pub(crate) sky: &'a dyn SkyDb,
+    pub(crate) memo: &'a mut HashMap<String, Option<String>>,
 }
 
 /// The first part of `t` that has no safe equality. With a nominal context
@@ -192,7 +192,7 @@ fn nominal_secret(name: &str, cx: &mut Nominals<'_>) -> Option<String> {
 
 /// A secret anywhere in `t`, custom types opened (functions are not looked
 /// for inside a constructor).
-fn secret_in(t: &Ty, cx: &mut Nominals<'_>) -> Option<Unsafe> {
+pub(crate) fn secret_in(t: &Ty, cx: &mut Nominals<'_>) -> Option<Unsafe> {
     base::ensure_stack(|| match t {
         Ty::App(n, args) => {
             if let Some(s) = secret_name(n.as_str()) {
@@ -219,7 +219,7 @@ fn is_eq_kernel(res: &Res) -> bool {
 }
 
 /// The local a parameter pattern binds (`x`, `(x as y)` binds `y`).
-fn param_local(body: &Body, p: hir::PatId) -> Option<LocalId> {
+pub(crate) fn param_local(body: &Body, p: hir::PatId) -> Option<LocalId> {
     match &body.pats[p] {
         Pattern::Var(l) => Some(*l),
         Pattern::Alias(_, l) => Some(*l),
@@ -228,7 +228,7 @@ fn param_local(body: &Body, p: hir::PatId) -> Option<LocalId> {
 }
 
 /// The local an expression is, if it is a bare local reference.
-fn as_local(body: &Body, e: ExprId) -> Option<LocalId> {
+pub(crate) fn as_local(body: &Body, e: ExprId) -> Option<LocalId> {
     match &body.exprs[e] {
         Expr::Var(Res::Local(l)) => Some(*l),
         _ => None,
@@ -238,7 +238,7 @@ fn as_local(body: &Body, e: ExprId) -> Option<LocalId> {
 /// Every call in `body`, as (callee expression, arguments in order, span
 /// expression). A `|>` / `<|` pipeline counts as a call with the piped value
 /// as the last argument.
-fn calls(body: &Body) -> Vec<(ExprId, Vec<ExprId>, ExprId)> {
+pub(crate) fn calls(body: &Body) -> Vec<(ExprId, Vec<ExprId>, ExprId)> {
     let mut out = Vec::new();
     for (eid, expr) in body.exprs.iter() {
         match expr {
@@ -396,7 +396,7 @@ fn def_mask(def: DefId, db: &dyn crate::TyDb, scan: &mut EqScan) -> Rc<Vec<bool>
 }
 
 /// The printed name of a callee, for the message.
-fn callee_name(body: &Body, f: ExprId, sky: &dyn SkyDb) -> String {
+pub(crate) fn callee_name(body: &Body, f: ExprId, sky: &dyn SkyDb) -> String {
     match &body.exprs[f] {
         Expr::Var(res) if is_eq_kernel(res) => "(==)".to_string(),
         Expr::Var(Res::Def(d)) => match sky.def_loc(*d) {
