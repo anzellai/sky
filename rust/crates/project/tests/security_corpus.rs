@@ -18,10 +18,20 @@ fn repo_root() -> PathBuf {
 }
 
 /// Projects the analysis cannot load here, with the reason.
-const SKIP: &[(&str, &str)] = &[(
-    "examples/13-skyshop",
-    "it needs a fetched Sky package (`sky install`), and this test uses no network",
-)];
+const SKIP: &[(&str, &str)] = &[
+    // USER RULE (anzellai/sky#299): examples/76-ai-shell-command is excluded
+    // from CI in general, so it is skipped here by name (this crate cannot
+    // read xtask's `ci_excluded` list; tests/ci_excluded_examples.rs checks
+    // this site).
+    (
+        "examples/76-ai-shell-command",
+        "excluded from CI in general (anzellai/sky#299)",
+    ),
+    (
+        "examples/13-skyshop",
+        "it needs a fetched Sky package (`sky install`), and this test uses no network",
+    ),
+];
 
 /// `(project, rule, file, definition)` of each reviewed finding.
 const REVIEWED: &[(&str, &str, &str, &str)] = &[

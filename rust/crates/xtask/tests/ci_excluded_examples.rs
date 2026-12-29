@@ -139,6 +139,10 @@ const RUST_ENUMERATORS: &[(&str, &str)] = &[
         "rust/crates/sky/tests/spa_hold_free_table.rs",
         "76-ai-shell-command",
     ),
+    (
+        "rust/crates/project/tests/security_corpus.rs",
+        "76-ai-shell-command",
+    ),
 ];
 
 /// Rust files that mention `examples/` in a walk-like way but do not use it as
