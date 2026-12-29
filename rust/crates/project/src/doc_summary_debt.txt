@@ -162,7 +162,6 @@ sky-stdlib/Std/Config.sky: bool
 sky-stdlib/Std/Config.sky: fail
 sky-stdlib/Std/Config.sky: float
 sky-stdlib/Std/Config.sky: int
-sky-stdlib/Std/Config.sky: list
 sky-stdlib/Std/Config.sky: map
 sky-stdlib/Std/Config.sky: string
 sky-stdlib/Std/Config.sky: succeed
