@@ -852,6 +852,8 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     ("xtask:reject", &["compiler.reject"]),
     ("xtask:fmt", &["compiler.fmt"]),
     ("xtask:sky-fmt-check", &["compiler.fmt"]),
+    // Accounting: the exact case count of the conformance manifest (#533).
+    ("xtask:conformance-count", &[]),
     ("xtask:repro", &["compiler.codegen-determinism"]),
     ("xtask:coerce-floor", &["compiler.coerce-floor"]),
     // The collection performance gate (tests/perf): growth ratio and

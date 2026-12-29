@@ -183,23 +183,6 @@ pub fn scan_body(
         let Expr::Var(Res::Def(d)) = &body.exprs[f] else {
             continue;
         };
-        // Secrets are rare: read the callee's mask only when an argument
-        // holds one, so most calls never walk a body.
-        let mut held: Vec<Option<String>> = Vec::with_capacity(args.len());
-        for a in &args {
-            let mut cx = Nominals {
-                world,
-                sky,
-                memo: &mut memo,
-            };
-            held.push(match expr_ty.get(a).and_then(|t| secret_in(&t, &mut cx)) {
-                Some(Unsafe::Secret(s)) => Some(s),
-                _ => None,
-            });
-        }
-        if held.iter().all(Option::is_none) {
-            continue;
-        }
         let mask = def_mask(*d, db, out);
         if !mask.iter().any(|m| *m) {
             continue;
@@ -208,7 +191,17 @@ pub fn scan_body(
             if !mask.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            if let Some(secret) = held[i].clone() {
+            // Only an argument in a SQL slot has its type rebuilt: reading
+            // every argument's type made the check grow faster than the
+            // program on a large Sky.Spa app (#350 gate,
+            // `spa_split_front_end_memory`).
+            let Some(t) = expr_ty.get(a) else { continue };
+            let mut cx = Nominals {
+                world,
+                sky,
+                memo: &mut memo,
+            };
+            if let Some(Unsafe::Secret(secret)) = secret_in(&t, &mut cx) {
                 found.push(SqlFinding {
                     def_name: def_name.to_string(),
                     span: body.expr_span(*a),
