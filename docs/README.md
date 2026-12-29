@@ -130,6 +130,10 @@ and `Std.Ai.Memory.Pg`. Training and evaluation: `Std.Ai.Dataset`,
   program can still fail at run time, its class, its guard and its gate.
 * [`security/audit-log.md`](security/audit-log.md): `Std.Audit`, the
   tamper-evident audit trail, its sinks, the chain check and back-pressure.
+* [`security/check-security.md`](security/check-security.md): `sky check
+  --security`, the source security check: its rules, sources, sinks,
+  sanitisers, limits, suppression comments, and SARIF for GitHub code
+  scanning.
 * [`security/README.md`](security/README.md): the threat model, every
   security default with its builder, the cryptography, and how to verify a
   release (`cosign verify-blob`, `gh attestation verify`, `sky audit`; `sky

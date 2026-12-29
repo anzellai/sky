@@ -1,0 +1,9 @@
+src/Main.sky:48:5 sky/command-injection
+src/Main.sky:53:5 sky/path-traversal
+src/Main.sky:58:5 sky/ssrf
+src/Main.sky:64:52 sky/xss
+src/Main.sky:70:10 sky/open-redirect
+src/Main.sky:75:23 sky/hardcoded-secret
+src/Main.sky:80:5 sky/secret-in-log
+src/Main.sky:86:10 sky/ffi-untrusted-input
+src/Store.sky:13:5 sky/sql-injection

@@ -704,6 +704,25 @@ halves compile can report the same warning once per half.
 
 `sky fmt --format json` needs `--check`: it reports, it never rewrites.
 
+### `sky check --security [--format text|json|sarif] [--out <file>] [path]`
+
+A source security check of the type-checked program. It follows untrusted
+data (an HTTP request, a value the page sends) to SQL text, a command, a file
+path, an outbound URL, raw HTML, a redirect or a dangerous Go package, finds a
+revealed secret in a log, and finds secrets written in the source. It runs no
+Go build. `--format sarif` writes SARIF 2.1.0 for GitHub code scanning
+(`github/codeql-action/upload-sarif`), with each result on its `.sky` line.
+Exit codes: 0 no finding, 1 one or more findings, 2 a usage error or a
+program that does not type-check. A comment `-- sky-security:
+ignore[<rule-id>] <reason>` on the line or the line above hides one finding.
+The rules, the limits and a GitHub Actions job:
+[`../security/check-security.md`](../security/check-security.md).
+
+```bash
+sky check --security
+sky check --security --format sarif --out sky-security.sarif
+```
+
 ### `sky watch [path]`
 
 File-watch-driven hot rebuild + restart. Watched scope is a strict

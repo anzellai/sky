@@ -1,0 +1,6 @@
+name = "security-clean"
+version = "0.1.0"
+entry = "src/Main.sky"
+
+["go.dependencies"]
+"os" = "latest"

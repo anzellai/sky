@@ -221,6 +221,14 @@ See [audit-log.md](audit-log.md).
 | Runtime narrowing | none | none | strict: a value that does not fit its slot is a classified `CoerceFailure` naming the field |
 | Request-time schema changes (Auth revocation, telemetry) | none | none | once per database handle. Without DDL rights the existing schema is read |
 
+## The source security check
+
+`sky check --security` reads the type-checked program and reports flows of
+untrusted data to SQL text, commands, file paths, outbound URLs, raw HTML,
+redirects and dangerous Go packages, revealed secrets in logs, and secrets in
+the source. It writes SARIF 2.1.0 for GitHub code scanning. See
+[`check-security.md`](check-security.md).
+
 ## Safe paths for risky data
 
 - **XML signatures.** Parse with `Xml.parseWithSource` and check an XML-DSig

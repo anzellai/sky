@@ -1,0 +1,940 @@
+//! `sky check --security` (`project::security`): one true-positive and one
+//! true-negative program per rule, driven from the rule catalogue, the
+//! engine's flow cases, suppression comments, and the mutation test (each
+//! rule's catalogue entries removed: its true positive must go).
+//!
+//! A line that must hold a finding ends with the comment `-- expect <rule>`.
+//! Key-shaped literals are built at run time, so no fake key sits in this
+//! file (the secret scanners read it).
+
+use project::security::{self, catalogue, Catalogue, Report};
+use std::path::{Path, PathBuf};
+
+fn repo_root() -> PathBuf {
+    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if dir.join("sky-stdlib").is_dir() {
+            return dir;
+        }
+        assert!(dir.pop(), "could not locate repo root");
+    }
+}
+
+const HEADER: &str = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.String as String
+import Sky.Core.Maybe as Maybe
+import Sky.Core.Dict as Dict
+import Sky.Core.Http as Http
+import Sky.Core.File as File
+import Sky.Core.Path as Path
+import Sky.Core.Process as Process
+import Sky.Core.Secret as Secret
+import Sky.Core.Error exposing (Error)
+import Sky.Http.Server as Server
+import Sky.Http.Server exposing (Request, Response, Handler)
+import Std.Db as Db exposing (Db)
+import Std.Html as Html
+import Std.Log as Log
+
+"#;
+
+/// A temporary project with `src/Main.sky` = `main`.
+struct Project {
+    dir: PathBuf,
+}
+
+impl Project {
+    fn new(tag: &str, main: &str, toml_extra: &str) -> Project {
+        let uniq = format!(
+            "sky-security-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(uniq);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("sky.toml"),
+            format!("name = \"sec\"\nversion = \"0.1.0\"\nentry = \"src/Main.sky\"\n{toml_extra}"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("src").join("Main.sky"), main).unwrap();
+        Project { dir }
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn run_with(tag: &str, main: &str, cat: &Catalogue) -> Report {
+    let p = Project::new(tag, main, "");
+    security::analyse_with(&repo_root(), &p.dir, cat)
+        .unwrap_or_else(|e| panic!("{tag}: {e}\n{main}"))
+}
+
+fn run(tag: &str, main: &str) -> Report {
+    run_with(tag, main, &Catalogue::default())
+}
+
+/// A server program whose `handle : Db -> Handler` is `handler`.
+fn server(handler: &str) -> String {
+    format!(
+        "{HEADER}\nmain =\n    Db.connect ()\n        |> Task.andThen (\\db -> Server.listen 8000 [ Server.post \"/x\" (handle db) ])\n\n\n{handler}\n"
+    )
+}
+
+/// The `(line, rule)` pairs marked `-- expect <rule>`.
+fn expected(src: &str) -> Vec<(u32, String)> {
+    src.lines()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            l.split("-- expect ")
+                .nth(1)
+                .map(|r| (i as u32 + 1, r.trim().to_string()))
+        })
+        .collect()
+}
+
+fn got(r: &Report) -> Vec<(u32, String)> {
+    let mut v: Vec<(u32, String)> = r
+        .findings
+        .iter()
+        .map(|f| (f.loc.start.line, f.rule.to_string()))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn check(tag: &str, src: &str) {
+    let r = run(tag, src);
+    let mut want = expected(src);
+    want.sort();
+    assert_eq!(
+        got(&r),
+        want,
+        "{tag}: findings differ\nfindings: {:#?}\nsource:\n{src}",
+        r.findings
+    );
+}
+
+// ── One true positive and one true negative per rule ─────────────────────────
+
+/// `(rule, true positive, true negative)`. Every rule of the catalogue has
+/// an entry (`every_rule_has_cases`).
+fn cases() -> Vec<(&'static str, String, String)> {
+    let aws = format!("{}{}", "AKIA", "Z7".repeat(8));
+    vec![
+        (
+            catalogue::SQL_INJECTION,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Db.execRaw db ("DELETE FROM notes WHERE id = " ++ req.body) -- expect sky/sql-injection
+        |> Task.map (\_ -> Server.text "ok")"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    let
+        n = String.toInt req.body |> Maybe.withDefault 0
+    in
+    Db.exec db "DELETE FROM notes WHERE id = ?" [ req.body ]
+        |> Task.andThen (\_ -> Db.execRaw db ("DELETE FROM notes WHERE id = " ++ String.fromInt n))
+        |> Task.map (\_ -> Server.text "ok")"#,
+            ),
+        ),
+        (
+            catalogue::COMMAND_INJECTION,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    let
+        name = Server.queryParam "name" req |> Maybe.withDefault ""
+    in
+    Process.run "sh" [ "-c", "echo " ++ name ] -- expect sky/command-injection
+        |> Task.map Server.text"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    let
+        name = Server.queryParam "name" req |> Maybe.withDefault ""
+    in
+    Process.run "echo" [ name ]
+        |> Task.map Server.text"#,
+            ),
+        ),
+        (
+            catalogue::PATH_TRAVERSAL,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    File.readFile ("/srv/files/" ++ req.body) -- expect sky/path-traversal
+        |> Task.map Server.text"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    File.resolveWithin "/srv/files" req.body
+        |> Task.andThen File.readFile
+        |> Task.map Server.text"#,
+            ),
+        ),
+        (
+            catalogue::SSRF,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Http.get req.body -- expect sky/ssrf
+        |> Task.map (\r -> Server.text "fetched")"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Http.defaultRequest req.body
+        |> Http.publicOnly
+        |> Http.request
+        |> Task.map (\r -> Server.text "fetched")"#,
+            ),
+        ),
+        (
+            catalogue::XSS,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Task.succeed (Server.html ("<p>" ++ req.body ++ "</p>")) -- expect sky/xss"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Task.succeed (Server.html ("<p>" ++ String.htmlEscape req.body ++ "</p>"))"#,
+            ),
+        ),
+        (
+            catalogue::OPEN_REDIRECT,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Task.succeed (Server.redirect (Maybe.withDefault "/" (Server.queryParam "next" req))) -- expect sky/open-redirect"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Task.succeed (Server.redirectLocal (Maybe.withDefault "/" (Server.queryParam "next" req)))"#,
+            ),
+        ),
+        (
+            catalogue::SECRET_IN_LOG,
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Log.info ("using key " ++ Secret.reveal (Secret.fromEnv "API_KEY")) -- expect sky/secret-in-log
+        |> Task.map (\_ -> Server.text "ok")"#,
+            ),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    Log.info ("key length " ++ String.fromInt (String.length (Secret.reveal (Secret.fromEnv "API_KEY"))) ++ " for " ++ req.body)
+        |> Task.map (\_ -> Server.text "ok")"#,
+            ),
+        ),
+        (
+            catalogue::HARDCODED_SECRET,
+            server(&format!(
+                r#"cloudKey : String
+cloudKey =
+    "{aws}" -- expect sky/hardcoded-secret
+
+
+handle : Db -> Handler
+handle db req =
+    Log.info (String.fromInt (String.length cloudKey))
+        |> Task.map (\_ -> Server.text "ok")"#
+            )),
+            server(
+                r#"handle : Db -> Handler
+handle db req =
+    let
+        key = Secret.fromEnv "API_KEY"
+    in
+    Log.info "AKIA is the prefix of an access key id"
+        |> Task.map (\_ -> Server.text "ok")"#,
+            ),
+        ),
+        (catalogue::FFI_UNTRUSTED_INPUT, String::new(), String::new()),
+    ]
+}
+
+/// Rules whose cases need more than `src/Main.sky`, with the tests that hold
+/// them.
+const DEDICATED: &[(&str, &[&str])] = &[(
+    catalogue::FFI_UNTRUSTED_INPUT,
+    &["ffi_untrusted_input", "mutation_ffi_rule_can_fail"],
+)];
+
+#[test]
+fn every_rule_has_cases() {
+    let cs = cases();
+    let this_file = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/security_rules.rs"),
+    )
+    .expect("read this test file");
+    for r in catalogue::RULES {
+        let entry = cs.iter().find(|(id, _, _)| *id == r.id);
+        let Some((_, tp, tn)) = entry else {
+            panic!("rule {} has no true-positive / true-negative case", r.id);
+        };
+        if tp.is_empty() || tn.is_empty() {
+            let tests = DEDICATED
+                .iter()
+                .find(|(id, _)| *id == r.id)
+                .unwrap_or_else(|| panic!("rule {} has an empty case and no dedicated test", r.id))
+                .1;
+            for t in tests {
+                assert!(
+                    this_file.contains(&format!("fn {t}()")),
+                    "rule {}: the dedicated test {t} is missing",
+                    r.id
+                );
+            }
+        }
+    }
+}
+
+/// The vulnerable fixture of the end-to-end test with each rule removed: that
+/// rule's finding goes, and every other rule still fires.
+#[test]
+fn mutation_one_rule_removed_leaves_the_others() {
+    let dir = repo_root().join("rust/crates/sky/tests/security-fixtures/vulnerable");
+    let all: Vec<&str> = catalogue::RULES.iter().map(|r| r.id).collect();
+    for rule in &all {
+        let r = security::analyse_with(&repo_root(), &dir, &Catalogue::default().without(rule))
+            .unwrap();
+        let mut fired: Vec<&str> = r.findings.iter().map(|f| f.rule).collect();
+        fired.sort();
+        fired.dedup();
+        let mut want: Vec<&str> = all.iter().copied().filter(|r| r != rule).collect();
+        want.sort();
+        assert_eq!(fired, want, "with {rule} removed");
+    }
+}
+
+#[test]
+fn true_positives_and_negatives() {
+    for (rule, tp, tn) in cases() {
+        if tp.is_empty() {
+            continue; // tested by its own test below
+        }
+        assert!(
+            expected(&tp).iter().any(|(_, r)| r == rule),
+            "{rule}: the true positive marks no line"
+        );
+        check(&format!("{}-tp", rule.replace('/', "-")), &tp);
+        assert!(
+            expected(&tn).is_empty(),
+            "{rule}: a true negative marks a line"
+        );
+        check(&format!("{}-tn", rule.replace('/', "-")), &tn);
+    }
+}
+
+#[test]
+fn hardcoded_secret_from_string_literal() {
+    let lit = format!("dev-{}", "k".repeat(12));
+    let src = server(&format!(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        key = Secret.fromString "{lit}" -- expect sky/hardcoded-secret
+    in
+    Task.succeed (Server.text "ok")"#
+    ));
+    check("fromstring-literal", &src);
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        key = Secret.fromString req.body
+    in
+    Task.succeed (Server.text "ok")"#,
+    );
+    check("fromstring-runtime", &src);
+}
+
+/// The Go FFI rule needs a Go package. `os` is in the standard library, so
+/// its surface needs no network.
+#[test]
+fn ffi_untrusted_input() {
+    let main = |call: &str| {
+        format!(
+            "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\nimport Sky.Core.Task as Task\nimport Sky.Http.Server as Server\nimport Sky.Http.Server exposing (Request, Response, Handler)\nimport Os\n\n\nmain =\n    Server.listen 8000 [ Server.post \"/x\" handle ]\n\n\nhandle : Handler\nhandle req =\n{call}\n"
+        )
+    };
+    let tp = main("    case Os.remove req.body of -- expect sky/ffi-untrusted-input\n        _ ->\n            Task.succeed (Server.text \"ok\")");
+    let tn = main("    case Os.remove \"/tmp/fixed\" of\n        _ ->\n            Task.succeed (Server.text \"ok\")");
+    let p = Project::new(
+        "ffi-tp",
+        &tp,
+        "\n[\"go.dependencies\"]\n\"os\" = \"latest\"\n",
+    );
+    match security::analyse(&repo_root(), &p.dir) {
+        Ok(r) => {
+            let mut want = expected(&tp);
+            want.sort();
+            assert_eq!(got(&r), want, "{:#?}", r.findings);
+            let q = Project::new(
+                "ffi-tn",
+                &tn,
+                "\n[\"go.dependencies\"]\n\"os\" = \"latest\"\n",
+            );
+            let r = security::analyse(&repo_root(), &q.dir).unwrap();
+            assert!(r.findings.is_empty(), "{:#?}", r.findings);
+        }
+        Err(e) => panic!("the FFI program does not load: {e}"),
+    }
+}
+
+// ── Flow cases ───────────────────────────────────────────────────────────────
+
+/// A handler annotated `Handler`, a lambda handler, and a helper in another
+/// definition: each flow is followed.
+#[test]
+fn flows_through_helpers_lambdas_and_pipes() {
+    let src = format!(
+        r#"{HEADER}
+main =
+    Db.connect ()
+        |> Task.andThen
+            (\db ->
+                Server.listen 8000
+                    [ Server.post "/a" (handle db)
+                    , Server.get "/b" (\req -> runSql db (Server.param "id" req |> Maybe.withDefault ""))
+                    ]
+            )
+
+
+runSql : Db -> String -> Task Error Response
+runSql db sql =
+    Db.query db sql [] -- expect sky/sql-injection
+        |> Task.map (\_ -> Server.text "ok")
+
+
+quote : String -> String
+quote s =
+    "'" ++ s ++ "'"
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        name = req.headers |> Dict.get "x-name" |> Maybe.withDefault "" |> String.trim
+        where_ = "name = " ++ quote name
+    in
+    Db.unsafeFindWhere db "users" where_ [] -- expect sky/sql-injection
+        |> Task.map (\_ -> Server.text "ok")
+"#
+    );
+    check("flows", &src);
+    let r = run("flows-steps", &src);
+    let via = r
+        .findings
+        .iter()
+        .find(|f| f.def == "Main.runSql")
+        .expect("the helper finding");
+    assert!(via.steps.len() >= 3, "source, call, sink: {:#?}", via.steps);
+    assert!(via.steps.iter().any(|s| s.message.contains("Main.runSql")));
+}
+
+/// A bind line, a `case` on a `Maybe`, and a type that cannot carry text.
+#[test]
+fn bind_lines_and_type_filter() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        n <- Task.succeed (String.length req.body)
+        path <- Task.succeed ("/srv/" ++ req.body)
+        _ <- File.writeFile ("/srv/" ++ String.fromInt n) "x"
+        _ <- File.writeFile path "x" -- expect sky/path-traversal
+    in
+    Task.succeed (Server.text "ok")"#,
+    );
+    check("bind", &src);
+}
+
+/// A shell built with the `Process.command` builder.
+#[test]
+fn shell_command_builder() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    Process.command "bash"
+        |> Process.withArgs [ "-c", req.body ] -- expect sky/command-injection
+        |> Process.runCommand
+        |> Task.map (\c -> Server.text c.stdout)"#,
+    );
+    check("shell-builder", &src);
+}
+
+/// `App.withPublicEgress` anywhere in the program turns `sky/ssrf` off.
+#[test]
+fn public_egress_clears_ssrf() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    Http.get req.body
+        |> Task.map (\r -> Server.text "fetched")
+
+
+settings : Server.Settings
+settings =
+    Server.settings |> Server.withPublicEgress"#,
+    );
+    check("egress", &src);
+}
+
+/// A Live app: `Ui.onInput SetPath` makes the payload page input; a message
+/// the server builds (`Saved`) is not.
+#[test]
+fn page_input_of_a_live_app() {
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.File as File
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type alias Model =
+    { path : String, note : String }
+
+
+type Msg
+    = SetPath String
+    | Load String
+    | Saved (Result Error ())
+    | Loaded (Result Error String)
+
+
+init _ =
+    ( { path = "", note = "" }, Cmd.none )
+
+
+update msg model =
+    case msg of
+        SetPath p ->
+            ( { model | path = p }, Cmd.perform (File.writeFile p "x") Saved ) -- expect sky/path-traversal
+
+        Load fixed ->
+            ( model, Cmd.perform (File.readFile fixed) Loaded )
+
+        Saved _ ->
+            ( model, Cmd.none )
+
+        Loaded (Ok text) ->
+            ( { model | note = text }, Cmd.perform (File.writeFile text "x") Saved )
+
+        Loaded _ ->
+            ( model, Cmd.none )
+
+
+view model =
+    Ui.column []
+        [ Ui.input [ Ui.onInput SetPath ]
+        , Ui.el [ Ui.onClick (Load "/srv/fixed.txt") ] (Ui.text "load")
+        ]
+
+
+main =
+    App.run (App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none })
+"#;
+    check("live", src);
+}
+
+// ── Suppressions ─────────────────────────────────────────────────────────────
+
+#[test]
+fn suppression_needs_a_reason() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    -- sky-security: ignore[sky/xss] the body is HTML a trusted admin wrote
+    Task.succeed (Server.html req.body)
+
+
+other : Db -> Handler
+other db req =
+    -- sky-security: ignore[sky/xss]
+    Task.succeed (Server.html req.body) -- expect sky/xss"#,
+    );
+    let r = run("suppress", &src);
+    let mut want = expected(&src);
+    want.sort();
+    assert_eq!(got(&r), want, "{:#?}", r.findings);
+    assert_eq!(r.suppressed.len(), 1);
+    assert_eq!(
+        r.suppressed[0].reason,
+        "the body is HTML a trusted admin wrote"
+    );
+    assert_eq!(r.bad_suppressions.len(), 1, "{:#?}", r.bad_suppressions);
+    assert!(r.bad_suppressions[0].problem.contains("reason"));
+}
+
+#[test]
+fn unused_suppression_is_listed() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    -- sky-security: ignore[sky/sql-injection] nothing here runs SQL
+    Task.succeed (Server.text req.body)"#,
+    );
+    let r = run("unused", &src);
+    assert!(r.findings.is_empty());
+    assert_eq!(r.bad_suppressions.len(), 1);
+    assert!(r.bad_suppressions[0].problem.contains("hides no finding"));
+}
+
+// ── Mutation: break each rule, and its true positive goes ───────────────────
+
+#[test]
+fn mutation_each_rule_can_fail() {
+    for (rule, tp, _) in cases() {
+        if tp.is_empty() {
+            continue;
+        }
+        let tag = format!("{}-mut", rule.replace('/', "-"));
+        let full = run(&tag, &tp);
+        assert!(
+            full.findings.iter().any(|f| f.rule == rule),
+            "{rule}: no finding with the full catalogue"
+        );
+        let broken = run_with(&tag, &tp, &Catalogue::default().without(rule));
+        assert!(
+            !broken.findings.iter().any(|f| f.rule == rule),
+            "{rule}: the finding stays with the rule removed, so its test cannot fail"
+        );
+    }
+}
+
+/// The program must type-check first.
+#[test]
+fn refuses_a_program_that_does_not_check() {
+    let p = Project::new("broken", &format!("{HEADER}\nmain =\n    1 + \"x\"\n"), "");
+    let e = security::analyse(&repo_root(), &p.dir).unwrap_err();
+    assert!(e.contains("does not type-check"), "{e}");
+}
+
+#[allow(dead_code)]
+fn unused(_: &Path) {}
+
+/// Quiet cases from real code: a redirect to a literal local path with a
+/// value after it, and request text inside a typed `Std.Html` view (it is
+/// escaped when it renders). Raw HTML in the same view is reported.
+#[test]
+fn local_redirects_and_typed_views_are_quiet() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        id = Server.queryParam "id" req |> Maybe.withDefault ""
+        page = Html.div [] [ Html.text id, Html.raw id ] -- expect sky/xss
+    in
+    if id == "" then
+        Task.succeed (Server.redirect ("/notes/view?id=" ++ id))
+
+    else if id == "x" then
+        Task.succeed (Server.redirect ("//evil.example/" ++ id)) -- expect sky/open-redirect
+
+    else
+        Task.succeed (Server.html (Html.render (Html.div [] [ Html.text id ])))"#,
+    );
+    check("quiet", &src);
+}
+
+/// The Go FFI rule can fail too: without its package list it reports
+/// nothing.
+#[test]
+fn mutation_ffi_rule_can_fail() {
+    let src = "module Main exposing (main)\n\nimport Sky.Core.Prelude exposing (..)\nimport Sky.Core.Task as Task\nimport Sky.Http.Server as Server\nimport Sky.Http.Server exposing (Request, Response, Handler)\nimport Os\n\n\nmain =\n    Server.listen 8000 [ Server.post \"/x\" handle ]\n\n\nhandle : Handler\nhandle req =\n    case Os.remove req.body of\n        _ ->\n            Task.succeed (Server.text \"ok\")\n";
+    let p = Project::new(
+        "ffi-mut",
+        src,
+        "\n[\"go.dependencies\"]\n\"os\" = \"latest\"\n",
+    );
+    let rule = catalogue::FFI_UNTRUSTED_INPUT;
+    let full = security::analyse(&repo_root(), &p.dir).unwrap();
+    assert!(full.findings.iter().any(|f| f.rule == rule));
+    let broken =
+        security::analyse_with(&repo_root(), &p.dir, &Catalogue::default().without(rule)).unwrap();
+    assert!(!broken.findings.iter().any(|f| f.rule == rule));
+}
+
+// ── The catalogue covers the dangerous modules ──────────────────────────────
+
+/// Each function of these modules that takes a `String` is a sink of the
+/// catalogue, or is listed here as safe on purpose, with the reason. A new
+/// stdlib function with a `String` parameter fails this test until it is
+/// classed.
+const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
+    (
+        "Sky.Core.File",
+        &["tempFile", "tempDir", "statRaw", "lstatRaw"],
+        "a temporary name prefix, or the raw form behind a listed sink",
+    ),
+    (
+        "Sky.Core.File",
+        &["resolveWithin"],
+        "the sanitiser: it refuses a path outside the root",
+    ),
+    (
+        "Sky.Core.Process",
+        &[
+            "withEnv",
+            "withCwd",
+            "withStdin",
+            "writeRaw",
+            "write",
+            "screenRaw",
+        ],
+        "data for a program the code names; not command text",
+    ),
+    (
+        "Sky.Core.Http",
+        &[
+            "withMethod",
+            "withHeader",
+            "withApiKey",
+            "markSecretHeader",
+            "withBody",
+            "parseQuery",
+            "header",
+        ],
+        "request data, not the target; Go refuses a line break in a header",
+    ),
+    (
+        "Std.Db",
+        &[
+            "insertRow",
+            "insertRowOnly",
+            "getById",
+            "updateById",
+            "updateByIdOnly",
+            "deleteById",
+            "findOneByField",
+            "findManyByField",
+            "findByConditions",
+            "getByIdDecode",
+            "updateFields",
+            "insertFields",
+            "insertFieldsReturning",
+        ],
+        "the runtime checks table and column names (safeTable) and binds values",
+    ),
+    (
+        "Std.Db",
+        &["open", "defaultMigration", "withSql", "migrateApply"],
+        "operator configuration and migrations, written by the developer",
+    ),
+    (
+        "Std.Db",
+        &[
+            "getField",
+            "getString",
+            "getInt",
+            "getFloat",
+            "getBool",
+            "fromMaybeString",
+            "fromMaybeBytes",
+        ],
+        "reads a row or wraps a bound value",
+    ),
+    (
+        "Sky.Http.Server",
+        &[
+            "get",
+            "post",
+            "put",
+            "delete",
+            "any",
+            "api",
+            "rpc",
+            "static",
+            "staticNotFound",
+        ],
+        "a route pattern or a folder named at start-up",
+    ),
+    (
+        "Sky.Http.Server",
+        &["text", "json", "bytes"],
+        "a response body with a content type that a browser does not run as HTML",
+    ),
+    (
+        "Sky.Http.Server",
+        &["withHeader", "cookie", "withCookie"],
+        "Go refuses a line break in a header; the value is data",
+    ),
+    (
+        "Sky.Http.Server",
+        &[
+            "param",
+            "queryParam",
+            "header",
+            "getCookie",
+            "formValue",
+            "headerValues",
+        ],
+        "an accessor of the request: a source, not a sink",
+    ),
+    (
+        "Sky.Http.Server",
+        &["redirectLocal"],
+        "it refuses a target that is not a path on this site",
+    ),
+    (
+        "Sky.Http.Server",
+        &[
+            "withTrustedProxies",
+            "withFrameAncestors",
+            "withConsoleEmbedOrigin",
+            "withConsoleOidc",
+            "withConsoleOperators",
+        ],
+        "configuration set in code at start-up",
+    ),
+    (
+        "Sky.Core.WebSocket",
+        &[
+            "withHeaders",
+            "connectRaw",
+            "connect",
+            "sendRaw",
+            "send",
+            "sendBinaryRaw",
+            "sendBinary",
+            "closeWithCodeRaw",
+            "closeWithCode",
+            "subscribeWebSocketRaw",
+        ],
+        "a message or a header of a connection whose URL `defaultCfg` names",
+    ),
+];
+
+fn string_params(sig: &str) -> bool {
+    let mut parts = Vec::new();
+    let (mut depth, mut cur) = (0i32, String::new());
+    let chars: Vec<char> = sig.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && c == '-' && chars.get(i + 1) == Some(&'>') {
+            parts.push(std::mem::take(&mut cur));
+            i += 2;
+            continue;
+        }
+        cur.push(c);
+        i += 1;
+    }
+    parts.push(cur);
+    parts.pop();
+    parts.iter().any(|p| {
+        p.split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "String")
+    })
+}
+
+#[test]
+fn catalogue_classes_every_string_function_of_the_dangerous_modules() {
+    let modules = [
+        ("Sky.Core.File", "Sky/Core/File.sky"),
+        ("Sky.Core.Process", "Sky/Core/Process.sky"),
+        ("Sky.Core.Http", "Sky/Core/Http.sky"),
+        ("Std.Db", "Std/Db.sky"),
+        ("Sky.Http.Server", "Sky/Http/Server.sky"),
+        ("Sky.Core.WebSocket", "Sky/Core/WebSocket.sky"),
+        ("Sky.Core.Io", "Sky/Core/Io.sky"),
+    ];
+    let mut unclassed = Vec::new();
+    let mut seen_safe = Vec::new();
+    for (module, file) in modules {
+        let text = std::fs::read_to_string(repo_root().join("sky-stdlib").join(file)).unwrap();
+        for line in text.lines() {
+            let Some((name, sig)) = line.split_once(" : ") else {
+                continue;
+            };
+            if !name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                || !name.chars().all(|c| c.is_ascii_alphanumeric())
+                || !string_params(sig)
+            {
+                continue;
+            }
+            let sink = catalogue::SINKS
+                .iter()
+                .any(|s| s.module == module && s.name == name);
+            let safe = SAFE_ON_PURPOSE
+                .iter()
+                .any(|(m, names, _)| *m == module && names.contains(&name));
+            if safe {
+                seen_safe.push((module, name.to_string()));
+            }
+            if !sink && !safe {
+                unclassed.push(format!("{module}.{name}"));
+            }
+        }
+    }
+    assert!(
+        unclassed.is_empty(),
+        "class each as a sink (catalogue.rs) or as safe on purpose (SAFE_ON_PURPOSE): {unclassed:?}"
+    );
+    for (m, names, _) in SAFE_ON_PURPOSE {
+        for n in *names {
+            assert!(
+                seen_safe.iter().any(|(sm, sn)| sm == m && sn == n),
+                "{m}.{n} is listed as safe but is not a String function of the module"
+            );
+        }
+    }
+}
+
+/// A stdlib sink partly applied: bound to a `let` name, or given to a stdlib
+/// function. A script interpreter named by a path. Standard error as a log.
+/// `Path.base` is no sanitiser (`Path.base ".."` is `..`).
+#[test]
+fn partial_sinks_interpreters_stdio_and_path_base() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        run = Db.execRaw db -- expect sky/sql-injection
+        _ = List.map (Db.query db) [ req.body ] -- expect sky/sql-injection
+    in
+    run req.body
+        |> Task.andThen (\_ -> Process.run "/usr/local/bin/python3" [ "-c", req.body ]) -- expect sky/command-injection
+        |> Task.andThen (\_ -> Process.run "git" [ "log", req.body ])
+        |> Task.andThen (\_ -> Io.writeStderr (Secret.reveal (Secret.fromEnv "K"))) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> File.remove ("/srv/files/" ++ Path.base req.body)) -- expect sky/path-traversal
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Sky.Core.Io as Io\nimport Sky.Core.List as List\n",
+    );
+    check("partials", &src);
+}

@@ -1,0 +1,92 @@
+module Main exposing (main)
+
+-- A fixture for `sky check --security`: the same jobs as `vulnerable`,
+-- written the safe way. No finding.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.String as String
+import Sky.Core.Maybe as Maybe
+import Sky.Core.Http as Http
+import Sky.Core.File as File
+import Sky.Core.Process as Process
+import Sky.Core.Secret as Secret
+import Sky.Core.Error exposing (Error)
+import Sky.Http.Server as Server
+import Sky.Http.Server exposing (Request, Response, Handler)
+import Std.Db as Db exposing (Db)
+import Std.Html as Html
+import Std.Log as Log
+import Os
+
+
+main =
+    Db.connect () |> Task.andThen (\db -> Server.listen 8000 (routes db))
+
+
+routes : Db -> List Server.Route
+routes db =
+    [ Server.post "/notes" (deleteNote db)
+    , Server.get "/run" runTool
+    , Server.get "/file" readFile
+    , Server.get "/fetch" fetch
+    , Server.get "/echo" echo
+    , Server.get "/go" go
+    , Server.get "/key" key
+    , Server.get "/rm" remove
+    ]
+
+
+deleteNote : Db -> Handler
+deleteNote db req =
+    Db.exec db "DELETE FROM notes WHERE id = ?" [ req.body ]
+        |> Task.map (\_ -> Server.text "deleted")
+
+
+runTool : Handler
+runTool req =
+    Process.run "convert" [ req.body, "/tmp/out.png" ] |> Task.map Server.text
+
+
+readFile : Handler
+readFile req =
+    File.resolveWithin "/srv/files" req.body |> Task.andThen File.readFile
+        |> Task.map Server.text
+
+
+fetch : Handler
+fetch req =
+    Http.defaultRequest req.body |> Http.publicOnly |> Http.request
+        |> Task.map (\_ -> Server.text "fetched")
+
+
+echo : Handler
+echo req =
+    Task.succeed (Server.html (Html.render (Html.p [] [ Html.text req.body ])))
+
+
+go : Handler
+go req =
+    Task.succeed
+        (Server.redirectLocal
+            (Maybe.withDefault "/" (Server.queryParam "next" req)))
+
+
+apiKey : Secret.Secret
+apiKey =
+    Secret.fromEnv "API_KEY"
+
+
+key : Handler
+key req =
+    Log.info
+        ("key length " ++ String.fromInt (String.length (Secret.reveal apiKey)))
+        |> Task.map (\_ -> Server.text "ok")
+
+
+remove : Handler
+remove req =
+    case Os.remove "/tmp/fixed-file" of
+
+        _ ->
+            Task.succeed (Server.text "removed")

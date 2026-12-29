@@ -1,0 +1,13 @@
+module Store exposing (deleteWhere)
+
+-- A helper in another module: the flow crosses the module.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.Error exposing (Error)
+import Std.Db as Db exposing (Db)
+
+
+deleteWhere : Db -> String -> Task Error Int
+deleteWhere db clause =
+    Db.execRaw db ("DELETE FROM notes WHERE " ++ clause)
