@@ -725,6 +725,9 @@ impl<'a> Engine<'a> {
                     return self.union_args(cx, args);
                 };
                 if self.project.contains(&loc.module) {
+                    if let Some((h, m, n, _)) = self.partial_stdlib(cx, head) {
+                        return self.stdlib_call(cx, e, h, (&m, &n), args, &[]);
+                    }
                     let taints: Vec<Taint> = args.iter().map(|a| self.eval(cx, *a)).collect();
                     let range = body.expr_span(head).map(|s| s.range).unwrap_or((0, 0));
                     let name = format!("{}.{}", self.db.module_name(loc.module), loc.name.as_str());
@@ -745,6 +748,7 @@ impl<'a> Engine<'a> {
             }
             Expr::Var(Res::Local(l)) => {
                 if let Some((h, m, n, mut first)) = cx.partials.get(&l).cloned() {
+                    let h = if first.is_empty() { head } else { h };
                     first.extend(args.iter().copied());
                     return self.stdlib_call(cx, e, h, (&m, &n), &first, &[]);
                 }
@@ -985,6 +989,38 @@ impl<'a> Engine<'a> {
     fn partial_stdlib(&self, cx: &Cx, e: ExprId) -> Option<(ExprId, String, String, Vec<ExprId>)> {
         if !matches!(cx.types.expr(e), Some(Ty::Fun(..))) {
             return None;
+        }
+        match &cx.body.exprs[e] {
+            // A `let` name for one (`let reader = Csv.parseStreamFromFile`).
+            // A bare one is reported where the name is used; one with
+            // arguments where they are given.
+            Expr::Var(Res::Local(l)) => {
+                return cx.partials.get(l).cloned().map(|(h, m, n, args)| {
+                    if args.is_empty() {
+                        (e, m, n, args)
+                    } else {
+                        (h, m, n, args)
+                    }
+                });
+            }
+            // A project value that names one (`readCsv = Csv.parseStreamFromFile`):
+            // its body is another definition's, so only a bare function
+            // follows, at this reference.
+            Expr::Var(Res::Def(d)) => {
+                if let Some(loc) = self.db.def_loc(*d) {
+                    if self.project.contains(&loc.module) {
+                        let b = self.db.elaborated_body_of(loc.module, *d)?;
+                        let b: &Body = &b;
+                        if !b.params.is_empty() {
+                            return None;
+                        }
+                        let root = b.root?;
+                        let (m, n) = self.stdlib_ref(b, root)?;
+                        return Some((e, m, n, Vec::new()));
+                    }
+                }
+            }
+            _ => {}
         }
         // A bare stdlib function passed as a value (`Task.andThen
         // File.readFile`) is the same, with no argument yet.

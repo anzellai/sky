@@ -169,3 +169,17 @@ the merge, and record a new final review.
   suppressed findings; the only guards of where the fixes sit, and the path
   in the refusal, are written in Risks; facts 4 and 7 read as the state
   before the change.
+- 2026-12-29: design review round 3: APPROVE (0 blocker, 2 major, 8 minor),
+  recorded. Fixed in code: a stdlib reader under another name (a top-level
+  value or a `let` name) is followed, with a flow case
+  (`aliased_file_readers_are_followed`); the corpus test texts no longer
+  offer a suppression; the changelog names the import fix and the new sinks;
+  the docs list the file readers that are still not sinks. Notes kept here
+  so the approved text stays as it is: criterion 3 is run with `--all`
+  (`harness --verify-falsifiers --all --only apps-relay`), because without
+  it a recorded proof is carried; Tests means the three new mutations, five
+  in all; `apps-relay.read-any-import-path` proves that the good path needs
+  the `imports/` root, and `join-import-path` proves the refusal; the Goal's
+  "stdlib file readers" means the two named in Design 3; the release cost of
+  `apps-relay` in `docs/perf/ci-gate-costs.json` is refreshed after its
+  first release run.

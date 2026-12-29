@@ -974,3 +974,28 @@ handle db req =
     );
     check("csv", &src);
 }
+
+/// A stdlib reader under another name: a project value, or a `let` name.
+#[test]
+fn aliased_file_readers_are_followed() {
+    let src = server(
+        r#"readCsv =
+    Csv.parseStreamFromFile
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        reader = Csv.parseStreamFromFile
+    in
+    Task.succeed req.body
+        |> Task.andThen readCsv -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen reader) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> reader req.body) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> readCsv req.body) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen readCsv)
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace("import Std.Log as Log\n", "import Std.Log as Log\nimport Std.Csv as Csv\n");
+    check("alias", &src);
+}

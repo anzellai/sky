@@ -25,7 +25,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   page data to SQL text, commands, file paths, outbound URLs, raw HTML,
   redirects and dangerous Go packages. It also reports revealed secrets in
   logs and secrets in the source. `--format sarif` writes SARIF 2.1.0 for
-  `github/codeql-action/upload-sarif`. See `docs/security/check-security.md`.
+  `github/codeql-action/upload-sarif`. A sink passed as a function value
+  (`Task.andThen File.readFile`) or under another name is followed too, and
+  `Csv.parseStreamFromFile` and `Config.loadFromFile` count as file paths.
+  See `docs/security/check-security.md`.
 
 ### Fixed
 
@@ -34,6 +37,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   made to call a service on its own network (SSRF, found by
   `sky check --security`). The default target, the relay's own `/upstream`
   route, is unchanged.
+- **`apps/relay`: `/api/import?file=` reads only from `imports/`.** The path a
+  caller gives is resolved with `File.resolveWithin`, so a path that leads
+  out of the folder is refused (path traversal). The `apps-relay` gate
+  asserts both fixes at run time.
 
 ## v0.35.2 — pgx SQL injection fixes, Std.Config arrays of tables and nullable (2026-12-29)
 
