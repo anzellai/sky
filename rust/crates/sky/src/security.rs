@@ -406,12 +406,20 @@ const DOC_URL: &str = "https://github.com/anzellai/sky/blob/main/docs/security/c
 
 /// The SARIF 2.1.0 log of `r`. `prefix` is the project directory relative to
 /// `base` (the URI base, `%SRCROOT%`).
-pub fn sarif(r: &Report, prefix: &str, base: &Path) -> Value {
+pub fn sarif(r: &Report, prefix: &str, _base: &Path) -> Value {
     let rules: Vec<Value> = catalogue::RULES.iter().map(rule_json).collect();
     let mut seen: std::collections::HashMap<(String, String, String, String, String), usize> =
         std::collections::HashMap::new();
     let mut results = Vec::new();
-    for f in r.findings.iter().take(MAX_RESULTS) {
+    // The most severe first, so a capped log keeps them.
+    let mut ordered: Vec<&Finding> = r.findings.iter().collect();
+    let sev = |f: &Finding| -> f64 {
+        catalogue::rule(f.rule)
+            .and_then(|r| r.security_severity.parse().ok())
+            .unwrap_or(0.0)
+    };
+    ordered.sort_by(|a, b| sev(b).total_cmp(&sev(a)));
+    for f in ordered.into_iter().take(MAX_RESULTS) {
         let index = catalogue::RULES
             .iter()
             .position(|x| x.id == f.rule)
@@ -476,10 +484,6 @@ pub fn sarif(r: &Report, prefix: &str, base: &Path) -> Value {
     } else {
         format!("sky-check-security/{prefix}/")
     };
-    let mut base_uri = format!("file://{}", uri("", &base.to_string_lossy()));
-    if !base_uri.ends_with('/') {
-        base_uri.push('/');
-    }
     json!({
         "$schema": SARIF_SCHEMA,
         "version": "2.1.0",
@@ -493,7 +497,6 @@ pub fn sarif(r: &Report, prefix: &str, base: &Path) -> Value {
                 "rules": rules,
             } },
             "automationDetails": { "id": category },
-            "originalUriBaseIds": { "%SRCROOT%": { "uri": base_uri } },
             "columnKind": "utf16CodeUnits",
             "invocations": [ {
                 "executionSuccessful": true,

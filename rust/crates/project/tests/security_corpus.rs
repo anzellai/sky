@@ -2,7 +2,8 @@
 //! repository is analysed, and the findings must equal the reviewed list
 //! below. A new finding is either a real fault to fix (or to suppress with a
 //! reason), or noise to fix in the analysis. It is never added here without
-//! a review.
+//! a review. It runs in the project crate's tests, so a change to an
+//! example, an app, the stdlib or the checker can turn it red.
 
 use std::path::PathBuf;
 
@@ -67,5 +68,12 @@ fn examples_and_apps_have_only_reviewed_findings() {
         .collect();
     got.sort();
     want.sort();
-    assert_eq!(got, want, "the findings over examples/ and apps/ changed");
+    assert_eq!(
+        got, want,
+        "the findings of `sky check --security` over examples/ and apps/ changed. For each new \
+         tuple (left), fix the fault in the project, hide it with `-- sky-security: \
+         ignore[<rule>] <reason>`, or fix the noise in rust/crates/project/src/security/. Add a \
+         tuple to REVIEWED only after a review. A project that no longer loads goes in SKIP \
+         with its reason."
+    );
 }

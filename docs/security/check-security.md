@@ -67,6 +67,9 @@ The environment is not a source. The operator sets it.
 
 - Through `let`, `case`, `if`, records, lists, tuples, pipes (`|>`, `<|`),
   bind lines (`p <- e`), lambdas and local functions.
+- Through a stdlib function partly applied: a `let` name bound to one
+  (`run = Db.execRaw db`, then `run sql`), or one given to a stdlib
+  function (`List.map (Db.execRaw db) queries`).
 - Through the project's own functions, in any module. Each function is
   summarised once: which parameters reach its result and which sinks. A call
   applies the summary, and the report shows the call as a step.
@@ -85,7 +88,7 @@ What stops a flow:
 - **An effect.** The result of a stdlib call that returns a `Task`, a `Cmd`
   or a `Sub` (outside `Sky.Core.Task`) comes from the system, not from the
   input. So does the result of a Go FFI call.
-- **A sanitiser:** `Path.safeJoin`, `Path.base`, `File.resolveWithin`,
+- **A sanitiser:** `Path.safeJoin`, `File.resolveWithin`,
   `String.htmlEscape`, `Html.escapeHtml`, `Html.escapeAttr`.
 
 ### The rules
@@ -105,9 +108,11 @@ or column name from a fixed list with `case`.
 #### `sky/command-injection`
 
 Untrusted data names the program of `Process.run` or `Process.command`, or
-reaches the arguments of a shell (`sh`, `bash`, `cmd`, `powershell` and the
-others, through `Process.run` or `Process.command … |> Process.withArgs`).
-An argument of a fixed program that is not a shell is not reported.
+reaches the arguments of a shell or a script interpreter (`sh`, `bash`,
+`cmd`, `powershell`, `python3`, `node`, `perl`, `ruby`, `php` and the others,
+by the base name of the program, through `Process.run` or
+`Process.command … |> Process.withArgs`). An argument of a fixed program that
+is not a shell or an interpreter is not reported.
 
 Fix: use a fixed program, do not run a shell, and give each value as its own
 argument.
@@ -120,7 +125,8 @@ an append, a remove, a copy, a rename, `mkdirAll`, `readDir`, `chmod`,
 `stat` and the others.
 
 Fix: `File.resolveWithin root name |> Task.andThen File.readFile`, or
-`Path.safeJoin root name`, or keep only the file name with `Path.base`.
+`Path.safeJoin root name`. `Path.base` is not enough: `Path.base ".."` is
+`..`.
 
 <a id="sky-ssrf"></a>
 #### `sky/ssrf`
@@ -167,7 +173,8 @@ before the call.
 <a id="sky-secret-in-log"></a>
 #### `sky/secret-in-log`
 
-The text of a secret (`Secret.reveal`) reaches a `Std.Log` call. A `Secret`
+The text of a secret (`Secret.reveal`) reaches a `Std.Log` call, or
+`Io.writeStdout` / `Io.writeStderr` (the log of a container). A `Secret`
 value itself prints as `<redacted>`, so logging it is safe.
 
 Fix: log the `Secret` or a fact about it (its length, a key id). Call
@@ -233,7 +240,9 @@ fixed db req =
 - The reason is required. A comment with no reason, with an unknown rule id,
   or that hides nothing does not count, and the report lists it.
 - A hidden finding is counted (`1 suppressed`) and left out of the SARIF
-  results. The SARIF run's `properties.suppressed` holds the count.
+  results. The SARIF run's `properties.suppressed` holds the count. So an
+  alert closes in code scanning when a comment hides it: review each new
+  suppression comment in the pull request, as you review the code.
 
 ## GitHub code scanning
 
@@ -247,11 +256,14 @@ The SARIF file follows SARIF 2.1.0 and GitHub's rules:
 - Each result has the fingerprint `partialFingerprints["skySecurity/v1"]`. It
   hashes the rule, the file, the definition, the text of the sink and of the
   source, and an occurrence number. It has no line number, so an alert keeps
-  its identity when lines move.
+  its identity when lines move. A rename of the definition, or an equal flow
+  added before it in the same definition, gives a new alert, and a
+  dismissal in GitHub does not carry over to it.
 - The category (`automationDetails.id`) is `sky-check-security/<project
   folder>/`, so two Sky projects in one repository do not replace each
   other's alerts.
-- A log holds at most 5,000 results. A larger count is noted in the run.
+- A log holds at most 5,000 results, the most severe first. A larger count
+  is noted in the run.
   A flow holds at most 100 steps.
 
 An example job, `.github/workflows/sky-security.yml`:
@@ -281,7 +293,9 @@ jobs:
       # Exit 1 (findings) still uploads. Exit 2 (no report) fails the job.
       - name: Security check
         run: sky check --security --format sarif --out sky-security.sarif || [ $? -eq 1 ]
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      # A pull request from a fork has a read-only token, so it cannot upload.
+      - if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: sky-security.sarif
 ```

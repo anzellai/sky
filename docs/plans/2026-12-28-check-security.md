@@ -353,3 +353,15 @@ The tests are written with the code, each rule test first.
   template (Type, Goal, Facts, Design, Risks and rollback, Tests, Done
   criteria). The content is the one approved in round 2. It needs a new
   design review under 1.2.
+- 2026-12-29: design review under PIV 1.2: APPROVE (0 blocker, 5 major, 9
+  minor), recorded with `piv record design`. Fixed in code: a stdlib sink
+  partly applied (a `let` name, or an argument of a stdlib function); script
+  interpreters and program paths for `sky/command-injection`;
+  `Io.writeStdout` / `Io.writeStderr` for `sky/secret-in-log` (and `Io` in
+  the catalogue test); the corpus test names its consumer and says how to
+  update it; the SARIF log keeps the most severe results first and no longer
+  writes the local checkout path; `Path.base` is no longer a sanitiser. Docs:
+  fingerprints after a rename, the suppression record in code scanning, the
+  fork guard on the upload step. Kept and left to the owner: suppressed
+  results stay out of the SARIF results (M3), and the gitleaks allowlist
+  pattern (an R2 change).

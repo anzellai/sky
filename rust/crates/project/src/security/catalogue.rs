@@ -80,7 +80,7 @@ pub const RULES: &[Rule] = &[
                folder you meant.",
         help: "Resolve the path inside a fixed folder first: \
                `File.resolveWithin root name |> Task.andThen File.readFile`, or \
-               `Path.safeJoin root name`. Use `Path.base` to keep only the file name.",
+               `Path.safeJoin root name`.",
     },
     Rule {
         id: SSRF,
@@ -219,25 +219,35 @@ const fn sink(
     }
 }
 
-/// The programs that read their arguments as a script.
+/// The programs that read an argument as a script: shells and script
+/// interpreters (`sh -c`, `python3 -c`, `node -e`). Compared by the base
+/// name of the program, so `/usr/local/bin/bash` is `bash`.
 pub const SHELLS: &[&str] = &[
     "sh",
     "bash",
     "zsh",
     "dash",
     "ksh",
+    "mksh",
     "fish",
-    "/bin/sh",
-    "/bin/bash",
-    "/bin/zsh",
-    "/usr/bin/sh",
-    "/usr/bin/bash",
-    "/usr/bin/env",
+    "csh",
+    "tcsh",
+    "env",
     "cmd",
     "cmd.exe",
     "powershell",
     "powershell.exe",
     "pwsh",
+    "python",
+    "python3",
+    "node",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "deno",
+    "bun",
+    "osascript",
 ];
 
 /// The stdlib sinks.
@@ -456,12 +466,26 @@ pub const SINKS: &[Sink] = &[
     sink(SECRET_IN_LOG, "Std.Log", "infoWith", 1, "the log fields"),
     sink(SECRET_IN_LOG, "Std.Log", "warnWith", 1, "the log fields"),
     sink(SECRET_IN_LOG, "Std.Log", "errorWith", 1, "the log fields"),
+    // Standard output and error are the log of a container.
+    sink(
+        SECRET_IN_LOG,
+        "Sky.Core.Io",
+        "writeStdout",
+        0,
+        "standard output",
+    ),
+    sink(
+        SECRET_IN_LOG,
+        "Sky.Core.Io",
+        "writeStderr",
+        0,
+        "standard error",
+    ),
 ];
 
 /// Calls whose result is safe whatever their input.
 pub const SANITISERS: &[(&str, &str)] = &[
     ("Sky.Core.Path", "safeJoin"),
-    ("Sky.Core.Path", "base"),
     ("Sky.Core.File", "resolveWithin"),
     ("Sky.Core.String", "htmlEscape"),
     ("Std.Html", "escapeHtml"),

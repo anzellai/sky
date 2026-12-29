@@ -136,6 +136,9 @@ struct Cx<'b> {
     letfns: HashMap<LocalId, LetFn>,
     /// The body of each plain `let` binder, to read a command literal.
     let_bodies: HashMap<LocalId, ExprId>,
+    /// A `let` name bound to a stdlib function partly applied
+    /// (`run = Db.execRaw db`): its head and arguments.
+    partials: HashMap<LocalId, (ExprId, String, String, Vec<ExprId>)>,
     summary: Summary,
     /// The definition references `Http.publicOnly`.
     public_only: bool,
@@ -385,6 +388,7 @@ impl<'a> Engine<'a> {
             env: HashMap::new(),
             letfns: HashMap::new(),
             let_bodies: HashMap::new(),
+            partials: HashMap::new(),
             summary: Summary::default(),
             public_only,
             depth: 0,
@@ -616,8 +620,12 @@ impl<'a> Engine<'a> {
                     match d.pat {
                         Some(p) => self.bind(cx, p, &t),
                         None => {
+                            let partial = self.partial_stdlib(cx, d.body);
                             for (_, l) in &d.binders {
                                 cx.let_bodies.insert(*l, d.body);
+                                if let Some(p) = &partial {
+                                    cx.partials.insert(*l, p.clone());
+                                }
                                 let keep = cx.types.local(*l).is_none_or(|ty| carries(&ty));
                                 let entry = cx.env.entry(*l).or_default();
                                 if keep {
@@ -724,18 +732,22 @@ impl<'a> Engine<'a> {
                 }
                 let module = self.db.module_name(loc.module).to_string();
                 let name = loc.name.as_str().to_string();
-                self.stdlib_call(cx, e, head, &module, &name, args)
+                self.stdlib_call(cx, e, head, (&module, &name), args, &[])
             }
             Expr::Var(Res::Kernel { module, func }) => {
-                self.stdlib_call(cx, e, head, module.as_str(), func.as_str(), args)
+                self.stdlib_call(cx, e, head, (module.as_str(), func.as_str()), args, &[])
             }
             Expr::Var(Res::BindAndThen) => {
-                self.stdlib_call(cx, e, head, "Sky.Core.Task", "andThen", args)
+                self.stdlib_call(cx, e, head, ("Sky.Core.Task", "andThen"), args, &[])
             }
             Expr::Var(Res::Foreign { package, name }) => {
                 self.ffi_call(cx, head, package.as_str(), name.as_str(), args)
             }
             Expr::Var(Res::Local(l)) => {
+                if let Some((h, m, n, mut first)) = cx.partials.get(&l).cloned() {
+                    first.extend(args.iter().copied());
+                    return self.stdlib_call(cx, e, h, (&m, &n), &first, &[]);
+                }
                 if let Some(f) = cx.letfns.get(&l).cloned() {
                     let taints: Vec<Taint> = args.iter().map(|a| self.eval(cx, *a)).collect();
                     if cx.depth >= MAX_INLINE {
@@ -832,17 +844,18 @@ impl<'a> Engine<'a> {
         cx: &mut Cx,
         e: ExprId,
         head: ExprId,
-        module: &str,
-        name: &str,
+        callee: (&str, &str),
         args: &[ExprId],
+        extra: &[Taint],
     ) -> Taint {
+        let (module, name) = callee;
         let body = cx.body;
         // The value arguments first. A function argument runs with their
         // taint.
         let mut taints: Vec<Option<Taint>> = vec![None; args.len()];
         let mut values = Taint::new();
         for (i, a) in args.iter().enumerate() {
-            if self.is_function_arg(body, *a) {
+            if self.is_function_arg(cx, *a) {
                 continue;
             }
             let t = self.eval(cx, *a);
@@ -877,12 +890,21 @@ impl<'a> Engine<'a> {
                     let range = body.expr_span(*a).map(|s| s.range).unwrap_or((0, 0));
                     self.apply_summary(cx, d, &given, range, &label)
                 }
-                _ => self.eval(cx, *a),
+                _ => match self.partial_stdlib(cx, *a) {
+                    // A stdlib function partly applied (`List.map (Db.execRaw
+                    // db) xs`): it runs with the other arguments' taint as
+                    // its missing argument.
+                    Some((h, m, n, hargs)) => {
+                        self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[values.clone()])
+                    }
+                    None => self.eval(cx, *a),
+                },
             };
             results.extend(r.iter().copied());
             taints[i] = Some(r);
         }
-        let taints: Vec<Taint> = taints.into_iter().map(Option::unwrap_or_default).collect();
+        let mut taints: Vec<Taint> = taints.into_iter().map(Option::unwrap_or_default).collect();
+        taints.extend(extra.iter().cloned());
 
         // Sinks.
         let sinks: Vec<Sink> = self
@@ -940,7 +962,8 @@ impl<'a> Engine<'a> {
 
     /// An argument that is a function: a lambda, or a project definition
     /// with parameters. It runs with the other arguments' taint.
-    fn is_function_arg(&self, body: &Body, a: ExprId) -> bool {
+    fn is_function_arg(&self, cx: &Cx, a: ExprId) -> bool {
+        let body = cx.body;
         match &body.exprs[a] {
             Expr::Lambda { .. } => true,
             Expr::Var(Res::Def(d)) => self.db.def_loc(*d).is_some_and(|l| {
@@ -950,7 +973,38 @@ impl<'a> Engine<'a> {
                         .elaborated_body_of(l.module, *d)
                         .is_some_and(|b| !b.params.is_empty())
             }),
-            _ => false,
+            _ => self.partial_stdlib(cx, a).is_some(),
+        }
+    }
+
+    /// `(head, module, name, args)` when `e` is a stdlib function applied to
+    /// fewer arguments than it takes (its type is a function).
+    fn partial_stdlib(&self, cx: &Cx, e: ExprId) -> Option<(ExprId, String, String, Vec<ExprId>)> {
+        if !matches!(cx.types.expr(e), Some(Ty::Fun(..))) {
+            return None;
+        }
+        let (head, args) = flatten(cx.body, e)?;
+        let (m, n) = self.stdlib_ref(cx.body, head)?;
+        Some((head, m, n, args))
+    }
+
+    /// `(module, name)` of a stdlib reference.
+    fn stdlib_ref(&self, body: &Body, head: ExprId) -> Option<(String, String)> {
+        match &body.exprs[head] {
+            Expr::Var(Res::Def(d)) => {
+                let l = self.db.def_loc(*d)?;
+                if self.project.contains(&l.module) {
+                    return None;
+                }
+                Some((
+                    self.db.module_name(l.module).to_string(),
+                    l.name.as_str().to_string(),
+                ))
+            }
+            Expr::Var(Res::Kernel { module, func }) => {
+                Some((module.as_str().to_string(), func.as_str().to_string()))
+            }
+            _ => None,
         }
     }
 
@@ -1202,7 +1256,8 @@ fn capitalise(s: &str) -> String {
 }
 
 fn is_shell(lit: &str) -> bool {
-    catalogue::SHELLS.contains(&lit.trim())
+    let base = lit.trim().rsplit(['/', '\\']).next().unwrap_or("");
+    catalogue::SHELLS.contains(&base.to_ascii_lowercase().as_str())
 }
 
 /// `(head, args)` of a call, with pipes and nested calls flattened:

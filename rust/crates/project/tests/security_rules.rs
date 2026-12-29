@@ -869,6 +869,7 @@ fn catalogue_classes_every_string_function_of_the_dangerous_modules() {
         ("Std.Db", "Std/Db.sky"),
         ("Sky.Http.Server", "Sky/Http/Server.sky"),
         ("Sky.Core.WebSocket", "Sky/Core/WebSocket.sky"),
+        ("Sky.Core.Io", "Sky/Core/Io.sky"),
     ];
     let mut unclassed = Vec::new();
     let mut seen_safe = Vec::new();
@@ -910,4 +911,30 @@ fn catalogue_classes_every_string_function_of_the_dangerous_modules() {
             );
         }
     }
+}
+
+/// A stdlib sink partly applied: bound to a `let` name, or given to a stdlib
+/// function. A script interpreter named by a path. Standard error as a log.
+/// `Path.base` is no sanitiser (`Path.base ".."` is `..`).
+#[test]
+fn partial_sinks_interpreters_stdio_and_path_base() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        run = Db.execRaw db -- expect sky/sql-injection
+        _ = List.map (Db.query db) [ req.body ] -- expect sky/sql-injection
+    in
+    run req.body
+        |> Task.andThen (\_ -> Process.run "/usr/local/bin/python3" [ "-c", req.body ]) -- expect sky/command-injection
+        |> Task.andThen (\_ -> Process.run "git" [ "log", req.body ])
+        |> Task.andThen (\_ -> Io.writeStderr (Secret.reveal (Secret.fromEnv "K"))) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> File.remove ("/srv/files/" ++ Path.base req.body)) -- expect sky/path-traversal
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Sky.Core.Io as Io\nimport Sky.Core.List as List\n",
+    );
+    check("partials", &src);
 }
