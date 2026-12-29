@@ -3899,6 +3899,8 @@ fn the_tier_budget_script_holds_warm_jobs_to_the_warm_ceiling() {
             .env("T1_GRACE_PERCENT", &grace)
             .env("SETUP_INDEPENDENT_JOBS", "test-sky test-rest")
             .env("COLD_JOBS", cold_jobs)
+            .env("CHECKOUT_MAX_SECONDS", env("CHECKOUT_MAX_SECONDS"))
+            .env("CHECKOUT_WARN_SECONDS", env("CHECKOUT_WARN_SECONDS"))
             .env_remove("T1_COLD_CEILING_SECONDS")
             .env_remove("MACOS_JOBS");
         if let Some(c) = cold_ceiling {
@@ -4103,6 +4105,7 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
             .env("SETUP_INDEPENDENT_JOBS", "repro-2")
             .env("COLD_JOBS", "")
             .env("CHECKOUT_MAX_SECONDS", "200")
+            .env("CHECKOUT_WARN_SECONDS", "60")
             .env_remove("T1_COLD_CEILING_SECONDS")
             .env_remove("MACOS_JOBS")
             .output()
@@ -4112,6 +4115,69 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
         !out.status.success(),
         "checkout time past CHECKOUT_MAX_SECONDS must be charged:\n{}",
         String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #523 review: the checkout bounds have no default. A workflow that does not
+/// set `CHECKOUT_MAX_SECONDS` (or `CHECKOUT_WARN_SECONDS`) once ran on a
+/// silent 600 s, twice the 300 s rust-ci.yml chose. A missing, empty or
+/// non-numeric bound must fail loudly and name the variable.
+#[test]
+fn the_tier_budget_refuses_a_missing_checkout_bound() {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let script = root.join("scripts/ci/assert-tier-budget.sh");
+    let dir = std::env::temp_dir().join(format!("sky-tier-bound-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("jobs.json");
+    let payload = serde_json::json!({ "jobs": [
+        { "name": "setup", "started_at": "2026-01-01T00:00:00Z", "completed_at": "2026-01-01T00:00:20Z" },
+        { "name": "test-sky", "started_at": "2026-01-01T00:00:00Z", "completed_at": "2026-01-01T00:01:40Z" }
+    ]});
+    std::fs::write(&path, payload.to_string()).unwrap();
+    let run = |max: Option<&str>, warn: Option<&str>| {
+        let mut cmd = std::process::Command::new("bash");
+        cmd.arg(&script)
+            .arg(&path)
+            .env("T1_CEILING_SECONDS", "900")
+            .env("T1_GRACE_PERCENT", "10")
+            .env("SETUP_INDEPENDENT_JOBS", "test-sky")
+            .env("COLD_JOBS", "")
+            .env_remove("CHECKOUT_MAX_SECONDS")
+            .env_remove("CHECKOUT_WARN_SECONDS")
+            .env_remove("T1_COLD_CEILING_SECONDS")
+            .env_remove("MACOS_JOBS");
+        if let Some(v) = max {
+            cmd.env("CHECKOUT_MAX_SECONDS", v);
+        }
+        if let Some(v) = warn {
+            cmd.env("CHECKOUT_WARN_SECONDS", v);
+        }
+        let out = cmd.output().expect("run bash");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    };
+    let (ok, text) = run(Some("300"), Some("60"));
+    assert!(ok, "a run with both bounds set must pass:\n{text}");
+    for (label, max, warn, key) in [
+        ("no max", None, Some("60"), "CHECKOUT_MAX_SECONDS"),
+        ("empty max", Some(""), Some("60"), "CHECKOUT_MAX_SECONDS"),
+        ("no warn", Some("300"), None, "CHECKOUT_WARN_SECONDS"),
+    ] {
+        let (ok, text) = run(max, warn);
+        assert!(
+            !ok && text.contains(&format!("{key} is not set")),
+            "{label}: a missing bound must fail and name {key}:\n{text}"
+        );
+    }
+    let (ok, text) = run(Some("5m"), Some("60"));
+    assert!(
+        !ok && text.contains("CHECKOUT_MAX_SECONDS must be a whole number"),
+        "a non-numeric bound must be refused:\n{text}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

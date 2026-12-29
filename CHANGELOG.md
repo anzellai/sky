@@ -16,7 +16,24 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.2 — pgx SQL injection fixes, Std.Config arrays of tables and nullable (2026-12-29)
+
+### Security
+
+- **pgx v5.14.1 closes two SQL injections that reach every Sky app on
+  PostgreSQL (#530).** Sky runs every app database on pgx's simple protocol,
+  where pgx itself puts each argument into the SQL text. Its sanitizer
+  misread an unquoted identifier that ends in `$$` or `e'`
+  (GHSA-xj8m-whmx-jxhc) and an `E''` string that goes on to the next line
+  (GHSA-m6r9-8553-h4xj), so a crafted argument could change the statement.
+  pgx v5.14.0 fixed the first and v5.14.1 the second, so Sky takes
+  v5.14.1. A live PostgreSQL test sends each case through `Db.connect`.
+  Rebuild your app with this release: the fix is in the runtime your binary
+  links.
+- **`sslmode=verify-ca` with no `sslrootcert=` checks the host name
+  (GHSA-w722-7wvf-5whx, #530).** pgx accepted any publicly trusted
+  certificate for any host, and Sky reported the connection as verified TLS.
+  See Migration below.
 
 ### Fixed
 
@@ -68,6 +85,25 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `a` present and `b` missing is now an `Err`; write
   `Config.nullable (Config.at [ "a", "b" ] dec)` when both may be missing.
   See `docs/migration/v0.35.md`.
+- **PostgreSQL: `sslmode=verify-ca` with the system trust roots checks the
+  host name (#530).** With no `sslrootcert=`, pgx accepted any publicly
+  trusted certificate, issued for any host, so a connection Sky reported as
+  verified TLS could reach another server (GHSA-w722-7wvf-5whx). pgx v5.14.1
+  checks the host name in this case. A deploy whose server certificate does
+  not name the host in its URL now fails to connect. Fix it with
+  `sslrootcert=/path/ca.pem` for the CA that issued the certificate (then
+  `verify-ca` checks the chain only), or connect by a host name the
+  certificate names. See `docs/migration/v0.35.md`.
+
+### Under the hood
+
+- **Compiler crates are current (#530):** salsa 0.29.0, serde-saphyr 3.2.0,
+  pulldown-cmark 0.13.6, nix 0.32.0 and base64 0.23.1. The workflow YAML
+  reader now refuses an integer too long for a float (it was rounded), and a
+  test pins it. Rendered Markdown and parsed workflows are unchanged.
+- **go-redis stays at v9.21.0 (#529).** v9.22 and later raise the compile of
+  the go-redis package from 0.93 GB to 1.64 GB peak memory for every Sky app,
+  and no advisory names v9.21.0. Dependabot skips the held range.
 
 ### CI and tooling
 
@@ -75,7 +111,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   fetch from GitHub that stalled for 406 s failed `ci-green` on a job whose
   own work fitted the ceiling. `assert-tier-budget.sh` now measures each job
   without its `actions/checkout` step, as it already leaves out queue time,
-  up to 600 s per job: checkout time past that is charged. A checkout over
+  up to `CHECKOUT_MAX_SECONDS` (300 s in `rust-ci.yml`) per job: checkout
+  time past that is charged. The script has no default for that bound or for
+  `CHECKOUT_WARN_SECONDS`: a workflow that does not set one fails and names
+  it, where it once ran on a silent 600 s. A checkout over
   60 s is named in a warning, and a test refuses a step named like a
   checkout and a checkout of another repository or with LFS. The ceiling is
   unchanged.
