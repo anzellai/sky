@@ -122,7 +122,8 @@ argument.
 
 Untrusted data reaches the path of a `Sky.Core.File` call: a read, a write,
 an append, a remove, a copy, a rename, `mkdirAll`, `readDir`, `chmod`,
-`stat` and the others.
+`stat` and the others, and of `Csv.parseStreamFromFile` and
+`Config.loadFromFile`.
 
 Fix: `File.resolveWithin root name |> Task.andThen File.readFile`, or
 `Path.safeJoin root name`. `Path.base` is not enough: `Path.base ".."` is

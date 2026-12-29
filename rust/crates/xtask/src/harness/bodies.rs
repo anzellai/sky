@@ -1582,10 +1582,12 @@ pub fn apps_ffi_scale(ctx: &GateCtx) -> GateOutcome {
 
 /// Member B: Relay, the headless HTTP/SSE/WebSocket gateway.
 ///
-/// Twelve: build, artifact, no bind-position literal, readiness, `/health`
+/// Sixteen: build, artifact, no bind-position literal, readiness, `/health`
 /// status, `/health` identity, unauthenticated 401, authenticated 200, first
-/// request served, limiter engaged, CORS header, port released.
-pub const APPS_RELAY_EXPECTED: u64 = 12;
+/// request served, limiter engaged, CORS header, the default `/api/fetch`
+/// served, a caller URL to a private address refused, a file in `imports/`
+/// read, a path out of `imports/` refused, port released.
+pub const APPS_RELAY_EXPECTED: u64 = 16;
 
 /// Build Relay, run it on a harness-chosen port, and assert what it *did*.
 ///
@@ -1771,6 +1773,65 @@ pub fn apps_relay(ctx: &GateCtx) -> GateOutcome {
         ),
     }
 
+    // Outbound fetch (SSRF). The default target is the relay's own loopback
+    // `/upstream` and must be served; a URL the CALLER names that points at a
+    // private address must be refused (`Http.publicOnly`). Asserting only the
+    // refusal would pass an app whose fetch is broken altogether.
+    match layer2::get(port, "/api/fetch") {
+        Ok(r) => check!(
+            r.status == 200 && r.body.contains("relay-upstream"),
+            "GET /api/fetch: expected 200 from /upstream, got {}: {}",
+            r.status,
+            r.body.trim()
+        ),
+        Err(e) => {
+            a += 1;
+            fail.push(format!("GET /api/fetch: {e}"));
+        }
+    }
+    let private = format!("/api/fetch?url=http://127.0.0.1:{port}/upstream");
+    match layer2::get(port, &private) {
+        Ok(r) => check!(
+            r.status == 502 && r.body.contains("PermissionDenied"),
+            "GET {private}: a caller URL to a private address must be refused, got {}: {}",
+            r.status,
+            r.body.trim()
+        ),
+        Err(e) => {
+            a += 1;
+            fail.push(format!("GET {private}: {e}"));
+        }
+    }
+
+    // CSV import from a file (path traversal). A name inside `imports/` is
+    // read; a path that leads out of it is refused.
+    for (path, want_ok) in [
+        ("/api/import?file=sample.csv", true),
+        ("/api/import?file=../config/relay.toml", false),
+    ] {
+        match layer2::http(port, "POST", path, &[], Some(""), Duration::from_secs(15)) {
+            Ok(r) => check!(
+                if want_ok {
+                    r.status == 200 && r.body.contains("\"rows\":3")
+                } else {
+                    r.status == 400
+                },
+                "POST {path}: expected {}, got {}: {}",
+                if want_ok {
+                    "200 with 3 rows"
+                } else {
+                    "400 (refused)"
+                },
+                r.status,
+                r.body.trim()
+            ),
+            Err(e) => {
+                a += 1;
+                fail.push(format!("POST {path}: {e}"));
+            }
+        }
+    }
+
     // ---- teardown -------------------------------------------------------
     let down = srv.shutdown();
     check!(
@@ -1783,7 +1844,10 @@ pub fn apps_relay(ctx: &GateCtx) -> GateOutcome {
         GateOutcome::new(
             true,
             a,
-            format!("built + served on :{port}; auth, rate limit and CORS all asserted"),
+            format!(
+                "built + served on :{port}; auth, rate limit, CORS, fetch egress and \
+                 import paths all asserted"
+            ),
         )
     } else {
         GateOutcome::new(false, a, fail.join(" | "))

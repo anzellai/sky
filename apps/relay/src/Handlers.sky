@@ -42,6 +42,7 @@ import Sky.Core.String as String
 import Sky.Core.Task as Task
 import Sky.Core.Time as Time
 import Sky.Core.Http as Http
+import Sky.Core.File as File
 import Sky.Core.Error as Error exposing (Error)
 import Sky.Core.Secret as Secret exposing (Secret)
 import Sky.Http.Server as Server
@@ -522,9 +523,13 @@ importFromBody req =
                 status 400 (errorBody "csv.parse" e)
 
 
+-- `?file=` comes from the caller, so it is resolved inside `imports/`
+-- (`File.resolveWithin`): a path with `..`, an absolute path or a symlink
+-- that leads out of the folder is refused, so a caller cannot read another
+-- file of the server (path traversal).
 importFromFile : String -> Task Error Response
 importFromFile path =
-    Csv.parseStreamFromFile path
+    File.resolveWithin importRoot path |> Task.andThen Csv.parseStreamFromFile
         |> Task.andThen
                (\rows ->
                    ok
@@ -532,6 +537,13 @@ importFromFile path =
                            ++ String.fromInt (List.length rows)
                            ++ "}"))
         |> Task.onError (\e -> status 400 (errorBody "csv.stream" e))
+
+
+-- The only folder `/api/import?file=` reads from, relative to the
+-- working directory.
+importRoot : String
+importRoot =
+    "imports"
 
 
 -- ─── /api/broadcast — Std.PubSub ──────────────────────────────────

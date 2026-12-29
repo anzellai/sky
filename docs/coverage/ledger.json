@@ -323,7 +323,7 @@
       "tier": "T3"
     },
     "apps-relay": {
-      "expected_assertions": 12,
+      "expected_assertions": 16,
       "falsifier_mutation": "apps-relay.break-health-identity",
       "falsifier_proven": true,
       "summary": "member B — headless HTTP: auth refusal, rate limiting, CORS, asserted live",
@@ -21624,11 +21624,10 @@
           ]
         },
         "Sky.Core.Http": {
-          "count": 6,
+          "count": 5,
           "symbols": [
             "HttpEgress",
             "allowPrivate",
-            "publicOnly",
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
@@ -23169,8 +23168,8 @@
           ]
         }
       },
-      "count": 1023,
-      "pct_of_denominator": 28.3
+      "count": 1022,
+      "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23259,11 +23258,10 @@
           ]
         },
         "Sky.Core.Http": {
-          "count": 6,
+          "count": 5,
           "symbols": [
             "HttpEgress",
             "allowPrivate",
-            "publicOnly",
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
@@ -24940,7 +24938,7 @@
           ]
         }
       },
-      "count": 1145,
+      "count": 1144,
       "pct_of_denominator": 31.6
     }
   },
@@ -25040,8 +25038,8 @@
       "id": "apps:relay",
       "modules_imported": 26,
       "path": "apps/relay",
-      "refs_generous": 144,
-      "refs_qualified": 139,
+      "refs_generous": 146,
+      "refs_qualified": 141,
       "role": "Layer2",
       "sky_files": 4,
       "sky_toml_sections": [

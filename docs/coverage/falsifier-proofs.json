@@ -922,56 +922,79 @@
     },
     "apps-relay": {
       "baseline": {
-        "assertions": 12,
-        "elapsed_s": 8.032145323,
-        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+        "assertions": 16,
+        "elapsed_s": 7.047660042,
+        "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
-      "cold": true,
+      "cold": false,
       "evidence": [
         {
-          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
-          "mutated_assertions": 12,
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 16,
           "mutated_timed_out": false,
           "mutation": "apps-relay.break-health-identity",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 8.032145323,
-            "mutated": 7.757568178,
+            "baseline": 7.047660042,
+            "mutated": 3.537634125,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
         },
         {
-          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
-          "mutated_assertions": 12,
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 16,
+          "mutated_timed_out": false,
+          "mutation": "apps-relay.allow-private-fetch",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 7.047660042,
+            "mutated": 3.322787084,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 16,
+          "mutated_timed_out": false,
+          "mutation": "apps-relay.read-any-import-path",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 7.047660042,
+            "mutated": 3.353279917,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 16,
           "mutated_timed_out": false,
           "mutation": "apps-relay.disable-rate-limiting",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 8.032145323,
-            "mutated": 7.679888888,
+            "baseline": 7.047660042,
+            "mutated": 3.316433042,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
         }
       ],
-      "inputs_files": 545,
-      "inputs_hash": "7031c389562ef99963081ccfc86087546b34910a",
+      "inputs_files": 9,
+      "inputs_hash": "8addd0610f41b46aa65b4b8f1faf80d0429a2d29",
       "mutation": "apps-relay.break-health-identity",
       "mutations": [
         "apps-relay.break-health-identity",
+        "apps-relay.allow-private-fetch",
+        "apps-relay.read-any-import-path",
         "apps-relay.disable-rate-limiting"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "platform": "linux",
-      "proven_at_unix": 1798276601,
-      "reuse_digest": "a2dd60220b2ab5647f4f4fe73fca052a8df867eb",
-      "run": {
-        "attempt": 1,
-        "id": "51917648055",
-        "job": "gate-falsifiers-5"
-      },
+      "platform": "macos",
+      "proven_at_unix": 1798535275,
+      "reuse_digest": "c50a57835bedbc7c53707884480dbeba66edfc29",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "build-growth-linear": {
@@ -1057,27 +1080,27 @@
     "canary": {
       "baseline": {
         "assertions": 1,
-        "elapsed_s": 0.033771667,
-        "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24"
+        "elapsed_s": 0.0303025,
+        "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
-      "cold": true,
+      "cold": false,
       "evidence": [
         {
-          "env": "d02bd10119b75fc29b2a92e013c5d7b2c44a9a24",
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
           "mutated_assertions": 1,
           "mutated_timed_out": false,
           "mutation": "canary.noop",
           "observed": "VACUOUS",
           "phases_s": {
-            "baseline": 0.033771667,
-            "mutated": 0.136583041,
+            "baseline": 0.0303025,
+            "mutated": 0.028374042,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
         }
       ],
       "inputs_files": 2,
-      "inputs_hash": "ece4deeed43efb87efbec0fb10c51c1a517c600d",
+      "inputs_hash": "b6c97cc0c6e02891b1200f9735f93dc9f8bc0f85",
       "mutation": "canary.noop",
       "mutations": [
         "canary.noop"
@@ -1085,13 +1108,8 @@
       "observed": "VACUOUS",
       "outcome": "as-declared",
       "platform": "macos",
-      "proven_at_unix": 1798273761,
-      "reuse_digest": "79a87eaa4d660354ecd18a0e557d3665e5f5db32",
-      "run": {
-        "attempt": 1,
-        "id": "51917648055",
-        "job": "gate-ai-device-native"
-      },
+      "proven_at_unix": 1798535275,
+      "reuse_digest": "2eb9be3d890de06de17427ae33520511a6797b7f",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "cli-verbs": {

@@ -1273,6 +1273,28 @@ pub static GATES: &[Gate] = &[
                 },
             },
             Mutation {
+                id: "apps-relay.allow-private-fetch",
+                description: "drop `Http.publicOnly` from the request of a caller \
+                              URL; the refusal of a private address must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "apps/relay/src/Handlers.sky",
+                    from: "Http.defaultRequest given |> Http.publicOnly",
+                    to: "Http.defaultRequest given",
+                },
+            },
+            Mutation {
+                id: "apps-relay.read-any-import-path",
+                description: "read the caller's `?file=` path as given, without \
+                              `File.resolveWithin` in imports/; the import probes \
+                              (a name in imports/ read, a path out of it refused) \
+                              must go red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "apps/relay/src/Handlers.sky",
+                    from: "File.resolveWithin importRoot path",
+                    to: "Task.succeed path",
+                },
+            },
+            Mutation {
                 id: "apps-relay.disable-rate-limiting",
                 description: "raise the default bucket capacity far above the burst \
                               the gate sends, so the limiter never refuses; the \
