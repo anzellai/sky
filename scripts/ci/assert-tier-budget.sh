@@ -26,6 +26,20 @@
 # that it must not be charged to the budget. So this uses
 # `completed_at - started_at` per job.
 #
+# CHECKOUT IS NOT CHARGED (#523). Each job's `actions/checkout` step (REST step
+# name `Run actions/checkout@<sha>`) is a fetch from GitHub's git service, not
+# work this repository controls: the same shallow fetch takes a few seconds in
+# most runs and once took 406 s (rust-ci run 52306583132, `repro-2`) and failed
+# a commit whose own work was inside the ceiling. Like queue time, it is
+# subtracted from the job's elapsed, up to CHECKOUT_MAX_SECONDS (default 600)
+# per job: time past that bound is charged, so a checkout that grows slow for
+# this repository's own reasons still turns the budget red. It is never
+# silent: a checkout over CHECKOUT_WARN_SECONDS (default 60) is named in a
+# ::warning::, and every job prints its checkout time beside its charged time.
+# Only the unnamed `uses: actions/checkout@<pinned sha>` step of this
+# repository counts; workflows_parse.rs refuses a step NAMED like it and a
+# checkout of another repository or with LFS.
+#
 # Input: the run's jobs as GitHub's REST payload
 # (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`) on stdin or in $1.
 # Env: T1_CEILING_SECONDS, T1_GRACE_PERCENT, SETUP_JOB_NAME (default "setup").
@@ -98,13 +112,21 @@ else
   json=$(cat)
 fi
 
-# name<TAB>elapsed_seconds for every job that actually ran to completion.
-rows=$(printf '%s' "$json" | jq -r '
+checkout_warn="${CHECKOUT_WARN_SECONDS:-60}"
+checkout_max="${CHECKOUT_MAX_SECONDS:-600}"
+
+# name<TAB>charged_seconds<TAB>checkout_seconds for every job that actually
+# ran to completion. charged = elapsed - min(checkout, CHECKOUT_MAX_SECONDS).
+rows=$(printf '%s' "$json" | jq -r --argjson cmax "$checkout_max" '
+  def secs(a; b): (b | fromdateiso8601) - (a | fromdateiso8601);
   .jobs[]
   | select(.started_at != null and .completed_at != null)
-  | [ .name,
-      ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601))
-    ]
+  | ([ (.steps // [])[]
+       | select((.name // "") | startswith("Run actions/checkout@"))
+       | select(.started_at != null and .completed_at != null)
+       | secs(.started_at; .completed_at) ] | add // 0) as $co
+  | ([ $co, $cmax ] | min) as $free
+  | [ .name, (secs(.started_at; .completed_at) - $free), $co ]
   | @tsv
 ')
 
@@ -130,10 +152,13 @@ is_in() { # is_in <needle> <space-separated haystack>; a matrix leg `x (k)` is x
   return 1
 }
 
-echo "── per-job elapsed (completed_at - started_at) ──"
-while IFS=$'\t' read -r name secs; do
+echo "── per-job elapsed (completed_at - started_at - checkout) ──"
+while IFS=$'\t' read -r name secs co; do
   [ -n "$name" ] || continue
-  printf '  %-28s %6ss\n' "$name" "$secs"
+  printf '  %-28s %6ss  (checkout %ss, up to %ss not charged)\n' "$name" "$secs" "${co:-0}" "$checkout_max"
+  if [ "${co:-0}" -gt "$checkout_warn" ]; then
+    echo "::warning::${name}: actions/checkout took ${co}s (over ${checkout_warn}s); a fetch from GitHub's git service, up to ${checkout_max}s of it not charged to the tier budget (#523)" >&2
+  fi
   is_in "$name" "$ignore" && continue
   if is_in "$name" "$macos_jobs"; then
     # macOS jobs are budgeted separately (see macos_ceiling below), never
@@ -170,7 +195,7 @@ chain_label=""
 for pair in ${CHAIN_JOBS:-}; do
   before="${pair%%>*}"; after="${pair#*>}"
   b_secs=0; a_secs=0; seen_b=0
-  while IFS=$'\t' read -r name secs; do
+  while IFS=$'\t' read -r name secs _co; do
     [ -n "$name" ] || continue
     if [ "$name" = "$before" ]; then b_secs="$secs"; seen_b=1; fi
     if is_in "$name" "$after" && [ "$secs" -gt "$a_secs" ]; then a_secs="$secs"; fi

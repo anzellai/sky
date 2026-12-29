@@ -3,6 +3,8 @@ module ConfigConformanceTest exposing (main, tests)
 -- Behavioural conformance for Std.Config.dict and Std.Config.keyValuePairs
 -- (v0.34.4, #448): a table whose keys are not known in advance, in byte-wise
 -- key order, from TOML, YAML and JSON, as Json.Decode.dict / keyValuePairs.
+-- A TOML array of tables decodes with Config.list (v0.35.2, #505), and
+-- Config.nullable is Nothing only for an absent value (v0.35.2, #506).
 
 import Sky.Core.Dict as Dict
 import Sky.Core.Prelude exposing (..)
@@ -97,6 +99,44 @@ tests =
                           "a"
                           (Config.dict (Config.field "port" Config.int)))
                       |> Result.map Dict.toList))
+    , Test.test
+          "Config.list reads a TOML array of tables"
+          (\_ ->
+              Test.equal
+                  (Ok [ "a", "b" ])
+                  (Config.decodeToml
+                      "[[item]]\nname = \"a\"\n\n[[item]]\nname = \"b\"\n"
+                      (Config.field
+                          "item"
+                          (Config.list (Config.field "name" Config.string)))))
+    , Test.test
+          "Config.nullable is Nothing for a missing key and Just for a present one"
+          (\_ ->
+              let
+                  port = Config.nullable (Config.field "port" Config.int)
+              in
+                  Test.equal
+                      ( Ok Nothing, Ok (Just 8080) )
+                      ( Config.decodeToml "host = \"h\"\n" port
+                      , Config.decodeToml "port = 8080\n" port
+                      ))
+    , Test.test
+          "Config.nullable keeps the Err of a present value that does not decode"
+          (\_ ->
+              Test.equal
+                  ( Nothing, Nothing )
+                  ( Result.toMaybe
+                        (Config.decodeToml
+                            "port = \"eighty\"\n"
+                            (Config.nullable (Config.field "port" Config.int)))
+                  , Result.toMaybe
+                        (Config.decodeToml
+                            "[db]\nport = 1\n"
+                            (Config.nullable
+                                (Config.field
+                                    "db"
+                                    (Config.field "host" Config.string))))
+                  ))
     ]
 
 

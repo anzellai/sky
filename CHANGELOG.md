@@ -39,6 +39,46 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   composes its frame with no copy of the screen. A 100 megapixel resize takes
   about 0.3 s instead of 1.1 s. The input from #503 is a `FuzzImage` seed, so
   `go test` runs it on every change, under the race detector too.
+- **Std.Config: a TOML array of tables decodes as a list (#505).**
+  `Config.list` refused `[[item]]` as "expected array", because the TOML
+  reader gives an array of tables as a list of tables of another Go type.
+  It now decodes like any other array, at the top level and inside a table.
+- **Std.Ai.Train: the Unsloth lock takes the fixed transformers, datasets
+  and fsspec (#478).** unsloth 2026.12.17 allows them, so the lock moves to
+  unsloth 2026.12.17, transformers 5.27.1, datasets 5.2.0, fsspec 2026.9.0
+  and torch 2.16.0 (CUDA 13.2), and three advisory ignores are removed.
+  Pillow 13.0.0 has no fixed release yet, so its ignore stays until
+  2027-01-31.
+
+### Migration
+
+- **Std.Config: `Config.nullable` keeps the error of a present value
+  (#506).** `Config.nullable (Config.field "port" Config.int)` gave
+  `Ok Nothing` for `port = "eighty"`, so a wrong config value read as a
+  missing one. Only a missing or null value is `Nothing` now, as
+  `Json.Decode.Pipeline.optional` since v0.27.12, and a present value the
+  decoder refuses is an `Err` that names the key. A missing key is an `Err`
+  with the domain `"config"` and the code `"MissingKey"`. A key missing
+  inside a present key's value is an `Err`, not `Nothing`. The messages of
+  `Config.field` and `Config.list` refusals name the key or index and carry
+  the inner message as text, not the printed error value. The old answer was
+  a silent wrong answer, so this patch changes it: a config file that holds
+  a wrong value under `nullable` now fails to load and names the key. Fix the
+  value. `Config.nullable (Config.field "a" (Config.field "b" dec))` with
+  `a` present and `b` missing is now an `Err`; write
+  `Config.nullable (Config.at [ "a", "b" ] dec)` when both may be missing.
+  See `docs/migration/v0.35.md`.
+
+### CI and tooling
+
+- **The T1 tier budget does not charge a job's checkout (#523).** A shallow
+  fetch from GitHub that stalled for 406 s failed `ci-green` on a job whose
+  own work fitted the ceiling. `assert-tier-budget.sh` now measures each job
+  without its `actions/checkout` step, as it already leaves out queue time,
+  up to 600 s per job: checkout time past that is charged. A checkout over
+  60 s is named in a warning, and a test refuses a step named like a
+  checkout and a checkout of another repository or with LFS. The ceiling is
+  unchanged.
 
 ## v0.35.1 — Std.Watch drops a stale change of a deleted file, and a faster release check (2026-12-26)
 

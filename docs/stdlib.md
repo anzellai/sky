@@ -2491,6 +2491,26 @@ commands =
     Config.field "commands" (Config.dict Config.string)
 ```
 
+`Config.list` reads any array, a TOML array of tables (`[[item]]`)
+included (v0.35.2). `Config.nullable dec` is `Nothing` only when the value
+is absent: null, or a key `dec` reads at that level (`field` / `at`) is
+missing or null. A present value `dec` refuses is an `Err` naming the key
+(v0.35.2, as `Json.Decode.Pipeline.optional`), so a wrong config value is
+never read as a missing one.
+
+```elm
+-- [[item]]
+-- name = "a"
+items : Config.Decoder (List String)
+items =
+    Config.field "item" (Config.list (Config.field "name" Config.string))
+
+port : Config.Decoder (Maybe Int)
+port =
+    Config.nullable (Config.field "port" Config.int)
+-- no `port` key → Ok Nothing;  port = "eighty" → Err naming "port"
+```
+
 TOML via `BurntSushi/toml`, YAML via `gopkg.in/yaml.v3`, JSON via
 the stdlib `encoding/json`.
 

@@ -84,6 +84,16 @@ env:
   # T1_CEILING_SECONDS. Raise this only from a new measured cold run, with its
   # run id here; `workflows_parse` pins the value.
   T1_COLD_CEILING_SECONDS: '1200'
+  # A job's `actions/checkout` step is a fetch from GitHub's git service, so
+  # the tier budget leaves it out, like queue time (#523: a 406 s fetch stall
+  # in rust-ci run 52306583132 failed a commit whose own work fitted). At most
+  # CHECKOUT_MAX_SECONDS of it per job is left out; time past that is charged.
+  # A normal checkout takes under 20 s (full history under a minute), so 300 s
+  # is far above the measured runs and below half the tier. A checkout over
+  # CHECKOUT_WARN_SECONDS is named in a ::warning::. `workflows_parse` pins
+  # both values.
+  CHECKOUT_MAX_SECONDS: '300'
+  CHECKOUT_WARN_SECONDS: '60'
   # macOS jobs are budgeted SEPARATELY from the Linux T1 latency tier — GitHub's
   # macOS runners vary 2-3x for identical work (a determinism shard measured
   # 690s and 1534s in the SAME run), which is runner availability, not test
