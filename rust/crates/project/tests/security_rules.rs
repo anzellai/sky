@@ -1038,7 +1038,7 @@ const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
     ("Std.Ai.Cloud.Google", &["artifactExists", "bucketLocation", "cancelCustomJob", "createCustomJob", "createService", "deleteCustomJob", "deleteService", "ensureRepository", "getCustomJob", "getOperation", "getService", "grantInvoker", "idToken", "jobFailure", "listCustomJobs", "listServices", "logTail", "packDirectory", "patchService", "quota", "refused", "skus"],
         "Google Cloud API calls of the AI lifecycle, with names and buckets from the developer's configuration",
     ),
-    ("Std.Ai.Registry", &["allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "register", "registerDataset", "registerWith", "rollback", "trainedOn"], "the model registry in the app's configured folder or store"),
+    ("Std.Ai.Registry", &["resolve", "version", "allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "register", "registerDataset", "registerWith", "rollback", "trainedOn"], "the model registry in the app's configured folder or store; `resolve` and `version` look a name up by SQL with bound values"),
     ("Std.Ai.Pipeline", &["evalAgainst", "evalSuite", "evaluate", "freezeDataset", "pipeline", "promote", "runTask", "warmSlot"], "the AI lifecycle pipeline the developer declares"),
     ("Std.Ai.Train", &["baseFromReference", "decodeEvent", "inputsJson", "workflow"], "training runs in the configured runs folder"),
     ("Std.Ai.Store", &["configured", "fromUrl", "put"], "the artefact store at the configured URL or folder"),
@@ -1057,11 +1057,6 @@ const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
         "Std.Db",
         &["open"],
         "the database the operator configures (a DSN), not request data",
-    ),
-    (
-        "Std.Ai.Dataset",
-        &["load", "loadJson"],
-        "a frozen dataset version by its digest, inside a configured folder",
     ),
 ];
 

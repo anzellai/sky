@@ -167,3 +167,14 @@ This change is based on #538 (and so on #528). It targets `main`, because
   logger); record-alias parameters (O2), `Store.localPath` (O3), the fixed
   call list and SQL are written in Risks; the tier budget, the job scope of
   criterion 5 and fact 4 are corrected.
+- 2026-12-29: design review round 3: CHANGES (1 blocker, 3 major, 7 minor).
+  Fixed in code: `Ai.Dataset.load` and `loadJson` are path sinks (the
+  digest is joined into a path unchecked); `Registry.resolve` and `version`
+  are back in the safe list (they look the name up by SQL); a
+  `workflows_parse` assertion keeps `apps-relay` in a per-commit job that
+  `ci-green` needs (checked: removing it turns the test red). Not fixed, for
+  the owner: a reconciliation pass with no fan-in cut and a deeper call
+  depth (the reviewer's copy of the scan finds about 56 more kernels, among
+  them `Webview.url`), the one-level subpackage read, comment-aware header
+  reading, `List String` parameters, and O3 (`Store.localPath`). Three
+  rounds are spent, so by PIV the owner decides how to go on.

@@ -544,17 +544,17 @@ pub const SINKS: &[Sink] = &[
     ),
     sink(
         PATH_TRAVERSAL,
-        "Std.Ai.Registry",
-        "resolve",
+        "Std.Ai.Dataset",
+        "load",
         1,
-        "the model name",
+        "the version digest",
     ),
     sink(
         PATH_TRAVERSAL,
-        "Std.Ai.Registry",
-        "version",
+        "Std.Ai.Dataset",
+        "loadJson",
         1,
-        "the model name",
+        "the version digest",
     ),
     // The working folder of a child process.
     sink(
