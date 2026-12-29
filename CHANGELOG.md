@@ -93,7 +93,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   not name the host in its URL now fails to connect. Fix it with
   `sslrootcert=/path/ca.pem` for the CA that issued the certificate (then
   `verify-ca` checks the chain only), or connect by a host name the
-  certificate names. See `docs/migration/v0.35.md`.
+  certificate names. A root certificate from `PGSSLROOTCERT` or
+  `~/.postgresql/root.crt` counts as `sslrootcert=`, so such a deploy is
+  unchanged. See `docs/migration/v0.35.md`.
 
 ### Under the hood
 
