@@ -3998,6 +3998,13 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
         .parse()
         .unwrap();
     let allowed = warm * (100 + grace) / 100;
+    // The bound the workflow sets. Passed explicitly: CI exports the
+    // workflow env into this test's own environment.
+    let cmax: u64 = doc["env"]["CHECKOUT_MAX_SECONDS"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let dir = std::env::temp_dir().join(format!("sky-tier-checkout-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let iso = |s: u64| {
@@ -4029,6 +4036,8 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
             .env("T1_GRACE_PERCENT", grace.to_string())
             .env("SETUP_INDEPENDENT_JOBS", "repro-2")
             .env("COLD_JOBS", "")
+            .env("CHECKOUT_MAX_SECONDS", cmax.to_string())
+            .env("CHECKOUT_WARN_SECONDS", "60")
             .env_remove("T1_COLD_CEILING_SECONDS")
             .env_remove("MACOS_JOBS")
             .output()
@@ -4040,8 +4049,9 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
         );
         (out.status.success(), text)
     };
-    // The job's own work fits; with the stall the job's elapsed does not.
-    let own = allowed - 10;
+    // The job's own work, plus the stall time past the bound, fits; with the
+    // whole stall the job's elapsed does not.
+    let own = allowed - 10 - 406u64.saturating_sub(cmax);
     assert!(
         1 + 406 + own > allowed,
         "the fixture must exceed the ceiling with the stall"
@@ -4060,9 +4070,9 @@ fn the_tier_budget_does_not_charge_a_checkout_stall() {
         !ok && text.contains("T1 TIER BUDGET EXCEEDED"),
         "a job whose own work is over the ceiling must still fail:\n{text}"
     );
-    // Past CHECKOUT_MAX_SECONDS (600) the checkout is charged again: with a
-    // 406 s checkout and a 200 s bound, 206 s more is charged than without
-    // the bound, which takes `own = allowed - 10` over the ceiling.
+    // Past CHECKOUT_MAX_SECONDS the checkout is charged again: with a 406 s
+    // checkout and a 200 s bound, 206 s is charged, which takes `own` over
+    // the ceiling.
     let out = {
         let total = 1 + 406 + own;
         let payload = serde_json::json!({ "jobs": [
