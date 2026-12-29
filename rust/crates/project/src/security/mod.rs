@@ -19,6 +19,7 @@
 //! * Suppression comments ([`suppress`]) with a required reason.
 
 pub mod catalogue;
+pub mod effects;
 mod engine;
 mod secrets;
 mod suppress;

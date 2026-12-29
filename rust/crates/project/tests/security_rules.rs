@@ -999,3 +999,126 @@ handle db req =
     .replace("import Std.Log as Log\n", "import Std.Log as Log\nimport Std.Csv as Csv\n");
     check("alias", &src);
 }
+
+// ── Every effectful stdlib function is classed ──────────────────────────────
+
+/// Exposed stdlib functions that take a `String` and reach the file system,
+/// a child process or the network (`project::security::effects`), but are
+/// not sinks, each with the reason. `"*"` classes a whole module. A new such
+/// function fails `every_effectful_stdlib_function_is_classed` until it is a
+/// sink in catalogue.rs or listed here.
+const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
+    (
+        "Sky.Core.Crypto",
+        &["chacha20Poly1305Open", "chacha20Poly1305Seal", "xchacha20Poly1305Open", "xchacha20Poly1305Seal"],
+        "pure AEAD in memory; the detector reaches a file call through a Go helper it shares",
+    ),
+    (
+        "Sky.Core.File",
+        &["tempFile", "tempDir"],
+        "a name pattern in the system temporary folder; Go refuses a path separator in it",
+    ),
+    ("Sky.Core.Http", &["parseQuery"], "parses text in memory; no request is made"),
+    (
+        "Sky.Core.Process",
+        &["write"],
+        "standard input of a process the code already started; data, not a command",
+    ),
+    (
+        "Sky.Core.WebSocket",
+        &["send", "sendBinary", "closeWithCode"],
+        "a message on a connection whose URL `connect` or `defaultCfg` named",
+    ),
+    ("Sky.Test", &["writeJsonReport"], "the test runner's report, written by `sky test`"),
+    ("Std.Analytics", &["erase"], "erases the events of one subject key in the app's own store"),
+    (
+        "Std.Html.Attributes",
+        &["step"],
+        "an HTML attribute; the detector reaches a network call through a Go helper it shares",
+    ),
+    (
+        "Std.Spa",
+        &["getJson", "postJson", "rpc", "rpcHold", "rpcScrollHold", "rpcWith"],
+        "runs in the browser and calls a route of the same site",
+    ),
+    ("Std.Webview", &["bundled"], "the native shell's bundled build, chosen by the developer"),
+    (
+        "Std.Ai.Cloud.Google",
+        &["*"],
+        "Google Cloud API calls of the AI lifecycle, with names and buckets from the developer's configuration",
+    ),
+    ("Std.Ai.Registry", &["*"], "the model registry in the app's configured folder or store"),
+    ("Std.Ai.Pipeline", &["*"], "the AI lifecycle pipeline the developer declares"),
+    ("Std.Ai.Train", &["*"], "training runs in the configured runs folder"),
+    ("Std.Ai.Store", &["*"], "the artefact store at the configured URL or folder"),
+    ("Std.Ai.Device", &["*"], "on-device model slots the developer declares"),
+    ("Std.Ai.Endpoint", &["*"], "an AI endpoint slot from the developer's configuration"),
+    ("Std.Ai.Eval", &["*"], "evaluation suites the developer declares"),
+    (
+        "Std.Ai.Failure",
+        &["*"],
+        "builds an error value; the detector reaches a file call through a shared helper",
+    ),
+    ("Std.Ai.Local", &["*"], "local model slots the developer declares"),
+    ("Std.Ai.Provider", &["*"], "an AI provider base URL from the developer's configuration"),
+    ("Std.Ai.Serve", &["*"], "serving adapters the developer declares"),
+    ("Std.Ai.Trace", &["*"], "reads the training trace of a configured run"),
+    ("Std.Ai.Dataset.Synthetic", &["*"], "synthetic data generators the developer declares"),
+    (
+        "Std.Ai.Dataset",
+        &["load", "loadJson"],
+        "a frozen dataset version by its digest, inside a configured folder",
+    ),
+];
+
+#[test]
+fn every_effectful_stdlib_function_is_classed() {
+    let effects = project::security::effects::stdlib_effects(
+        &repo_root(),
+        &repo_root().join("examples/01-hello-world"),
+    )
+    .unwrap();
+    assert!(
+        effects.iter().filter(|e| e.string_param).count() > 50,
+        "the effect detector found too few functions: it is broken"
+    );
+    let mut unclassed = Vec::new();
+    let mut used = std::collections::BTreeSet::new();
+    for e in effects.iter().filter(|e| e.string_param) {
+        let (m, n) = (e.module.as_str(), e.name.as_str());
+        let sink = catalogue::SINKS
+            .iter()
+            .any(|s| s.module == m && s.name == n);
+        let clean = catalogue::SANITISERS
+            .iter()
+            .any(|(sm, sn)| *sm == m && *sn == n);
+        let safe = SAFE_EFFECTS
+            .iter()
+            .find(|(sm, names, _)| *sm == m && (names.contains(&n) || names.contains(&"*")));
+        if let Some((sm, names, _)) = safe {
+            let key = if names.contains(&n) {
+                n.to_string()
+            } else {
+                "*".to_string()
+            };
+            used.insert((*sm, key));
+        }
+        if !sink && !clean && safe.is_none() {
+            unclassed.push(format!("{m}.{n} {:?}", e.effects));
+        }
+    }
+    assert!(
+        unclassed.is_empty(),
+        "these stdlib functions take a String and reach files, processes or the network: class \
+         each as a sink (catalogue.rs) or as safe on purpose (SAFE_EFFECTS):\n  {}",
+        unclassed.join("\n  ")
+    );
+    for (m, names, _) in SAFE_EFFECTS {
+        for n in *names {
+            assert!(
+                used.contains(&(*m, n.to_string())),
+                "SAFE_EFFECTS lists {m}.{n}, but the detector does not flag it: remove the entry"
+            );
+        }
+    }
+}
