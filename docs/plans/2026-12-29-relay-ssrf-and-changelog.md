@@ -2,6 +2,9 @@
 
 Type: fix
 
+`piv` derives `feat` from the diff to `main` until #528 merges, because the
+diff holds #528's commits. The records are written for that type.
+
 ## Goal
 
 `sky check --security` (#528) found one real fault in this repository:
@@ -36,7 +39,7 @@ the merge, and record a new final review.
 3. `Http.publicOnly` refuses private, loopback and reserved addresses for one
    request, after DNS, at connect time. Command:
    `sed -n 207,222p sky-stdlib/Sky/Core/Http.sky`.
-4. No gate or test calls `/api/fetch`. The `apps-relay` harness gate calls
+4. Before this change, no gate or test called `/api/fetch`. The `apps-relay` harness gate calls
    `/health`, `/api/me`, `/api/token` and `/api/limited`. Command:
    `sed -n 1601,2000p rust/crates/xtask/src/harness/bodies.rs | grep -o 'layer2::[a-z_]*(port, "[^"]*"' | sort -u`.
 5. The link-check fault is fixed at its root in the PIV kit: anzellai/piv#15
@@ -47,7 +50,7 @@ the merge, and record a new final review.
    `git ls-remote https://github.com/anzellai/piv refs/heads/dist`.
 6. `main` has no `## Unreleased` section after the v0.35.2 release. Command:
    `git show origin/main:CHANGELOG.md | grep -n '^## ' | head -2`.
-7. `importFromFile` in `apps/relay/src/Handlers.sky` passes the caller's
+7. Before this change, `importFromFile` in `apps/relay/src/Handlers.sky` passed the caller's
    `?file=` to `Csv.parseStreamFromFile` unchecked, and
    `Csv.parseStreamFromFile` and `Config.loadFromFile` read a file by its
    path. Command: `grep -n '^importFromFile' -A3 apps/relay/src/Handlers.sky`
@@ -68,22 +71,29 @@ the merge, and record a new final review.
    sample file `apps/relay/imports/sample.csv` makes the good path testable.
 3. The catalogue of #528 gets `Std.Csv.parseStreamFromFile` and
    `Std.Config.loadFromFile` as `sky/path-traversal` sinks, and the catalogue
-   coverage test covers `Std.Csv`.
+   coverage test covers `Std.Csv`. The engine of #528 also follows a stdlib
+   function passed bare as a value (`Task.andThen File.readFile`): before,
+   that form hid every sink, and the fixed import code uses it.
 4. The `apps-relay` gate gets four probes: the default `/api/fetch` is
    served (200, `relay-upstream`); a caller URL to `127.0.0.1` is refused
-   (502, `PermissionDenied`); `?file=sample.csv` is read (200, 3 rows); a
-   path out of `imports/` is refused (400). Two new mutations prove them:
-   `apps-relay.allow-private-fetch` (drop `Http.publicOnly`) and
-   `apps-relay.read-any-import-path` (drop `File.resolveWithin`). Its
+   (502, `PermissionDenied`); `?file=sample.csv` is read (200, 3 rows, the
+   header row counted); a path out of `imports/` is refused (400 with
+   `PermissionDenied`, so an unparsable file does not pass for a refusal).
+   Three new mutations prove them: `apps-relay.allow-private-fetch` (drop
+   `Http.publicOnly`), `apps-relay.read-any-import-path` (read the path as
+   given) and `apps-relay.join-import-path` (join the path by text, so only
+   the refusal probe can go red). Its
    expected count goes from 12 to 16, and the proof ledger
    (`docs/coverage/falsifier-proofs.json`) and the coverage ledger are
    regenerated.
-5. The corpus test `rust/crates/project/tests/security_corpus.rs` loses its
+5. The corpus test also fails on any suppressed finding over `examples/` and
+   `apps/`, so a suppression comment cannot hide a finding from it.
+6. The corpus test `rust/crates/project/tests/security_corpus.rs` loses its
    one reviewed finding. Its list is now empty, so any finding over
    `examples/` and `apps/` fails it.
-6. `CHANGELOG.md` gets a `## Unreleased` section with `### Added` (the
+7. `CHANGELOG.md` gets a `## Unreleased` section with `### Added` (the
    `sky check --security` text from #528) and `### Fixed` (the relay).
-7. No change to the PIV kit here: the root fix is anzellai/piv#15. This
+8. No change to the PIV kit here: the root fix is anzellai/piv#15. This
    change proves it on the real file: `piv validate` passes with
    `CHANGELOG.md` changed.
 
@@ -97,8 +107,14 @@ the merge, and record a new final review.
 - A client of `/api/import?file=` that names a path outside `imports/` now
   gets a 400. No test or gate did this before.
 - The analysis sanitiser for `sky/ssrf` covers the whole definition (any
-  `Http.publicOnly` in it), as #528 documents. The runtime probes of the
-  gate, not the analysis, guard where `Http.publicOnly` sits.
+  `Http.publicOnly` in it), as #528 documents. On a pull request the corpus
+  test guards only that `Http.publicOnly` is in `fetch`, and that the import
+  path goes through `File.resolveWithin`. Where they sit is guarded only by
+  the runtime probes of the `apps-relay` gate, which run in `release.yml`
+  and the nightly (fact 8), not on each pull request.
+- The refusal of `?file=` names the resolved path, which shows the server's
+  working directory to the caller. Accepted for this test app, as the
+  address in the `?url=` refusal is.
 - The refusal message names the resolved private address. A caller can learn
   that an internal name resolves. Accepted for this test app.
 - `/api/fetch?url=` stays an open fetcher of public hosts. That is the
@@ -114,9 +130,12 @@ the merge, and record a new final review.
   removed (it then reports `("apps/relay", "sky/ssrf", "src/Handlers.sky",
   "Handlers.fetch")`). Command:
   `cd rust && cargo test -p project --test security_corpus`.
-- A flow case for the new sink: `Csv.parseStreamFromFile req.body` fires
-  `sky/path-traversal`, and `File.resolveWithin` before it does not. Command:
-  `cd rust && cargo test -p project --test security_rules csv_file_read_is_a_path_sink`.
+- A flow case for the new sinks, in both forms:
+  `Csv.parseStreamFromFile req.body`, `Task.andThen Csv.parseStreamFromFile`
+  and `Task.andThen File.readFile` after tainted data, and
+  `Config.loadFromFile req.body`, fire `sky/path-traversal`; after
+  `File.resolveWithin` neither the bare nor the lambda form fires. Command:
+  `cd rust && cargo test -p project --test security_rules file_readers_are_path_sinks_in_both_forms`.
 
 ## Done criteria
 
@@ -125,7 +144,7 @@ the merge, and record a new final review.
 2. `cd rust && cargo run -q -p sky -- check --security ../apps/relay` (a
    binary built from the head) exits 0.
 3. `cd rust && cargo run --release -q -p xtask -- harness --verify-falsifiers --only apps-relay`
-   passes: 16 assertions, and every declared mutation goes red.
+   passes: 16 assertions, and each of the five declared mutations goes red.
 4. `cd rust && cargo run --release -q -p xtask -- coverage-ledger --check`
    passes.
 5. `python3 -I piv.pyz validate` passes with `CHANGELOG.md` changed, after
@@ -142,3 +161,11 @@ the merge, and record a new final review.
   the base and merge order stated (major 1); the import path traversal
   fixed and the Csv and Config file readers made sinks (major 2); the README
   rows, the binary for criterion 2, the accepted risks.
+- 2026-12-29: design review round 2: CHANGES (2 blocker, 2 major, 6 minor).
+  Fixed: the import refusal probe asserts `PermissionDenied`, and a
+  join-by-text mutation proves it alone; the engine follows a bare stdlib
+  function passed as a value, with positive and negative flow cases in both
+  forms; `Config.loadFromFile` has a flow case; the corpus test refuses
+  suppressed findings; the only guards of where the fixes sit, and the path
+  in the refusal, are written in Risks; facts 4 and 7 read as the state
+  before the change.

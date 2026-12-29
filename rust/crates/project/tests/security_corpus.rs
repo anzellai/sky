@@ -59,6 +59,13 @@ fn examples_and_apps_have_only_reviewed_findings() {
             let r = project::security::analyse(&root, &d)
                 .unwrap_or_else(|e| panic!("{name}: the analysis failed: {e}"));
             analysed += 1;
+            // A suppression comment would hide a finding from this test, so
+            // none is allowed in the corpus without a change here.
+            assert!(
+                r.suppressed.is_empty(),
+                "{name}: {} finding(s) hidden by a suppression comment; review them",
+                r.suppressed.len()
+            );
             for f in r.findings {
                 got.push((name.clone(), f.rule.to_string(), f.loc.file, f.def));
             }

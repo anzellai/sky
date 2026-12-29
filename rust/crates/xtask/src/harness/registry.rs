@@ -1295,6 +1295,18 @@ pub static GATES: &[Gate] = &[
                 },
             },
             Mutation {
+                id: "apps-relay.join-import-path",
+                description: "join the caller's `?file=` onto imports/ by text \
+                              instead of `File.resolveWithin`; sample.csv is still \
+                              read, so only the refusal of a path out of imports/ \
+                              (PermissionDenied) can turn the gate red",
+                kind: MutationKind::ReplaceOnce {
+                    path: "apps/relay/src/Handlers.sky",
+                    from: "File.resolveWithin importRoot path",
+                    to: "Task.succeed (importRoot ++ \"/\" ++ path)",
+                },
+            },
+            Mutation {
                 id: "apps-relay.disable-rate-limiting",
                 description: "raise the default bucket capacity far above the burst \
                               the gate sends, so the limiter never refuses; the \

@@ -923,7 +923,7 @@
     "apps-relay": {
       "baseline": {
         "assertions": 16,
-        "elapsed_s": 7.047660042,
+        "elapsed_s": 4.369922875,
         "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
       "cold": false,
@@ -935,8 +935,8 @@
           "mutation": "apps-relay.break-health-identity",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 7.047660042,
-            "mutated": 3.537634125,
+            "baseline": 4.369922875,
+            "mutated": 3.356885958,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -948,8 +948,8 @@
           "mutation": "apps-relay.allow-private-fetch",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 7.047660042,
-            "mutated": 3.322787084,
+            "baseline": 4.369922875,
+            "mutated": 3.252024541,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -961,8 +961,21 @@
           "mutation": "apps-relay.read-any-import-path",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 7.047660042,
-            "mutated": 3.353279917,
+            "baseline": 4.369922875,
+            "mutated": 3.331847333,
+            "rebuild": 0.0,
+            "revert_rebuild": 0.0
+          }
+        },
+        {
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 16,
+          "mutated_timed_out": false,
+          "mutation": "apps-relay.join-import-path",
+          "observed": "PROVEN",
+          "phases_s": {
+            "baseline": 4.369922875,
+            "mutated": 3.738106834,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -974,27 +987,28 @@
           "mutation": "apps-relay.disable-rate-limiting",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 7.047660042,
-            "mutated": 3.316433042,
+            "baseline": 4.369922875,
+            "mutated": 3.503697958,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
         }
       ],
-      "inputs_files": 9,
-      "inputs_hash": "8addd0610f41b46aa65b4b8f1faf80d0429a2d29",
+      "inputs_files": 10,
+      "inputs_hash": "007523014ccb21320b2ae4262e9f85801b0891a3",
       "mutation": "apps-relay.break-health-identity",
       "mutations": [
         "apps-relay.break-health-identity",
         "apps-relay.allow-private-fetch",
         "apps-relay.read-any-import-path",
+        "apps-relay.join-import-path",
         "apps-relay.disable-rate-limiting"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
       "platform": "macos",
-      "proven_at_unix": 1798535275,
-      "reuse_digest": "c50a57835bedbc7c53707884480dbeba66edfc29",
+      "proven_at_unix": 1798536195,
+      "reuse_digest": "407303d75d0321eb3b2c000d03e13614e3a0daf1",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "build-growth-linear": {
@@ -1080,7 +1094,7 @@
     "canary": {
       "baseline": {
         "assertions": 1,
-        "elapsed_s": 0.0303025,
+        "elapsed_s": 0.025342,
         "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
       "cold": false,
@@ -1092,8 +1106,8 @@
           "mutation": "canary.noop",
           "observed": "VACUOUS",
           "phases_s": {
-            "baseline": 0.0303025,
-            "mutated": 0.028374042,
+            "baseline": 0.025342,
+            "mutated": 0.026534584,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -1108,8 +1122,8 @@
       "observed": "VACUOUS",
       "outcome": "as-declared",
       "platform": "macos",
-      "proven_at_unix": 1798535275,
-      "reuse_digest": "2eb9be3d890de06de17427ae33520511a6797b7f",
+      "proven_at_unix": 1798536195,
+      "reuse_digest": "5a24c7aa19ca99a93774f55f06885f0fb3c73d09",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "cli-verbs": {

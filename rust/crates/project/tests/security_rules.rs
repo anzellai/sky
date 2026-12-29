@@ -951,17 +951,26 @@ handle db req =
     check("partials", &src);
 }
 
-/// File reads outside `Sky.Core.File`: `Csv.parseStreamFromFile` is a path
-/// sink, and `File.resolveWithin` before it clears the flow.
+/// File reads outside `Sky.Core.File`: `Csv.parseStreamFromFile` and
+/// `Config.loadFromFile` are path sinks, called directly or passed as a
+/// function value (`Task.andThen Csv.parseStreamFromFile`). `File.resolveWithin`
+/// before it clears the flow, in both forms.
 #[test]
-fn csv_file_read_is_a_path_sink() {
+fn file_readers_are_path_sinks_in_both_forms() {
     let src = server(
         r#"handle : Db -> Handler
 handle db req =
     Csv.parseStreamFromFile req.body -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen Csv.parseStreamFromFile) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Task.succeed req.body |> Task.andThen File.readFile) -- expect sky/path-traversal
+        |> Task.andThen (\_ -> Config.loadFromFile req.body Config.string) -- expect sky/path-traversal
         |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen Csv.parseStreamFromFile)
+        |> Task.andThen (\_ -> File.resolveWithin "imports" req.body |> Task.andThen (\p -> Csv.parseStreamFromFile p))
         |> Task.map (\_ -> Server.text "ok")"#,
     )
-    .replace("import Std.Log as Log\n", "import Std.Log as Log\nimport Std.Csv as Csv\n");
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Std.Csv as Csv\nimport Std.Config as Config\n",
+    );
     check("csv", &src);
 }

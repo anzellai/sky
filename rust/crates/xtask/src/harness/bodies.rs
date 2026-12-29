@@ -1804,7 +1804,9 @@ pub fn apps_relay(ctx: &GateCtx) -> GateOutcome {
     }
 
     // CSV import from a file (path traversal). A name inside `imports/` is
-    // read; a path that leads out of it is refused.
+    // read (3 rows: the header row counts); a path that leads out of it is
+    // refused by `File.resolveWithin` (`PermissionDenied`), not merely
+    // unparsable.
     for (path, want_ok) in [
         ("/api/import?file=sample.csv", true),
         ("/api/import?file=../config/relay.toml", false),
@@ -1814,13 +1816,13 @@ pub fn apps_relay(ctx: &GateCtx) -> GateOutcome {
                 if want_ok {
                     r.status == 200 && r.body.contains("\"rows\":3")
                 } else {
-                    r.status == 400
+                    r.status == 400 && r.body.contains("PermissionDenied")
                 },
                 "POST {path}: expected {}, got {}: {}",
                 if want_ok {
                     "200 with 3 rows"
                 } else {
-                    "400 (refused)"
+                    "400 with PermissionDenied"
                 },
                 r.status,
                 r.body.trim()
