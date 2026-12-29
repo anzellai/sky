@@ -50,7 +50,8 @@ state) bound as a SQL parameter as well, on SQLite and PostgreSQL, with an
 `Err` that names this page. So a shape the check does not see fails loudly
 and writes nothing: a helper bound in a `let`, a partial application
 (`List.map (Db.exec db sql) lists`), a point-free helper
-(`run db = Db.exec db "…"`), a list built by a generic function, and a
+(`run db = Db.exec db "…"`), helpers that call each other in a cycle, a
+list built by a generic function, and a
 `Std.Db.Table` row record with a `Secret` field.
 
 ## How to fix it

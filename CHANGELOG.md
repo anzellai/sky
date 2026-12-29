@@ -84,9 +84,9 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   app never wrote the real value, so issue a new token or secret there (for
   example a new reset link) unless the original is kept elsewhere.
 
-- **`sky check <file>` refuses a module outside the `[source]` root whose path
-  does not match its declared name, or whose name an app module already
-  has.** Such a file used to pass unchecked. Rename the file or the module.
+- **`sky check <file>` refuses a module whose path does not match its
+  declared name (also under the `[source]` root), or, outside the source
+  root, a module whose name an app module already has.** Such a file used to pass unchecked. Rename the file or the module.
 
 ### CI and tooling
 

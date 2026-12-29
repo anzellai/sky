@@ -100,6 +100,12 @@ func TestDbSecretKeyParameterIsRefused(t *testing.T) {
 		"Noise.Transport":  NoiseTransport{},
 		"Cpace.Pending":    CpaceState{},
 	} {
-		wantSecretRefusal(t, name, AnyTaskRun(Db_exec(d, "UPDATE tokens SET used = 1 WHERE tok = ?", []any{v})))
+		r := AnyTaskRun(Db_exec(d, "UPDATE tokens SET used = 1 WHERE tok = ?", []any{v})).(SkyResult[any, any])
+		if r.Tag == 0 {
+			t.Fatalf("%s: got Ok, want an Err for a key parameter", name)
+		}
+		if msg := skyErrorMessage(r.ErrValue); !strings.Contains(msg, "xchachaSeal") || strings.Contains(msg, "Secret.reveal") {
+			t.Fatalf("%s: error %q must ask to seal the key, not to reveal it", name, msg)
+		}
 	}
 }

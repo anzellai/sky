@@ -52,6 +52,12 @@ var errSecretSqlArg = errors.New("a Secret is not a SQL parameter: its text is r
 	"statement would match no row. Pass `Secret.reveal secret` at this one call, or store and " +
 	"look up a digest (Crypto.sha256 (Secret.reveal secret)). See docs/errors/E2022-secret-sql-parameter.md")
 
+// errKeySqlArg is the refusal of a Std.Crypto key or protocol state bound as
+// a SQL parameter. A key has no Secret.reveal: store it sealed or as a digest.
+var errKeySqlArg = errors.New("a Std.Crypto key is not a SQL parameter: it redacts itself, so the " +
+	"statement would compare or store the redacted text. Store the key sealed (Crypto.xchachaSeal) " +
+	"or its digest, never the key itself. See docs/errors/E2022-secret-sql-parameter.md")
+
 // Value refuses a Secret as a SQL parameter (#535). database/sql and pgx call
 // a driver.Valuer before any other conversion. Without it pgx bound the
 // redacted text from String(), so `Db.exec db sql [ secret ]` matched no row
