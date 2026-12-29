@@ -871,9 +871,9 @@ name gets `[E1012]`, which names both modules: write `String.any` /
   the typed runtime helpers on a list whose Go type is `[]any`. The census
   falls from 13839 to 13748.
 - **An annotated polymorphic def is a Go generic (#229).** A def such as
-  `count : List a -> Int` is emitted once as `func Main_count[T1 any](…)`,
+  `count : List a -> Int` is emitted once as `func Main_count[T1 any] (…)`,
   and a direct call names its type arguments from the arguments' own Go
-  types (`Main_count[Main_Item_R](items)`), so the caller no longer rebuilds
+  types (`Main_count[Main_Item_R] (items)`), so the caller no longer rebuilds
   a typed list as `[]any` and narrows the result back (doc 14 origin R12,
   lever §5.5). One emit per definition, never one per instantiation. A
   constrained (`number`, `comparable`, …), row-polymorphic or unannotated
@@ -5884,7 +5884,7 @@ finds a header whatever the case of its name.
   String.
 
 - **`x :: xs` is amortised O(1).** A typed `::` lowered to
-  `rt.AsListT[T](rt.List_cons(any(x), any(xs)))`, which reflect-widened the
+  `rt.AsListT[T] (rt.List_cons(any(x), any(xs)))`, which reflect-widened the
   whole tail and narrowed it back on every cons: an accumulator loop of n
   conses was O(n²) (32,000 conses took 13 s). It now lowers to the typed twin
   `rt.List_consT[T]`, which writes into free room in front of the list's
@@ -9114,7 +9114,7 @@ entries.
   `docs/history/v0.27/phase7-plan.md`.)
 - **A `case` on a typed Result or Maybe reads its payload without a runtime
   narrowing.** `case parse s of Ok n -> … ; Err e -> …` emitted
-  `rt.AsInt(_subj.OkValue)` and `rt.Coerce[Sky_Core_Error_Error](_subj.ErrValue)`
+  `rt.AsInt(_subj.OkValue)` and `rt.Coerce[Sky_Core_Error_Error] (_subj.ErrValue)`
   even when the subject was an `rt.SkyResult[Sky_Core_Error_Error, int]`, so
   the field was boxed into `any` and asserted straight back. The payload is
   now read at its own Go type (doc 14 origin R8, lever §5.2). The coerce-floor
@@ -13193,7 +13193,7 @@ RED rather than something someone remembers.
 
 - **Blockquotes and images render.** `> quote` consumes its marker and renders
   with a left rule (typed `Border` attributes, so it follows the theme);
-  `![alt](url)` renders a real `<img>`. Both were previously "deliberately not
+  `![alt](https://…)` renders a real `<img>`. Both were previously "deliberately not
   supported in v1", with the marker or a literal `!` left in the text. An
   image's `src` goes through the same URL guard as a link's `href`, so
   `![x](javascript:…)` becomes `about:blank` and `data:image/…` still works.
@@ -13234,7 +13234,7 @@ which cannot fail is worse than no gate.
 
 - **`Std.Markdown` renders blockquotes and images.** `> quote` consumes its
   marker and renders with a left rule (typed `Border` attributes, so it follows
-  the theme); `![alt](url)` renders a real `<img>`. Both were previously
+  the theme); `![alt](https://…)` renders a real `<img>`. Both were previously
   "deliberately not supported in v1", with the marker or a literal `!` left in
   the text. An image's `src` goes through the same URL guard as a link's `href`,
   so `![x](javascript:…)` becomes `about:blank` and `data:image/…` still works.
@@ -13289,7 +13289,7 @@ which cannot fail is worse than no gate.
 
 - **`Std.Markdown` documented tables as unsupported while rendering them.**
   The docstring now matches the parser, and says what the genuinely unsupported
-  constructs do instead (a blockquote keeps its `>` marker; an `![alt](url)`
+  constructs do instead (a blockquote keeps its `>` marker; an `![alt](https://…)`
   renders as `!` plus a link).
 
 ## v0.20.0 — the tests that find bugs, and the 30 they found (2026-08-11)
@@ -14415,7 +14415,7 @@ full current-state catalog. Items closed since v0.16.x:
 
 - Passing a let-bound func-typed field-access (`let submit =
   cfg.wfSubmit in submitProbe cfg submit`) to a SAME-MODULE
-  generic helper still emits `rt.Coerce[func(P) any](submit)`,
+  generic helper still emits `rt.Coerce[func(P) any] (submit)`,
   which fails Go's call-site inference against the callee's
   `func(P) T1` slot. Workaround in user code: pass the field
   directly (`submitProbe cfg cfg.wfSubmit`). Sky-editor's

@@ -1979,7 +1979,7 @@ view model =
 
 Renders straight into Std.Ui Element trees (no HTML round-trip), so text, headings, lists, blockquotes and images take colour and typography from the surrounding theme. Code blocks, inline code, tables and rules carry a fixed dark palette of their own and will not follow a light theme.
 
-Subset is "chat-grade": headings (`#`-`######`), paragraphs, fenced code, bullet lists (`-` / `*`), ordered lists (any `<digits>. `), horizontal rules (a run of 3+ of `-` / `*` / `_`), blockquotes (`> `), tables (pipe syntax with a `| --- |` separator row), `**bold**` / `*italic*` / `` `code` `` / `[text](url)` / `![alt](url)`.
+Subset is "chat-grade": headings (`#`-`######`), paragraphs, fenced code, bullet lists (`-` / `*`), ordered lists (any `<digits>. `), horizontal rules (a run of 3+ of `-` / `*` / `_`), blockquotes (`> `), tables (pipe syntax with a `| --- |` separator row), `**bold**` / `*italic*` / `` `code` `` / `[text](https://…)` / `![alt](https://…)`.
 
 Deliberate behaviours: an ordered list is renumbered from 1; a code fence's info string (```` ```rust ````) is dropped; a table's alignment colons parse but do not change alignment; emphasis is delimiter-only (no `_underscore_`, no backslash escapes, no `***bold-italic***`, no reference links, no autolinks, no setext `===` headings); a blockquote's lines join into one paragraph and nested `>` levels are not distinguished.
 
