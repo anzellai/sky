@@ -3156,9 +3156,13 @@ jobs:
       - name: Build and install the compiler (sky-out/sky)
         working-directory: .
         run: bash scripts/build.sh
-      - name: 'Gate — leak-idle (goroutines, fds, heap and idle CPU return to baseline in six built apps)'
+      # apps-relay rides on the same installed compiler: it builds and runs
+      # the relay and asserts its security probes (a caller URL to a private
+      # address is refused, an import path out of imports/ is refused) on
+      # every commit, not only in the release check. About 20 s of gate.
+      - name: 'Gate — leak-idle (goroutines, fds, heap and idle CPU return to baseline in six built apps) + apps-relay'
         working-directory: rust
-        run: cargo run --release --locked -q -p xtask -- harness --only leak-idle
+        run: cargo run --release --locked -q -p xtask -- harness --only leak-idle,apps-relay
       - name: Bound the Go caches before save
         if: always()
         working-directory: .

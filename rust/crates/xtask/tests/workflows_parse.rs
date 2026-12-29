@@ -5558,6 +5558,15 @@ fn the_leak_gate_runs_per_commit_at_release_and_nightly() {
          (found in: {per_commit:?}); the per-commit leak gate is gone"
     );
 
+    // The apps-relay security probes ride on the same per-commit job
+    // (docs/plans/2026-12-29-security-effects-coverage.md).
+    let relay = jobs_running(&ci, "harness --only leak-idle,apps-relay");
+    assert!(
+        relay.iter().any(|j| ci_needs.contains(j)),
+        "no rust-ci.yml job that `ci-green` needs runs the apps-relay gate per commit \
+         (`harness --only leak-idle,apps-relay`; found in: {relay:?})"
+    );
+
     // Release.
     let (_, rel) = load("release.yml");
     let release = jobs_running(&rel, "leak-gate --profile release");

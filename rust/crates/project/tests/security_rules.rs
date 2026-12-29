@@ -712,14 +712,7 @@ const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
     ),
     (
         "Sky.Core.Process",
-        &[
-            "withEnv",
-            "withCwd",
-            "withStdin",
-            "writeRaw",
-            "write",
-            "screenRaw",
-        ],
+        &["withEnv", "withStdin", "writeRaw", "write", "screenRaw"],
         "data for a program the code names; not command text",
     ),
     (
@@ -998,4 +991,151 @@ handle db req =
     )
     .replace("import Std.Log as Log\n", "import Std.Log as Log\nimport Std.Csv as Csv\n");
     check("alias", &src);
+}
+
+// ── Every effectful stdlib function is classed ──────────────────────────────
+
+/// Exposed stdlib functions that take a `String` and reach the file system,
+/// a child process or the network (`project::security::effects`), but are
+/// not sinks, each with the reason, by name. A new such
+/// function fails `every_effectful_stdlib_function_is_classed` until it is a
+/// sink in catalogue.rs or listed here.
+const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
+    (
+        "Sky.Core.Crypto",
+        &["chacha20Poly1305Open", "chacha20Poly1305Seal", "xchacha20Poly1305Open", "xchacha20Poly1305Seal"],
+        "pure AEAD in memory; the detector reaches a file call through a Go helper it shares",
+    ),
+    (
+        "Sky.Core.File",
+        &["tempFile", "tempDir"],
+        "a name pattern in the system temporary folder; Go refuses a path separator in it",
+    ),
+    ("Sky.Core.Http", &["parseQuery"], "parses text in memory; no request is made"),
+    (
+        "Sky.Core.Process",
+        &["write"],
+        "standard input of a process the code already started; data, not a command",
+    ),
+    (
+        "Sky.Core.WebSocket",
+        &["send", "sendBinary", "closeWithCode"],
+        "a message on a connection whose URL `connect` or `defaultCfg` named",
+    ),
+    ("Sky.Test", &["writeJsonReport"], "the test runner's report, written by `sky test`"),
+    ("Std.Analytics", &["erase"], "erases the events of one subject key in the app's own store"),
+    (
+        "Std.Html.Attributes",
+        &["step"],
+        "an HTML attribute; the detector reaches a network call through a Go helper it shares",
+    ),
+    (
+        "Std.Spa",
+        &["getJson", "postJson", "rpc", "rpcHold", "rpcScrollHold", "rpcWith"],
+        "runs in the browser and calls a route of the same site",
+    ),
+    ("Std.Webview", &["bundled"], "the native shell's bundled build, chosen by the developer"),
+    ("Std.Ai.Cloud.Google", &["artifactExists", "bucketLocation", "cancelCustomJob", "createCustomJob", "createService", "deleteCustomJob", "deleteService", "ensureRepository", "getCustomJob", "getOperation", "getService", "grantInvoker", "idToken", "jobFailure", "listCustomJobs", "listServices", "logTail", "packDirectory", "patchService", "quota", "refused", "skus"],
+        "Google Cloud API calls of the AI lifecycle, with names and buckets from the developer's configuration",
+    ),
+    ("Std.Ai.Registry", &["resolve", "version", "allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "register", "registerDataset", "registerWith", "rollback", "trainedOn"], "the model registry in the app's configured folder or store; `resolve` and `version` look a name up by SQL with bound values"),
+    ("Std.Ai.Pipeline", &["evalAgainst", "evalSuite", "evaluate", "freezeDataset", "pipeline", "promote", "runTask", "warmSlot"], "the AI lifecycle pipeline the developer declares"),
+    ("Std.Ai.Train", &["baseFromReference", "decodeEvent", "inputsJson", "workflow"], "training runs in the configured runs folder"),
+    ("Std.Ai.Store", &["configured", "fromUrl", "put"], "the artefact store at the configured URL or folder"),
+    ("Std.Ai.Device", &["prepare", "provider"], "on-device model slots the developer declares"),
+    ("Std.Ai.Endpoint", &["endpoint"], "an AI endpoint slot from the developer's configuration"),
+    ("Std.Ai.Eval", &["runAs"], "evaluation suites the developer declares"),
+    ("Std.Ai.Failure", &["toErrorWith"],
+        "builds an error value; the detector reaches a file call through a shared helper",
+    ),
+    ("Std.Ai.Local", &["pull", "stopSlot"], "local model slots the developer declares"),
+    ("Std.Ai.Provider", &["compatible", "openai"], "an AI provider base URL from the developer's configuration"),
+    ("Std.Ai.Serve", &["adapterFrom"], "serving adapters the developer declares"),
+    ("Std.Ai.Trace", &["trainingSteps"], "reads the training trace of a configured run"),
+    ("Std.Ai.Dataset.Synthetic", &["generator"], "synthetic data generators the developer declares"),
+    (
+        "Std.Db",
+        &["open"],
+        "the database the operator configures (a DSN), not request data",
+    ),
+];
+
+#[test]
+fn every_effectful_stdlib_function_is_classed() {
+    let effects = project::security::effects::stdlib_effects(
+        &repo_root(),
+        &repo_root().join("examples/01-hello-world"),
+    )
+    .unwrap();
+    // The Go scan ran: these reach a file only through Go code, not by
+    // their kernel family.
+    for (m, n) in [
+        ("Std.Csv", "parseStreamFromFile"),
+        ("Std.Db", "open"),
+        ("Std.Image.Canvas", "loadFont"),
+    ] {
+        assert!(
+            effects
+                .iter()
+                .any(|e| e.module == m && e.name == n && e.string_param),
+            "the effect detector does not see {m}.{n}: the Go scan of runtime-go/rt is broken"
+        );
+    }
+    let mut unclassed = Vec::new();
+    let mut used = std::collections::BTreeSet::new();
+    for e in effects.iter().filter(|e| e.string_param) {
+        let (m, n) = (e.module.as_str(), e.name.as_str());
+        let sink = catalogue::SINKS
+            .iter()
+            .any(|s| s.module == m && s.name == n);
+        let clean = catalogue::SANITISERS
+            .iter()
+            .any(|(sm, sn)| *sm == m && *sn == n);
+        let safe = SAFE_EFFECTS
+            .iter()
+            .find(|(sm, names, _)| *sm == m && names.contains(&n));
+        if let Some((sm, _, _)) = safe {
+            used.insert((*sm, n.to_string()));
+        }
+        if !sink && !clean && safe.is_none() {
+            unclassed.push(format!("{m}.{n} {:?}", e.effects));
+        }
+    }
+    assert!(
+        unclassed.is_empty(),
+        "these stdlib functions take a String and reach files, processes or the network: class \
+         each as a sink (catalogue.rs) or as safe on purpose (SAFE_EFFECTS):\n  {}",
+        unclassed.join("\n  ")
+    );
+    for (m, names, _) in SAFE_EFFECTS {
+        for n in *names {
+            assert!(
+                used.contains(&(*m, n.to_string())),
+                "SAFE_EFFECTS lists {m}.{n}, but the detector does not flag it: remove the entry"
+            );
+        }
+    }
+}
+
+/// Keys and folders of the AI artefact store and runs, and the working folder
+/// of a process, are paths.
+#[test]
+fn store_keys_and_working_folders_are_paths() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    case Store.fromUrl "file:///srv/store" of
+        Ok store ->
+            Store.putAt store req.body "data" -- expect sky/path-traversal
+                |> Task.andThen (\_ -> Process.command "ls" |> Process.withCwd req.body |> Process.runCommand) -- expect sky/path-traversal
+                |> Task.map (\_ -> Server.text "ok")
+
+        Err _ ->
+            Task.succeed (Server.text "no store")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Std.Ai.Store as Store\n",
+    );
+    check("store", &src);
 }
