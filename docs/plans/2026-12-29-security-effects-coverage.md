@@ -37,7 +37,8 @@ This change is based on #538 (and so on #528). It targets `main`, because
    `sky-stdlib/Std/Audit.sky`, `Std/Ai/Cloud/Google.sky`, `Std/Ai/Train.sky`.
 5. The `leak-gate` job of `rust-ci.yml` installs `sky-out/sky` with
    `scripts/build.sh` and runs `harness --only leak-idle` on every commit.
-   The `apps-relay` gate needs the same compiler and takes about 20 s.
+   The `apps-relay` gate needs the same compiler. Its release runs measured
+   8 to 18 s per baseline (`docs/perf/ci-gate-costs.json`, fact 6).
    Command: `grep -n '^  leak-gate:' -A45 .github/workflows/rust-ci.yml`.
 6. `docs/perf/ci-gate-costs.json` holds costs measured in release runs
    (keyed by run id). For `apps-relay` it has two runs, both with two
@@ -49,17 +50,23 @@ This change is based on #538 (and so on #528). It targets `main`, because
 1. `project::security::effects::stdlib_effects` lists every exposed stdlib
    function that reaches an effect: a kernel of an effect family, or a
    kernel whose Go body or a helper it calls (two levels, helpers with a fan-in
-   of at most 6) calls an `os` file function, `exec.Command` or opens a
-   network connection; and, to a fixed point, a stdlib function whose body
+   of at most 6, calls into the subpackages of `runtime-go/rt` included)
+   calls an `os` file function or `filepath.Walk`, `exec.Command`, opens a
+   network connection (HTTP, `net`, TLS, SMTP, WebSocket) or opens a database
+   (`sql.Open`, Redis); and, to a fixed point, a stdlib function whose body
    references one. It also says whether a parameter is a `String` or a
    `Maybe String`.
 2. The test `every_effectful_stdlib_function_is_classed` fails for each such
    function with a `String` parameter that is not a sink, not a sanitiser and
-   not in `SAFE_EFFECTS` (a module and names, or `"*"` for a module, with the
-   reason). It also fails for a stale `SAFE_EFFECTS` entry.
+   not in `SAFE_EFFECTS` (a module and its function names, each by name, with
+   the reason). It also fails for a stale `SAFE_EFFECTS` entry, and when the
+   Go scan sees none of `Csv.parseStreamFromFile`, `Db.open` and
+   `Image.Canvas.loadFont`, which reach an effect only through Go code.
 3. New sinks from the first run: `Image.Canvas.loadFont`,
    `Ai.Dataset.fromJsonLines`, `fromJsonl`, `fromCsv`, `writeJsonl` (paths)
-   and `WebSocket.connect` (URL). The rest are listed as safe with reasons:
+   and `WebSocket.connect` (URL), and the builder `Audit.jsonLines` (the path
+   of an audit log that a later call opens). The rest are listed as safe with
+   reasons, by name, `Db.open` among them (the operator's DSN):
    developer configuration of the AI lifecycle, in-memory functions the
    detector reaches through a shared helper, data on a connection a sink
    already covers, browser calls to the same site.
@@ -77,9 +84,19 @@ This change is based on #538 (and so on #528). It targets `main`, because
   or flag a pure function through one. A miss stays a gap. A false flag
   needs a safe entry with its reason. The test catches new functions only
   as well as the scan sees them.
-- `"*"` entries class a whole module: a new path-taking function there is
-  not flagged. The modules so classed are the AI lifecycle modules, whose
-  names come from the developer's configuration.
+- A builder or a config value that carries the path or URL to a later
+  effectful call is not flagged: the detector sees only a function that
+  takes the `String` and reaches the effect itself (a `String` inside a
+  record or an opaque type is not seen either). Such builders stay in the
+  hand list (`Http.withUrl`, `WebSocket.defaultCfg`, `Audit.jsonLines`).
+- A sink entry classes the whole function, whichever `String` parameter it
+  names. A second path parameter of a sink function is not flagged apart.
+- The fan-in cut-off (6) is a fixed setting. A helper that gains callers can
+  stop being followed: a function then drops out of the list, its safe entry
+  turns stale, and the test goes red on an unrelated change. That is noise,
+  not a hole: the entry is then removed with a look at the function.
+- Anyone who can change the test can add a safe entry. Review of the diff is
+  the guard.
 - `leak-gate` takes about 20 s longer. Its timeout is 25 min.
 - Rollback: revert the commit.
 
@@ -97,13 +114,23 @@ This change is based on #538 (and so on #528). It targets `main`, because
 2. `cd rust && cargo test -p project --lib security` passes.
 3. `cd rust && cargo test -p project --test security_corpus` passes.
 4. `cd rust && cargo test -p xtask --test workflows_parse` passes.
-5. The `leak-gate` job of the pull request runs `apps-relay` and passes:
-   `gh run view <id> -R anzellai/sky --log | grep 'apps-relay'`.
-6. `python3 -I piv.pyz validate` passes after the final record, and every
-   check of the pull request is green.
+5. The `leak-gate` job of the pull request runs `apps-relay` and it passes:
+   `gh run view <id> -R anzellai/sky --log | grep -E 'harness: apps-relay -> Pass|HARNESS VERDICT: PASS'`
+   prints both lines.
+6. `python3 -I piv.pyz validate` passes after the final record (`piv.pyz`
+   from the kit's `dist/v1`, as AGENTS.md says), and
+   `gh pr checks <n> -R anzellai/sky` shows every check passed or skipped.
 
 ## Progress log
 
 - 2026-12-29: the detector, the test, the sinks and the CI step are written.
   O1: the `apps-relay` cost in `docs/perf/ci-gate-costs.json` waits for the
   first release check with five mutations.
+- 2026-12-29: design review round 1: CHANGES (2 blocker, 3 major, 5 minor).
+  Fixed: the Go scan now knows `sql.Open`, Redis, SMTP, WebSocket and
+  `filepath.Walk`, and follows calls into the rt subpackages (it then flags
+  `Db.open`, classed as safe); criterion 5 greps the harness verdict lines;
+  the AI modules are listed by name, not `"*"`; `Audit.jsonLines` is a
+  sink; the builder gap, the parameter-index limit, the fan-in setting and
+  the review guard are written in Risks; the test asserts that the Go scan
+  ran.

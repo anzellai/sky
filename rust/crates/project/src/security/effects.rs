@@ -28,7 +28,7 @@ use ty::{Ty, TyDb};
 pub struct StdlibEffect {
     pub module: String,
     pub name: String,
-    /// `file`, `exec` or `net`.
+    /// `file`, `exec`, `net` or `db`.
     pub effects: BTreeSet<&'static str>,
     /// A parameter is a `String` or a `Maybe String`.
     pub string_param: bool,
@@ -57,6 +57,8 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
             "os.Readlink(",
             "os.CreateTemp(",
             "os.MkdirTemp(",
+            "filepath.Walk(",
+            "filepath.WalkDir(",
         ],
     ),
     ("exec", &["exec.Command(", "exec.CommandContext("]),
@@ -71,6 +73,18 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
             "net.DialTimeout(",
             ".DialContext(",
             "tls.Dial(",
+            "smtp.SendMail(",
+            "smtp.Dial(",
+            "websocket.Dial(",
+        ],
+    ),
+    (
+        "db",
+        &[
+            "sql.Open(",
+            "sql.OpenDB(",
+            "redis.NewClient(",
+            "redis.NewClusterClient(",
         ],
     ),
 ];
@@ -79,8 +93,31 @@ const GO_EFFECTS: &[(&str, &[&str])] = &[
 /// method is keyed by its name too, and same names join their bodies.
 fn go_functions(repo_root: &Path) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
-    let Ok(rd) = std::fs::read_dir(repo_root.join("runtime-go/rt")) else {
-        return out;
+    let rt = repo_root.join("runtime-go/rt");
+    read_go_dir(&rt, "", &mut out);
+    // A subpackage's functions are keyed `pkg.Name`, as the rt code calls
+    // them.
+    if let Ok(rd) = std::fs::read_dir(&rt) {
+        let mut dirs: Vec<_> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        for d in dirs {
+            let pkg = d
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            read_go_dir(&d, &format!("{pkg}."), &mut out);
+        }
+    }
+    out
+}
+
+fn read_go_dir(dir: &Path, prefix: &str, out: &mut HashMap<String, String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
     };
     let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     files.sort();
@@ -110,11 +147,12 @@ fn go_functions(repo_root: &Path) -> HashMap<String, String> {
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
             if !ident.is_empty() {
-                out.entry(ident).or_default().push_str(part);
+                out.entry(format!("{prefix}{ident}"))
+                    .or_default()
+                    .push_str(part);
             }
         }
     }
-    out
 }
 
 fn direct_effects(body: &str) -> BTreeSet<&'static str> {
@@ -209,8 +247,21 @@ fn callees(body: &str) -> BTreeSet<String> {
         while j > 0 && (b[j - 1].is_ascii_alphanumeric() || b[j - 1] == b'_') {
             j -= 1;
         }
-        if j < i && (j == 0 || b[j - 1] != b'.') {
+        if j == i {
+            continue;
+        }
+        if j == 0 || b[j - 1] != b'.' {
             out.insert(body[j..i].to_string());
+        } else {
+            // `pkg.Name(`: a call into a subpackage of rt, kept as `pkg.Name`
+            // (a method call `x.Name(` matches no key).
+            let mut k = j - 1;
+            while k > 0 && (b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_') {
+                k -= 1;
+            }
+            if k < j - 1 {
+                out.insert(body[k..i].to_string());
+            }
         }
     }
     out

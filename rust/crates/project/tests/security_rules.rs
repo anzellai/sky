@@ -1004,7 +1004,7 @@ handle db req =
 
 /// Exposed stdlib functions that take a `String` and reach the file system,
 /// a child process or the network (`project::security::effects`), but are
-/// not sinks, each with the reason. `"*"` classes a whole module. A new such
+/// not sinks, each with the reason, by name. A new such
 /// function fails `every_effectful_stdlib_function_is_classed` until it is a
 /// sink in catalogue.rs or listed here.
 const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
@@ -1042,28 +1042,29 @@ const SAFE_EFFECTS: &[(&str, &[&str], &str)] = &[
         "runs in the browser and calls a route of the same site",
     ),
     ("Std.Webview", &["bundled"], "the native shell's bundled build, chosen by the developer"),
-    (
-        "Std.Ai.Cloud.Google",
-        &["*"],
+    ("Std.Ai.Cloud.Google", &["artifactExists", "bucketLocation", "cancelCustomJob", "createCustomJob", "createService", "deleteCustomJob", "deleteService", "ensureRepository", "getCustomJob", "getOperation", "getService", "grantInvoker", "idToken", "jobFailure", "listCustomJobs", "listServices", "logTail", "packDirectory", "patchService", "quota", "refused", "skus"],
         "Google Cloud API calls of the AI lifecycle, with names and buckets from the developer's configuration",
     ),
-    ("Std.Ai.Registry", &["*"], "the model registry in the app's configured folder or store"),
-    ("Std.Ai.Pipeline", &["*"], "the AI lifecycle pipeline the developer declares"),
-    ("Std.Ai.Train", &["*"], "training runs in the configured runs folder"),
-    ("Std.Ai.Store", &["*"], "the artefact store at the configured URL or folder"),
-    ("Std.Ai.Device", &["*"], "on-device model slots the developer declares"),
-    ("Std.Ai.Endpoint", &["*"], "an AI endpoint slot from the developer's configuration"),
-    ("Std.Ai.Eval", &["*"], "evaluation suites the developer declares"),
-    (
-        "Std.Ai.Failure",
-        &["*"],
+    ("Std.Ai.Registry", &["allowOnDevice", "block", "datasetVersion", "evidenceAgainst", "forcePromote", "lineage", "openConfigured", "promote", "promoteChecked", "promoteCompared", "promoteIf", "publishPointers", "readManifest", "readPointer", "register", "registerDataset", "registerWith", "resolve", "rollback", "trainedOn", "version"], "the model registry in the app's configured folder or store"),
+    ("Std.Ai.Pipeline", &["evalAgainst", "evalSuite", "evaluate", "freezeDataset", "pipeline", "promote", "runTask", "warmSlot"], "the AI lifecycle pipeline the developer declares"),
+    ("Std.Ai.Train", &["baseFromReference", "cancelAt", "decodeEvent", "exportAt", "inputsJson", "progressAt", "resumeAt", "runs", "workflow"], "training runs in the configured runs folder"),
+    ("Std.Ai.Store", &["configured", "deletePrefix", "fetch", "fetchAt", "fromUrl", "getAt", "getObject", "list", "put", "putAt", "putIf"], "the artefact store at the configured URL or folder"),
+    ("Std.Ai.Device", &["prepare", "provider"], "on-device model slots the developer declares"),
+    ("Std.Ai.Endpoint", &["endpoint"], "an AI endpoint slot from the developer's configuration"),
+    ("Std.Ai.Eval", &["runAs"], "evaluation suites the developer declares"),
+    ("Std.Ai.Failure", &["toErrorWith"],
         "builds an error value; the detector reaches a file call through a shared helper",
     ),
-    ("Std.Ai.Local", &["*"], "local model slots the developer declares"),
-    ("Std.Ai.Provider", &["*"], "an AI provider base URL from the developer's configuration"),
-    ("Std.Ai.Serve", &["*"], "serving adapters the developer declares"),
-    ("Std.Ai.Trace", &["*"], "reads the training trace of a configured run"),
-    ("Std.Ai.Dataset.Synthetic", &["*"], "synthetic data generators the developer declares"),
+    ("Std.Ai.Local", &["pull", "stopSlot"], "local model slots the developer declares"),
+    ("Std.Ai.Provider", &["compatible", "openai"], "an AI provider base URL from the developer's configuration"),
+    ("Std.Ai.Serve", &["adapterFrom"], "serving adapters the developer declares"),
+    ("Std.Ai.Trace", &["trainingSteps"], "reads the training trace of a configured run"),
+    ("Std.Ai.Dataset.Synthetic", &["generator"], "synthetic data generators the developer declares"),
+    (
+        "Std.Db",
+        &["open"],
+        "the database the operator configures (a DSN), not request data",
+    ),
     (
         "Std.Ai.Dataset",
         &["load", "loadJson"],
@@ -1078,10 +1079,20 @@ fn every_effectful_stdlib_function_is_classed() {
         &repo_root().join("examples/01-hello-world"),
     )
     .unwrap();
-    assert!(
-        effects.iter().filter(|e| e.string_param).count() > 50,
-        "the effect detector found too few functions: it is broken"
-    );
+    // The Go scan ran: these reach a file only through Go code, not by
+    // their kernel family.
+    for (m, n) in [
+        ("Std.Csv", "parseStreamFromFile"),
+        ("Std.Db", "open"),
+        ("Std.Image.Canvas", "loadFont"),
+    ] {
+        assert!(
+            effects
+                .iter()
+                .any(|e| e.module == m && e.name == n && e.string_param),
+            "the effect detector does not see {m}.{n}: the Go scan of runtime-go/rt is broken"
+        );
+    }
     let mut unclassed = Vec::new();
     let mut used = std::collections::BTreeSet::new();
     for e in effects.iter().filter(|e| e.string_param) {
@@ -1094,14 +1105,9 @@ fn every_effectful_stdlib_function_is_classed() {
             .any(|(sm, sn)| *sm == m && *sn == n);
         let safe = SAFE_EFFECTS
             .iter()
-            .find(|(sm, names, _)| *sm == m && (names.contains(&n) || names.contains(&"*")));
-        if let Some((sm, names, _)) = safe {
-            let key = if names.contains(&n) {
-                n.to_string()
-            } else {
-                "*".to_string()
-            };
-            used.insert((*sm, key));
+            .find(|(sm, names, _)| *sm == m && names.contains(&n));
+        if let Some((sm, _, _)) = safe {
+            used.insert((*sm, n.to_string()));
         }
         if !sink && !clean && safe.is_none() {
             unclassed.push(format!("{m}.{n} {:?}", e.effects));

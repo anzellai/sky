@@ -456,6 +456,14 @@ pub const SINKS: &[Sink] = &[
         0,
         "the font path",
     ),
+    // A builder whose value a later call opens: the path is given here.
+    sink(
+        PATH_TRAVERSAL,
+        "Std.Audit",
+        "jsonLines",
+        0,
+        "the audit log path",
+    ),
     sink(
         PATH_TRAVERSAL,
         "Std.Ai.Dataset",
