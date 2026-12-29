@@ -823,7 +823,6 @@ const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
         &[
             "withHeaders",
             "connectRaw",
-            "connect",
             "sendRaw",
             "send",
             "sendBinaryRaw",
@@ -1138,4 +1137,49 @@ handle db req =
         "import Std.Log as Log\nimport Std.Ai.Store as Store\n",
     );
     check("store", &src);
+}
+
+// ── The catalogue does not contradict itself ────────────────────────────────
+
+/// A function is a sink or safe on purpose, never both: a stale safe entry
+/// next to a sink gives two reasons that disagree.
+#[test]
+fn no_function_is_both_a_sink_and_listed_as_safe() {
+    let mut both = Vec::new();
+    for (m, names, _) in SAFE_ON_PURPOSE.iter().chain(SAFE_EFFECTS.iter()) {
+        for n in *names {
+            if catalogue::SINKS
+                .iter()
+                .any(|s| s.module == *m && s.name == *n)
+            {
+                both.push(format!("{m}.{n}"));
+            }
+        }
+    }
+    both.sort();
+    both.dedup();
+    assert!(
+        both.is_empty(),
+        "these are sinks and also listed as safe on purpose; remove the safe entry: {both:?}"
+    );
+}
+
+/// `Audit.jsonLines` is a builder: the detector of effects does not see it,
+/// so only this case fails when its sink entry is removed.
+#[test]
+fn audit_log_path_is_a_path_sink() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        sink = Audit.jsonLines req.body -- expect sky/path-traversal
+        fixed = Audit.jsonLines "/var/log/app/audit.jsonl"
+    in
+    Task.succeed (Server.text "ok")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Std.Audit as Audit\n",
+    );
+    check("audit-sink", &src);
 }
