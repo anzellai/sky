@@ -899,7 +899,7 @@
       "tier": "T1"
     },
     "spa-wasm-server-only": {
-      "expected_assertions": 54,
+      "expected_assertions": 66,
       "falsifier_mutation": "spa-wasm-server-only.import-archive-zip-on-the-client",
       "falsifier_proven": true,
       "summary": "a Sky.Spa wasm client links no server-only package (encoding/xml, archive/zip, database drivers, ...)",

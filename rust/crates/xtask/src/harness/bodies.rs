@@ -4872,7 +4872,10 @@ pub fn ai_stream_pieces(ctx: &GateCtx) -> GateOutcome {
 /// in v0.29.0: the golang.org/x/image packages of Std.Image and
 /// Std.Image.Canvas (draw, webp, sfnt, opentype, vector, gofont) and
 /// compress/lzw (the GIF writer) joined the list.
-pub const SPA_WASM_SERVER_ONLY_EXPECTED: u64 = 54;
+/// 54 -> 66 in v0.35.5 (#547 round 2): net/http, crypto/tls, crypto/x509,
+/// crypto/rsa and crypto/ecdsa joined the list (two assertions each), and
+/// net/http and crypto/tls must be native imports (one each).
+pub const SPA_WASM_SERVER_ONLY_EXPECTED: u64 = 66;
 
 pub fn spa_wasm_server_only(ctx: &GateCtx) -> GateOutcome {
     go_runtime_gate(
