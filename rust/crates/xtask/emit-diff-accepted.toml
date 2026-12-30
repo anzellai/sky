@@ -16079,3 +16079,23 @@ file = "sky-out/main.go"
 old_sha256 = "edb94eb246139a6673ff242a5176bde318589f429fa4ec1ee940525cc77436cd"
 new_sha256 = "a86a941142a57692444ddf645e0eb896c9e7d0fe2d35fa41b2d1775e2879651c"
 reason = "v0.34.4 #466: a let-bound function whose every self-call is a tail call is a for {} loop, as a top-level one is (lower_local_fn, TcoTarget::Local). The Std.Ai.Dataset local helper try (a tail-recursive walk of a word list) is now a loop. Tests: rust/crates/lower/src/lower.rs tco_tests::let_bound_tail_recursion_emits_a_loop, corpus stratum let_tail_loop, tests/conformance/tests/LetTailLoopConformanceTest.sky"
+
+# v0.35.5 (#547 round 2): a `.field` accessor passed as a function is the
+# shared `rt.FieldGetter("F")`, where the base wrote one inline closure per use.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "field-getter"
+reason = "v0.35.5 shared accessor getter: rust/crates/sky/tests/closure_capture_memory_flow.rs; the rule itself: emit_diff::tests::the_field_getter_rule_reads_back_only_the_accessor"
+
+# v0.35.5 (#547 round 2): a closure that reads only fields of a captured record
+# reads each into `_cfN := x.F` before the statement that makes it
+# (lower/src/capture.rs). The rule drops the declarations and reads each
+# `_cfN` back as its field read.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "closure-capture"
+reason = "v0.35.5 closure capture narrowing: lower capture::tests, rust/crates/sky/tests/closure_capture_memory_flow.rs; the rule itself: emit_diff::tests::the_closure_capture_rule_reads_back_the_hoisted_reads"
