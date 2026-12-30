@@ -313,6 +313,9 @@ jobs:
       - name: Gate — Sky.Spa large-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-e2e.sh
+      - name: Gate — Sky.Spa wasm memory after hydration (#547)
+        timeout-minutes: 12
+        run: scripts/spa-memory-e2e.sh
       - name: Sky.Spa mixed-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-mixed-e2e.sh
