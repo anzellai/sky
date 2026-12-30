@@ -16,6 +16,63 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.4 — Sky.Spa memory, sky check outside the source root, CI time margins (2026-12-30)
+
+### Fixed
+
+- **`sky check`, `sky build` and `sky run` on an entry outside the source
+  root (#546).** A runnable file under `tests/` that exposes `main` (for
+  example `tests/FooTest.sky`) failed with "no entry module named FooTest",
+  while `sky test` ran it. The three commands now load it from the root its
+  module name gives and check it with what it imports, as `sky test` does. A
+  file whose path does not match its module name, or that has the name of an
+  app module, is refused with the reason, as for a module without `main`
+  (#534). `sky build` and `sky run` of such a file write the
+  project's `sky-out/` binary, as for any entry. `sky watch` and
+  `sky db <op> <file>` build it the same way, and `sky verify` now checks
+  the entry `sky.toml` names (it checked the `Main` module whatever the
+  entry was, so a type error in an entry outside the source root passed
+  `sky verify`).
+- **A large Sky.Spa (`web:app`) client starts with far less wasm memory
+  (#547).** A large `case` (an `update` with thousands of arms) was one Go
+  function, and its stack-map table grew with the square of its size. A
+  WebAssembly module keeps that table in linear memory, so a large production
+  web:app started at 350 MB on its sign-in page, in Chromium and WebKit; it
+  now starts at 50 MB. The compiler bounds the size of each generated Go
+  function: a large branch becomes its own Go function (`rt.Outline`), and a
+  long run of arms is cut into chunks (`rt.OutlineStep`). The emitted code
+  means the same; each executed arm costs one extra call. Native backends get
+  the same, smaller stack frames. Nothing to change in your code, and no
+  setting: a GC percent or a memory limit measured no gain, because the live
+  heap after start is a few MB.
+- **A `web:app` client with a very long `update` builds.** The same function
+  could pass Go's limit for one wasm function and fail the build with
+  `function too big: … exceeds 65536 blocks`.
+
+### Added
+
+- **`scripts/spa-memory-e2e.sh`, a release gate for Sky.Spa wasm memory.** It
+  builds a counter and two generated large clients
+  (`scripts/spa-memory-fixture.mjs`), measures the wasm memory after
+  hydration in Chromium and WebKit, and fails over 12, 32 and 40 MB. The
+  client gives `globalThis.__skyMemStats()` (numbers only: Go heap, stacks,
+  runtime) for such measurements.
+
+### CI
+
+- **Time margins for slow runners (#543, #544, #545).** `gate-supply-chain`
+  runs as three parallel legs (`supply-chain.sh release history|go|deps`),
+  in the release check and the nightly, and each tool prints its time.
+  `shared-world` checks its 218 items on several threads (444 s to 133 s
+  locally, same verdicts). A tag run's falsifier jobs no longer wait for
+  reuse candidates they never use, the setup allowance is 9 minutes from the
+  measured p95, and the gate costs are measured again from eight release
+  runs (`docs/perf/ci-gate-costs.json`), so the plan packs 22 jobs.
+- **`scripts/gates-for-change.sh` runs emit-diff on the large Sky.Spa app
+  at both sizes (24 and 160) for a lowering or codegen change.** The #547
+  outlining starts only past a size threshold, so the small size alone
+  passed locally while the release gate went red.
+
 ## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
 ### Added

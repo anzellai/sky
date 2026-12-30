@@ -101,6 +101,7 @@ spa_e2e() {
     add 60 "e2e: Sky.Spa mixed-model step cost and reference semantics" "scripts/spa-step-cost-mixed-e2e.sh"
     add 60 "e2e: Sky.Spa typed Dict step cost and reference semantics" "scripts/spa-step-cost-dict-e2e.sh"
     add 60 "e2e: Sky.Spa tuple-list step cost and reference semantics" "scripts/spa-step-cost-tuple-e2e.sh"
+    add 60 "e2e: Sky.Spa wasm memory after hydration (#547)" "scripts/spa-memory-e2e.sh"
     add 60 "e2e: Sky.Spa restore" "scripts/spa-restore-e2e.sh"
     add 60 "e2e: Sky.Spa stale handlers" "scripts/spa-stale-handler-e2e.sh"
     add 60 "e2e: Sky.Spa deep recursion is the classified RecursionLimit" "scripts/spa-deep-recursion-e2e.sh"
@@ -183,8 +184,11 @@ while IFS= read -r f; do
     # gate-emit-diff runs every example and the large Sky.Spa app at 24 and 160.
     case "$f" in
         rust/crates/xtask/src/emit_diff.rs | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/*)
-            add 54 "emit-diff subset (two examples + the large Sky.Spa app at 24; Go identical to the base)" \
-                "$XTASK emit-diff --only examples/01-hello-world,examples/09-live-counter,bench-spa-24" ;;
+            # Both sizes of the large Sky.Spa app: the #547 outlining starts
+            # only past a size threshold, so bench-spa-24 alone passed while
+            # the release job's bench-spa-160 went red (run 52764848227).
+            add 54 "emit-diff subset (two examples + the large Sky.Spa app at 24 and 160; Go identical to the base)" \
+                "$XTASK emit-diff --only examples/01-hello-world,examples/09-live-counter,bench-spa-24,bench-spa-160" ;;
     esac
     case "$f" in
         rust/crates/syntax/* | rust/crates/hir/* | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/* | rust/crates/base/* | rust/crates/diagnostics/*)
@@ -213,7 +217,10 @@ while IFS= read -r f; do
         rust/crates/sky/*)
             add 20 "cargo test -p sky" "(cd rust && cargo test -p sky)"
             needs_compiler
-            add 50 "harness: verify-cli + cli-verbs" "$HARNESS --only verify-cli,cli-verbs" ;;
+            add 50 "harness: verify-cli + cli-verbs" "$HARNESS --only verify-cli,cli-verbs"
+            # config-surface.json cites main.rs line numbers: a main.rs edit
+            # that moves lines makes it stale (rust-ci config-gates).
+            add 40 "config-surface --check (sky.toml / env readers by line)" "$XTASK config-surface --check" ;;
         rust/crates/xtask/src/harness/*)
             add 20 "cargo test -p xtask" "(cd rust && cargo test -p xtask)" ;;
         rust/crates/xtask/src/corpus/*)

@@ -313,6 +313,9 @@ jobs:
       - name: Gate — Sky.Spa large-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-e2e.sh
+      - name: Gate — Sky.Spa wasm memory after hydration (#547)
+        timeout-minutes: 12
+        run: scripts/spa-memory-e2e.sh
       - name: Sky.Spa mixed-model step cost and reference semantics
         timeout-minutes: 5
         run: scripts/spa-step-cost-mixed-e2e.sh
@@ -1003,29 +1006,40 @@ jobs:
   # Every supply-chain scan, every night, whatever changed (v0.33.0, P1a):
   # an advisory published today against an unchanged Cargo.lock or go.mod is
   # found the next morning, not at the next release. The same command as the
-  # release gate (gate-supply-chain), plus the repository settings check.
+  # release gate (gate-supply-chain). The repository settings are checked by
+  # the tag preflight (scripts/preflight-tag.sh), not here.
   supply-chain:
     if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "supply-chain"]'), inputs.only) }}
     runs-on: ubuntu-latest
-    # The release gate's measure without the falsifiers and SBOMs: ~6 min on
-    # a cold runner. 15.
-    timeout-minutes: 15
+    # The same three parallel legs as the release gate (#543): one per part
+    # of `supply-chain.sh release`. On the slow runner of release run
+    # 52649288727 the slowest leg (setup + go) took 823 s, and the parts in
+    # one job would take over 18 min; each leg here needs at most 14 min
+    # there. 20 is 1.46x the slowest leg.
+    timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [history, go, deps]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          # gitleaks scans the whole history; the other legs need the tree.
+          # The numbers are strings: a bare 0 is falsy in an expression, so
+          # `&& 0 || 1` would give every leg a shallow clone.
+          fetch-depth: ${{ matrix.part == 'history' && '0' || '1' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod
           check-latest: true
           cache: false
       - uses: ./.github/actions/rust-toolchain
-      - name: 'Gate — supply chain, full'
+      - name: 'Gate — supply chain, ${{ matrix.part }}'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/supply-chain.sh release
+        run: bash scripts/ci/supply-chain.sh release "${{ matrix.part }}"
 
   # The iOS device engine (SkyLlama.xcframework), built from the pinned
   # llama.cpp source by the release's own command and saved in the Actions

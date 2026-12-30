@@ -140,6 +140,27 @@ fn the_type_checker_maps_to_the_compiler_gates() {
     }
 }
 
+/// A lowering or codegen change runs emit-diff on the large Sky.Spa app at
+/// BOTH sizes. The #547 outlining starts only past a size threshold, so a
+/// subset with bench-spa-24 alone passed locally while the release job's
+/// bench-spa-160 went red (release run 52764848227).
+#[test]
+fn a_lowering_change_runs_emit_diff_on_both_bench_sizes() {
+    for (tag, path) in [
+        ("lower", "rust/crates/lower/src/shape.rs"),
+        ("codegen", "rust/crates/codegen/src/emit.rs"),
+    ] {
+        let p = plan_for(tag, &[path]);
+        let line = p
+            .lines()
+            .find(|l| l.contains("emit-diff --only"))
+            .unwrap_or_else(|| panic!("no emit-diff step for {path}:\n{p}"));
+        for want in ["bench-spa-24", "bench-spa-160"] {
+            assert!(line.contains(want), "{path}: emit-diff lacks `{want}`:\n{line}");
+        }
+    }
+}
+
 #[test]
 fn docs_map_to_the_doc_examples() {
     let p = plan_for("docs", &["docs/skyui/overview.md"]);

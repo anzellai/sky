@@ -1171,12 +1171,12 @@
     "units_by_role": {
       "Conformance": 1,
       "Example": 72,
-      "FlowTest": 83,
+      "FlowTest": 84,
       "Layer1": 1,
       "Layer2": 8,
       "SkySuite": 12
     },
-    "units_total": 177
+    "units_total": 178
   },
   "surfaces": [
     {
@@ -12844,6 +12844,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/spa-memory-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/spa-resilience-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -19338,6 +19343,11 @@
             "strength": 3
           },
           {
+            "by": "e2e:scripts/spa-memory-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
             "by": "e2e:scripts/spa-resilience-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
@@ -20721,6 +20731,11 @@
           },
           {
             "by": "e2e:scripts/session-revocation-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
+            "class": "Asserted",
+            "strength": 3
+          },
+          {
+            "by": "e2e:scripts/spa-memory-e2e.sh (counted assertions, run by a release job: gate-core-sky for a flow test, gate-web-1..4 / gate-example-e2e for an e2e script; not a registered harness gate, so no falsifier)",
             "class": "Asserted",
             "strength": 3
           },
@@ -25252,6 +25267,18 @@
       "refs_qualified": 11,
       "role": "FlowTest",
       "sky_files": 2,
+      "sky_toml_sections": []
+    },
+    {
+      "db_drivers": [],
+      "gate": null,
+      "id": "e2e:scripts/spa-memory-e2e.sh",
+      "modules_imported": 3,
+      "path": "scripts/spa-memory-e2e.sh",
+      "refs_generous": 9,
+      "refs_qualified": 8,
+      "role": "FlowTest",
+      "sky_files": 1,
       "sky_toml_sections": []
     },
     {

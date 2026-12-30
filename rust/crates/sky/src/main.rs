@@ -7030,7 +7030,13 @@ fn cmd_build(args: &[String], check_only: bool) -> ExitCode {
     if !json_out::active() {
         project::go_phase::arm();
     }
-    let report = build_example(&opts);
+    let report = match build_entry_file(&opts, file) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("sky {}: {e}", verb(check_only));
+            return ExitCode::FAILURE;
+        }
+    };
     // ONE list of diagnostics drives both output modes: `--format json` writes
     // each as a line, and the text mode below renders the same values, so the
     // two cannot disagree on what went wrong.
@@ -14094,7 +14100,16 @@ fn cmd_run(args: &[String]) -> ExitCode {
         embed_bundle: None,
         wasm: false,
     };
-    let mut report = build_example(&opts);
+    let build = || match build_entry_file(&opts, file) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("sky run: {e}");
+            None
+        }
+    };
+    let Some(mut report) = build() else {
+        return ExitCode::FAILURE;
+    };
     // Auto-install: if the build failed ONLY because Sky dependencies are not
     // fetched, fetch them and rebuild once — so `sky run` works without a manual
     // `sky install` first. Idempotent + precisely triggered (no per-run latency
@@ -14106,7 +14121,10 @@ fn cmd_run(args: &[String]) -> ExitCode {
         for l in &inst.lines {
             println!("{l}");
         }
-        report = build_example(&opts);
+        let Some(r) = build() else {
+            return ExitCode::FAILURE;
+        };
+        report = r;
     }
     for w in &report.warnings {
         eprintln!("warning: {w}");
@@ -18561,7 +18579,13 @@ fn cmd_db(args: &[String]) -> ExitCode {
         embed_bundle: None,
         wasm: false,
     };
-    let report = build_example(&opts);
+    let report = match build_entry_file(&opts, file) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("sky db: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     for w in &report.warnings {
         eprintln!("warning: {w}");
     }
@@ -18898,7 +18922,13 @@ fn watch_build_and_spawn(
     if is_spa_app_entry(file) && !is_generated_split_project(project_dir) {
         return watch_build_and_spawn_spa(repo_root, project_dir, file, no_run, app_envs);
     }
-    let report = build_example(&opts);
+    let report = match build_entry_file(&opts, file) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[watch] build failed: {e} (keeping previous binary)");
+            return None;
+        }
+    };
     for w in &report.warnings {
         eprintln!("[watch] warning: {w}");
     }
@@ -20160,7 +20190,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
             continue;
         }
         // Build.
-        let opts = BuildOptions {
+        let mut opts = BuildOptions {
             repo_root,
             example_dir: dir.clone(),
             out_dir_name: out_dir_name.clone(),
@@ -20172,7 +20202,14 @@ fn cmd_verify(args: &[String]) -> ExitCode {
             embed_bundle: None,
             wasm: false,
         };
-        let report = build_example(&opts);
+        let report = match build_project_entry(&mut opts, dir) {
+            Ok(r) => r,
+            Err(e) => {
+                println!("  FAIL build: {name} ({e})");
+                failures += 1;
+                continue;
+            }
+        };
         if !report.emitted {
             println!("  FAIL build: {name} ({})", report.note.trim());
             failures += 1;
@@ -20310,7 +20347,7 @@ fn verify_project_gate(
         run_verify_tests(dir, &out_dir_name, &mut failed);
         return verify_verdict(&failed);
     }
-    let opts = BuildOptions {
+    let mut opts = BuildOptions {
         repo_root,
         example_dir: dir.to_path_buf(),
         out_dir_name: out_dir_name.clone(),
@@ -20322,7 +20359,17 @@ fn verify_project_gate(
         embed_bundle: None,
         wasm: false,
     };
-    let report = build_example(&opts);
+    // The entry `sky.toml` names, as a bare `sky build` builds it (#546): it
+    // used to build the `Main` module whatever the entry was.
+    let report = match build_project_entry(&mut opts, dir) {
+        Ok(r) => r,
+        Err(e) => {
+            println!("  ✗ check    {e}");
+            failed.push("check");
+            run_verify_tests(dir, &out_dir_name, &mut failed);
+            return verify_verdict(&failed);
+        }
+    };
     let built = report.emitted && report.go_build_ok;
     if built {
         println!("  ✓ check    (type-checks + builds → {out_dir_name}/)");
@@ -20709,6 +20756,70 @@ fn check_module_verb(file: &Path, dir: &Path, repo_root: &Path) -> ExitCode {
 /// type-checked, lowered and `go build`t as an application's modules are.
 fn check_modules_via_entry(repo_root: &Path, dir: &Path, modules: &[String]) -> Result<(), String> {
     check_modules_via_entry_from(repo_root, dir, modules, None)
+}
+
+/// Build `file` as the program entry (`sky build`, `sky check`, `sky run`).
+///
+/// An entry outside the project's `[source]` root (a runnable file under
+/// `tests/`) is loaded from the root its declared name gives, with only the
+/// entry and what it imports checked, as `sky test <file>` builds it (#546).
+/// The build used to look for the entry under the source root only and fail
+/// with "no entry module named FooTest". An entry under the source root, or
+/// a file with no project around it, builds as before.
+fn build_entry_file(opts: &BuildOptions, file: &Path) -> Result<project::BuildReport, String> {
+    match outside_entry_root(file, &opts.example_dir)? {
+        None => Ok(build_example(opts)),
+        Some(root) => Ok(project::build_project_scoped(
+            opts,
+            &[root],
+            opts.entry_module.as_deref(),
+            project::AppScope::EntryClosure,
+        )),
+    }
+}
+
+/// The entry file `sky.toml` names for the project in `dir` (`entry`, else
+/// `src/Main.sky`), when it exists. `sky verify` builds this file, as a bare
+/// `sky build` in that directory does (#546).
+fn project_entry_file(dir: &Path) -> Option<PathBuf> {
+    let toml = std::fs::read_to_string(dir.join("sky.toml")).ok()?;
+    let rel = parse_toml_entry(&toml).unwrap_or_else(|| "src/Main.sky".to_string());
+    let entry = dir.join(rel);
+    entry.is_file().then_some(entry)
+}
+
+/// Build the entry `sky.toml` names for `dir` ([`project_entry_file`])
+/// through [`build_entry_file`], or, when it names none that exists, the
+/// `Main` module as before. `opts.entry_module` is set from the file.
+fn build_project_entry(
+    opts: &mut BuildOptions,
+    dir: &Path,
+) -> Result<project::BuildReport, String> {
+    match project_entry_file(dir) {
+        Some(entry) => {
+            opts.entry_module = entry_module_name(&entry);
+            build_entry_file(opts, &entry)
+        }
+        None => Ok(build_example(opts)),
+    }
+}
+
+/// The extra root an entry `file` outside the source root is loaded from
+/// ([`build_entry_file`]): `None` when the project has no `sky.toml` or no
+/// source root directory, or when `file` is under the source root.
+fn outside_entry_root(file: &Path, dir: &Path) -> Result<Option<PathBuf>, String> {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let source_root = dir.join(project::configured_source_root(dir));
+    if !dir.join("sky.toml").is_file() || !source_root.is_dir() {
+        return Ok(None);
+    }
+    if canon(file).starts_with(canon(&source_root)) {
+        return Ok(None);
+    }
+    let Some(name) = project::declared_module_name(file) else {
+        return Ok(None);
+    };
+    module_check_root(file, dir, &name)
 }
 
 /// The extra source root `sky check <file>` loads `file` from (#534).
