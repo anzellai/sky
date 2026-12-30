@@ -715,6 +715,42 @@ which also let the console build with inlining on again.
 closures more than 10 deep, and the build's largest Go process stays under a
 measured budget.
 
+### No Go function grows with the square of a `case` (v0.35.4, #547)
+
+Flattening makes a whole tail `if` / `case` tree one Go function. For a very
+large `case` (an app's `update` with thousands of arms, the Sky.Spa split's
+`spaDecodeFollow`) that function cost more than its size. Go gives a function
+one frame holding every local of every arm (it shares no slot between
+address-taken locals, and an arm's variant binder captured by a closure is
+one), and one stack map per distinct set of live locals at a call, so the
+stack-map table grows with locals × calls. On a large production web:app one
+`update` had a 297 MB table (`gclocals·…`), and a WebAssembly module keeps its
+read-only data in linear memory: the client started at 350 MB. A larger one
+did not build at all (`function too big: … exceeds 65536 blocks`, the Go wasm
+backend's limit).
+
+The pass after flattening, `shape::outline_large_branches`, bounds each
+function. In a body over `OUTLINE_FUNC_BUDGET` IR nodes:
+
+- a terminating branch body with no `continue` becomes `return
+  rt.Outline(func() T { … })`;
+- the straight-line work before a TCO `continue` moves into
+  `rt.Outline(func() struct{} { …; return struct{}{} })`, which assigns the
+  loop parameters through the capture;
+- a run of `if` arms over `OUTLINE_CHUNK` nodes becomes chunks,
+  `_oN := rt.OutlineStep(func() rt.Step[T] { … })`, then `if _oN.K == 1 {
+  return _oN.V }` and `if _oN.K == 2 { continue }`; inside, `return e` is
+  `rt.StepReturn[T](e)`, `continue` is `rt.StepJump[T]()`, and the end is
+  `rt.StepNext[T]()`.
+
+Closures capture by reference, so every read and assignment keeps its
+meaning; `rt.Outline` / `rt.OutlineStep` are `//go:noinline`
+(`runtime-go/rt/outline.go`), so the inliner cannot copy a body back. The pass
+changes no `rt.Coerce` and no runtime contract. The large client went from 350
+MB to 50 MB. The unit tests are in `shape.rs`; `scripts/spa-memory-e2e.sh`
+measures the wasm memory of a counter and two generated large clients in
+Chromium and WebKit.
+
 ### A CAF's initialiser is a named function, never a closure in its accessor
 
 A zero-parameter top-level binding (a CAF) is memoised through `rt.LazyCaf`

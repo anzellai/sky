@@ -16,6 +16,35 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **A large Sky.Spa (`web:app`) client starts with far less wasm memory
+  (#547).** A large `case` (an `update` with thousands of arms) was one Go
+  function, and its stack-map table grew with the square of its size. A
+  WebAssembly module keeps that table in linear memory, so a large production
+  web:app started at 350 MB on its sign-in page, in Chromium and WebKit; it
+  now starts at 50 MB. The compiler bounds the size of each generated Go
+  function: a large branch becomes its own Go function (`rt.Outline`), and a
+  long run of arms is cut into chunks (`rt.OutlineStep`). The emitted code
+  means the same; each executed arm costs one extra call. Native backends get
+  the same, smaller stack frames. Nothing to change in your code, and no
+  setting: a GC percent or a memory limit measured no gain, because the live
+  heap after start is a few MB.
+- **A `web:app` client with a very long `update` builds.** The same function
+  could pass Go's limit for one wasm function and fail the build with
+  `function too big: … exceeds 65536 blocks`.
+
+### Added
+
+- **`scripts/spa-memory-e2e.sh`, a release gate for Sky.Spa wasm memory.** It
+  builds a counter and two generated large clients
+  (`scripts/spa-memory-fixture.mjs`), measures the wasm memory after
+  hydration in Chromium and WebKit, and fails over 12, 32 and 40 MB. The
+  client gives `globalThis.__skyMemStats()` (numbers only: Go heap, stacks,
+  runtime) for such measurements.
+
 ## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
 ### Added

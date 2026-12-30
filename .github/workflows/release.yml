@@ -3016,8 +3016,9 @@ jobs:
 
   gate-web-4:
     runs-on: ubuntu-latest
-    # +5 in v0.33.0 for the deep-recursion e2e (about 4 min with its build).
-    timeout-minutes: 40
+    # +5 in v0.33.0 for the deep-recursion e2e (about 4 min with its build),
+    # +10 in v0.35.4 for the wasm memory e2e (#547).
+    timeout-minutes: 50
     # Two jobs of about 12 min, not one of 26 (release run 52140678431): the
     # e2e scripts are independent, each builds what it drives.
     strategy:
@@ -3055,6 +3056,12 @@ jobs:
         if: matrix.part == 2
         timeout-minutes: 5
         run: scripts/spa-step-cost-mixed-e2e.sh
+      - name: Sky.Spa wasm memory after hydration (counter + two large clients; Chromium, WebKit)
+        if: matrix.part == 2
+        # #547: a large client's stack-map table once filled 297 MB of wasm
+        # memory. About 5 min with its three builds.
+        timeout-minutes: 12
+        run: scripts/spa-memory-e2e.sh
       - name: Sky.Spa typed Dict step cost and reference semantics
         if: matrix.part == 1
         timeout-minutes: 5
