@@ -184,8 +184,11 @@ while IFS= read -r f; do
     # gate-emit-diff runs every example and the large Sky.Spa app at 24 and 160.
     case "$f" in
         rust/crates/xtask/src/emit_diff.rs | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/*)
-            add 54 "emit-diff subset (two examples + the large Sky.Spa app at 24; Go identical to the base)" \
-                "$XTASK emit-diff --only examples/01-hello-world,examples/09-live-counter,bench-spa-24" ;;
+            # Both sizes of the large Sky.Spa app: the #547 outlining starts
+            # only past a size threshold, so bench-spa-24 alone passed while
+            # the release job's bench-spa-160 went red (run 52764848227).
+            add 54 "emit-diff subset (two examples + the large Sky.Spa app at 24 and 160; Go identical to the base)" \
+                "$XTASK emit-diff --only examples/01-hello-world,examples/09-live-counter,bench-spa-24,bench-spa-160" ;;
     esac
     case "$f" in
         rust/crates/syntax/* | rust/crates/hir/* | rust/crates/ty/* | rust/crates/lower/* | rust/crates/codegen/* | rust/crates/base/* | rust/crates/diagnostics/*)
