@@ -16040,14 +16040,14 @@ base_tag = "v0.32.4"
 project = "bench-spa-24"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "a980c28e3f33acec092693ffe4c1f4f22d85463f356b60f0bef1bc81ac0ba286"
-new_sha256 = "6d43f3c739c0dca63db0a0f37117b0b93ba55521a1fc7e86f085f0c5b75d9cfb"
+new_sha256 = "615a38f23cfed19adbdd02c0441c374b2aa3c4374af34d38b7d208c405662f06"
 reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs v0.34.4 #464 #465: the terminal settings type gains onPaste and onMouse (App.withPaste, App.withMouse), so this file changes again on both sides. Tests: runtime-go/rt/tui_suspend_test.go, runtime-go/rt/tui_input_modes_test.go v0.35.5 #547 round 2: closure capture narrowing (_cfN := x.F before the statement that makes a closure) and the shared rt.FieldGetter accessor, and Std.Codec built by cons (stdlib source, in both builds). Read diff: with the closure-capture and field-getter rules undone the tree matches the base except for the changes listed above (no _cf or FieldGetter line left). Tests: rust/crates/lower/src/capture.rs, rust/crates/sky/tests/closure_capture_memory_flow.rs, scripts/spa-memory-e2e.sh"
 [[accept_file]]
 base_tag = "v0.32.4"
 project = "bench-spa-160"
 file = ".skyapp/web-app/.split/backend/sky-out/main.go"
 old_sha256 = "36444b66d8cde8740ee69e9d2d7482c11426fbe45075b57e14da1237415b57b0"
-new_sha256 = "38f257262044d45342acd34243c7feb8ec9d6bcc64cd2c779d49d47623732618"
+new_sha256 = "8a4c07252da52cc9794b0e640512f0a674775cfd83b32d25d29d379661497072"
 reason = "v0.34.4 #447 #457: the Std.App record gains the field terminalInput (App.withEscapeTimeout, App.withCtrlCAsKey), so this pinned Sky.Spa backend file changes on both sides (old and new hash); no other change. Tests: runtime-go/rt/tui_string_view_test.go, rust/crates/sky/tests/spa_split_flow.rs v0.34.4 #464 #465: the terminal settings type gains onPaste and onMouse (App.withPaste, App.withMouse), so these lines change again on both sides. Tests: runtime-go/rt/tui_suspend_test.go, runtime-go/rt/tui_input_modes_test.go v0.35.4 #547: the shape pass outlines the large update of this 160-arm client (rt.Outline / rt.OutlineStep chunks), so its arms move out of one Go function; the emitted code means the same. Read diff: against v0.35.3 the only change is the moved arms and their dropped unused-variable lines. Tests: rust/crates/lower/src/shape.rs (shape tests), rust/crates/sky/tests/outline_shape_flow.rs, runtime-go/rt/outline_test.go, scripts/spa-memory-e2e.sh v0.35.5 #547 round 2: closure capture narrowing (_cfN := x.F before the statement that makes a closure) and the shared rt.FieldGetter accessor, and Std.Codec built by cons (stdlib source, in both builds). Read diff: with the closure-capture and field-getter rules undone the tree matches the base except for the changes listed above (no _cf or FieldGetter line left). Tests: rust/crates/lower/src/capture.rs, rust/crates/sky/tests/closure_capture_memory_flow.rs, scripts/spa-memory-e2e.sh"
 
 # 68-ai-dataset: old try_1 = func(v_2 []string) rt.SkyMaybe[string] { { _subj := v_2; if (rt.SkyLenT(_subj) == 0) { retur...

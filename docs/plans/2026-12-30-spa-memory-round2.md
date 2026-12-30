@@ -250,3 +250,18 @@ measure that cost and the stack depth; their results are in the progress log.
   signed out and 133.1 MB signed in (Chromium); linear memory 46 / 53 MB
   (Chromium) and 46 / 52.5 MB (WebKit); wasm 66.2 MB. Release item 8 done
   (0.35.5, CHANGELOG heading); the #547 comment goes with the pull request.
+- 2026-12-30: design review round 3: APPROVE (recorded). Its major on
+  wrappers: a hoisted leaf must hold no struct inline (a function, slice, map,
+  interface or scalar), so a `Maybe` / `Result` / tuple of a record is not
+  copied either (unit test `a_wrapper_of_a_record_is_not_copied`); bench-spa
+  backends re-pinned, emit-diff subset PASS, memory flow test PASS. The codec
+  leaves are functions, so the large-app numbers above stand. Local gates run:
+  fmt, capture / go_cmd / emit-diff / workflow / version tests,
+  `closure_capture_memory_flow`, `go_build_cache_flow`, the rt deps test,
+  Codec conformance, coerce-floor, emit-diff subset, spa-memory e2e, the
+  Chromium and WebKit step-cost and deep-recursion runs. The rest of
+  `gates-for-change.sh` (workspace tests, example sweep, verify-all-web,
+  Firefox runs) is left to the release workflow, by the standing rule against
+  a local sweep on this host. Expected on the user's QA build with DevTools
+  open: about 11 to 15 MB above the local numbers, so roughly 135 to 140 MB
+  signed out and 144 to 148 MB signed in.

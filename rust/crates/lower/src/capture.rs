@@ -239,6 +239,17 @@ impl<'a> Cx<'a> {
     }
 }
 
+/// Whether a value of this Go type holds no struct inline, so reading it
+/// copies at most a few words: a function, a slice, a map, an interface or a
+/// scalar. A record, a tuple, a `Maybe` / `Result` wrapper or a type
+/// parameter may hold a whole record by value.
+fn holds_no_struct(t: &GoTy) -> bool {
+    matches!(
+        t,
+        GoTy::Func(..) | GoTy::Slice(_) | GoTy::Map(..) | GoTy::Any | GoTy::Bare(_) | GoTy::Unit
+    )
+}
+
 /// A selector chain `v.a.b` on a local: its root name and field path, or
 /// `None` when the chain does not start at a name.
 fn sel_path(e: &GoExpr) -> Option<(String, String)> {
@@ -289,7 +300,7 @@ fn uses_expr(e: &GoExpr, inner: &HashSet<String>, uses: &mut BTreeMap<String, Us
                 // The whole chain to its leaf is read once. A leaf that is
                 // itself a record is not: reading it would copy the struct
                 // at every closure creation, so the closure keeps the root.
-                if records && !cx.is_record(&e.ty) {
+                if records && holds_no_struct(&e.ty) {
                     u.record = true;
                     u.fields.insert(path, e.clone());
                 } else {
@@ -866,6 +877,25 @@ mod chain_tests {
             id("m", model()),
             "Page",
             page(),
+        ))))];
+        assert_eq!(run(body.clone()), body);
+    }
+
+    // A `Maybe` of a record (or a tuple) holds the record inline: not hoisted.
+    #[test]
+    fn a_wrapper_of_a_record_is_not_copied() {
+        let maybe = GoTy::Named("rt.SkyMaybe".into(), vec![page()]);
+        let body = vec![GoStmt::Return(Some(closure_returning(sel(
+            id("m", model()),
+            "Editing",
+            maybe,
+        ))))];
+        assert_eq!(run(body.clone()), body);
+        let pair = GoTy::Tuple(vec![page(), GoTy::Any]);
+        let body = vec![GoStmt::Return(Some(closure_returning(sel(
+            id("m", model()),
+            "Pair",
+            pair,
         ))))];
         assert_eq!(run(body.clone()), body);
     }
