@@ -1947,6 +1947,42 @@ zerosOnto zs acc =
             zerosOnto rest (z :: acc)
 
 
+-- Each column consed in order onto `acc`, as `zerosOnto`.
+colsOnto : List ( String, ColType ) -> List ( String, ColType ) -> List ( String, ColType )
+colsOnto cs acc =
+    case cs of
+
+        [] ->
+            acc
+
+        c :: rest ->
+            colsOnto rest (c :: acc)
+
+
+-- Each schema consed in order onto `acc`, as `zerosOnto`.
+schemasOnto : List ( String, SchemaNode ) -> List ( String, SchemaNode ) -> List ( String, SchemaNode )
+schemasOnto ss acc =
+    case ss of
+
+        [] ->
+            acc
+
+        s :: rest ->
+            schemasOnto rest (s :: acc)
+
+
+-- Each named check consed in order onto `acc`, as `zerosOnto`.
+checksOnto : List ( String, Value -> Maybe String ) -> List ( String, Value -> Maybe String ) -> List ( String, Value -> Maybe String )
+checksOnto cs acc =
+    case cs of
+
+        [] ->
+            acc
+
+        c :: rest ->
+            checksOnto rest (c :: acc)
+
+
 -- Each encoded pair consed in order onto `acc`, as `zerosOnto`.
 fieldsOnto : List ( String, Value ) -> List ( String, Value ) -> List ( String, Value )
 fieldsOnto fs acc =
@@ -2081,17 +2117,17 @@ buildObject : ObjectCodec a a -> Codec a
 buildObject (ObjectCodec o) =
     let
         encStep = o.encStep
-        cols = List.reverse o.colsRev
+        cols = colsOnto o.colsRev []
         zros = zerosOnto o.zrosRev []
-        fcks = List.reverse o.fcksRev
-        vcks = List.reverse o.vcksRev
+        fcks = checksOnto o.fcksRev []
+        vcks = checksOnto o.vcksRev []
         dec = objectDecoder cols o.decValue
     in
         Codec
             { enc = \rec -> E.object (fieldsOnto (encStep rec []) [])
             , dec = dec
             , shp = SRecord cols
-            , sch = SnObject (List.reverse o.schsRev)
+            , sch = SnObject (schemasOnto o.schsRev [])
             , zro = \_ -> Maybe.map E.object (allZeros zros)
             , fzr = \_ -> presentZeros zros
             , fck = \_ -> fcks
@@ -2106,7 +2142,7 @@ buildObject (ObjectCodec o) =
             , vcs = vcks
             , jsn = \_ -> Nothing
             , prb =
-                List.reverse o.oprbRev
+                problemsOnto o.oprbRev []
                     ++ (case repeatedKey cols cols of
 
                            Just key ->
