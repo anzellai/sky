@@ -3278,11 +3278,12 @@ jobs:
         if: matrix.part == 2
         timeout-minutes: 5
         run: scripts/spa-step-cost-mixed-e2e.sh
-      - name: Sky.Spa wasm memory after hydration (counter + two large clients; Chromium, WebKit)
+      - name: Sky.Spa wasm memory after hydration and sign-in (counter + three large clients; Chromium, WebKit)
         if: matrix.part == 2
         # #547: a large client's stack-map table once filled 297 MB of wasm
-        # memory. About 5 min with its three builds.
-        timeout-minutes: 12
+        # memory. Round 2: a fourth client signs in with a
+        # 401-field model (57 MB on 0.35.4). About 7 min with its four builds.
+        timeout-minutes: 18
         run: scripts/spa-memory-e2e.sh
       - name: Sky.Spa typed Dict step cost and reference semantics
         if: matrix.part == 1
