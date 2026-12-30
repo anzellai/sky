@@ -16,6 +16,41 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **A large Sky.Spa (`web:app`) client no longer grows by tens of MB when it
+  signs in (#547).** A Go closure keeps alive every local it names, and a Sky
+  lambda that read one field of a record named the whole record. Each step of
+  a `|> Codec.field` chain built such a closure over the previous builder, so
+  a record codec of n fields kept all n intermediate builders alive. The
+  client builds its request codec of the whole model at sign-in, so a large
+  production web:app's wasm memory went from 49.5 to 114 MB there. The
+  compiler now reads such fields where the closure is made, so a closure keeps
+  only the fields it reads (for any Sky code, not only codecs), and
+  `Std.Codec` builds its field lists by cons and encodes a record in one pass
+  (it appended to a list at every field). That app's browser memory snapshot
+  after sign-in went from 198 MB to 133 MB (Chromium; linear memory 114 to
+  52.5 MB, WebKit 103 to 53.5 MB), and 130 to 123 MB signed out. A 400-field
+  codec keeps 0.23 MB alive, not 32 MB. The JSON, the field order and every
+  codec check are unchanged. Nothing to change in your code.
+- **Every Sky.Spa client is smaller.** The wasm client no longer links
+  net/http, crypto/tls and crypto/x509, which three shared runtime files
+  imported for code that runs on the server only (0.9 MB of the smallest
+  client). A `web:app` client's own package compiles without inlining: the
+  inliner copied callees' locals, whole model records among them, into every
+  caller's frame, and those frames' stack maps are data a WebAssembly module
+  keeps in memory. On the large app the wasm file went from 70.7 to 66.2 MB
+  and its static data from 34.7 to 32.3 MB, with hydration and route changes
+  the same within the noise. A `.field` accessor passed as a function is one
+  shared runtime closure (`rt.FieldGetter`), not one generated Go function
+  each. Native backends are unchanged.
+- **The release gate measures a signed-in client.** `scripts/spa-memory-e2e.sh`
+  builds a fourth client that signs in with its whole 401-field model, and
+  fails over 16 MB after hydration or 28 MB after sign-in, in Chromium and
+  WebKit (Sky 0.35.4: 57 MB after sign-in).
+
 ## v0.35.4 — Sky.Spa memory, sky check outside the source root, CI time margins (2026-12-30)
 
 ### Fixed

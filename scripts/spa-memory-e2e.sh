@@ -15,7 +15,7 @@
 #            measured again after a sign-in that sends the whole 401-field
 #            model, so the client builds a record codec of 401 `Codec.field`
 #            steps (#547 round 2). Sky 0.35.4 kept every intermediate builder
-#            of that codec alive: 57 MB after sign-in. Now 19.5 MB.
+#            of that codec alive: 57 MB after sign-in. Now 20 MB.
 #
 # Each large client is also driven: a record update, a TCO jump arm and a
 # table lookup must still give the right values through the outlined arms.
@@ -34,7 +34,7 @@ require_tool node "install Node.js and the repository Playwright dependencies"
 COUNTER_MAX_MB=12
 WIDE_MAX_MB=32
 LARGE_MAX_MB=40
-# The signed client: 11.5 MB after hydration and 19.5 MB after sign-in
+# The signed client: 12 MB after hydration and 20 MB after sign-in
 # (Chromium and WebKit, v0.35.5); Sky 0.35.4 used 12 and 57 MB. The limits are
 # about 1.4 times the measured values, well under the 57 MB of the old code.
 SIGNED_MAX_MB=16
