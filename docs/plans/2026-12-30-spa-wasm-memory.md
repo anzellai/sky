@@ -127,3 +127,9 @@ unit tests.
 - 2026-12-30: measured (Facts), implemented 1-3 and 5, measured the large
   production web:app at 50.5 MB (Chromium) and 50 MB (WebKit) on its sign-in
   page.
+- 2026-12-30: final build (outlining, jump tails, chunks). The large
+  production web:app, sign-in page: 49.5 MB in Chromium and WebKit (Go heap
+  3.6 MB live, Go `Sys` 13.8 MB, stacks 0.3 MB; the rest is static data). Its
+  backend and frontend build and serve. Gate run: counter 7.5 / 7.5 MB, wide
+  19 / 19 MB, large 24.6 / 25.5 MB (Chromium / WebKit); on Sky 0.35.3 the wide
+  client is 48 MB and the large one does not build.
