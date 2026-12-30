@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.5 — Sky.Spa memory after sign-in, a smaller wasm client (2026-12-30)
 
 ### Fixed
 
@@ -32,7 +32,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   `Std.Codec` builds its field lists by cons and encodes a record in one pass
   (it appended to a list at every field). That app's browser memory snapshot
   after sign-in went from 198 MB to 133 MB (Chromium; linear memory 114 to
-  52.5 MB, WebKit 103 to 53.5 MB), and 130 to 123 MB signed out. A 400-field
+  53 MB, WebKit 103 to 52.5 MB), and 130 to 123 MB signed out. A 400-field
   codec keeps 0.23 MB alive, not 32 MB. The JSON, the field order and every
   codec check are unchanged. Nothing to change in your code.
 - **Every Sky.Spa client is smaller.** The wasm client no longer links

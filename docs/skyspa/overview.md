@@ -878,7 +878,7 @@ These are real, current scope boundaries — not roadmap optimism:
   `scripts/spa-memory-e2e.sh`, Chromium and WebKit): a counter 7.5 MB, a
   generated client with a 2,500-arm `update` 25.5 MB, a generated client with
   a 401-field model 12 MB, and 20 MB after it signs in with that model; a
-  large production web:app 46 MB on its sign-in page and 52.5 MB signed in
+  large production web:app 46 MB on its sign-in page and 53 MB signed in
   (its whole browser heap snapshot 123 and 133 MB). Before v0.35.5 a closure
   over a record kept the whole record alive, so each record codec kept every
   intermediate builder: that app grew to 114 MB at sign-in. Most of it is the module's static data (code tables), not the heap:

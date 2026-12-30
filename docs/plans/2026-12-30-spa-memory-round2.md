@@ -246,3 +246,7 @@ measure that cost and the stack depth; their results are in the progress log.
   (unit tests), nested assignment roots count as assigned, release and
   private-measurement criteria added, gate-web-4 job budget 56 minutes,
   `rt.FieldGetter` allocation stated. emit-diff subset PASS.
+- 2026-12-30: final build (leaf reads): the large app's snapshot 123.2 MB
+  signed out and 133.1 MB signed in (Chromium); linear memory 46 / 53 MB
+  (Chromium) and 46 / 52.5 MB (WebKit); wasm 66.2 MB. Release item 8 done
+  (0.35.5, CHANGELOG heading); the #547 comment goes with the pull request.
