@@ -2364,7 +2364,7 @@ pub fn undo_closure_capture(text: &str) -> Option<String> {
             .count();
         let rhs = &rhs_all[..len];
         let valid = match rhs.split_once('.') {
-            Some((r, f)) => !r.is_empty() && !f.is_empty() && !f.contains('.'),
+            Some(_) => rhs.split('.').all(|p| !p.is_empty()),
             None => rhs.starts_with("_cf") && rhs.len() > 3,
         };
         valid.then(|| (name, rhs.to_string(), 3 + digits + 4 + len))
@@ -4101,6 +4101,11 @@ mod tests {
     #[test]
     fn the_closure_capture_rule_reads_back_the_hoisted_reads() {
         let base = "func f(o R) T {\n\treturn T{E: func(x any) any { return o.Enc(x) }}\n}\nfunc g(o R) T { return T{E: func() any { return o.A(o.B) }} }\n";
+        let chain = "f(func() any { return o.P.Id })\n";
+        assert_eq!(
+            undo_closure_capture("_cf0 := o.P.Id\nf(func() any { return _cf0 })\n").as_deref(),
+            Some(chain)
+        );
         let tree = "func f(o R) T {\n\t_cf0 := o.Enc\n\treturn T{E: func(x any) any { return _cf0(x) }}\n}\nfunc g(o R) T { _cf2 := o.A; _cf1 := _cf2; return T{E: func() any { return _cf1(o.B) }} }\n";
         assert_eq!(undo_closure_capture(tree).as_deref(), Some(base));
         assert_eq!(undo_closure_capture(base), None);

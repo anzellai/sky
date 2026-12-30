@@ -110,7 +110,9 @@ struct Cx<'a> {
 struct Use {
     whole: bool,
     record: bool,
-    fields: BTreeMap<String, GoTy>,
+    /// Each field path read (`a` for `o.a`, `a.b` for `o.a.b`), with the
+    /// read itself.
+    fields: BTreeMap<String, GoExpr>,
 }
 
 impl<'a> Cx<'a> {
@@ -221,17 +223,9 @@ impl<'a> Cx<'a> {
             {
                 continue;
             }
-            for (f, ty) in u.fields {
+            for (f, read) in u.fields {
                 let name = format!("_cf{}", *self.n);
                 *self.n += 1;
-                let recv_ty = self.recv_ty(&v, body);
-                let read = GoExpr::new(
-                    GoExprKind::Selector(
-                        Box::new(GoExpr::new(GoExprKind::Ident(v.clone()), recv_ty)),
-                        f.clone(),
-                    ),
-                    ty,
-                );
                 pre.push(GoStmt::Short(name.clone(), read));
                 self.locals.insert(name.clone());
                 map.insert((v.clone(), f), name);
@@ -243,40 +237,37 @@ impl<'a> Cx<'a> {
             }
         }
     }
+}
 
-    /// The Go type of the receiver `v` as the closure body reads it.
-    fn recv_ty(&self, v: &str, body: &[GoStmt]) -> GoTy {
-        let mut found = None;
-        for s in body {
-            stmt_exprs_ref(s, &mut |e| {
-                find_recv(e, v, &mut found);
-            });
-            if found.is_some() {
-                break;
-            }
+/// A selector chain `v.a.b` on a local: its root name and field path, or
+/// `None` when the chain does not start at a name.
+fn sel_path(e: &GoExpr) -> Option<(String, String)> {
+    let mut fields = Vec::new();
+    let mut cur = e;
+    while let GoExprKind::Selector(b, f) = &cur.kind {
+        fields.push(f.as_str());
+        cur = b;
+    }
+    match &cur.kind {
+        GoExprKind::Ident(v) if !fields.is_empty() => {
+            fields.reverse();
+            Some((v.clone(), fields.join(".")))
         }
-        found.unwrap_or(GoTy::Any)
+        _ => None,
     }
 }
 
-fn find_recv(e: &GoExpr, v: &str, found: &mut Option<GoTy>) {
-    if found.is_some() {
-        return;
+/// [`sel_path`], and whether every receiver in the chain is a record (so
+/// each step is a plain field read).
+fn sel_chain(e: &GoExpr, cx: &Cx) -> Option<(String, String, bool)> {
+    let (v, path) = sel_path(e)?;
+    let mut records = true;
+    let mut cur = e;
+    while let GoExprKind::Selector(b, _) = &cur.kind {
+        records &= cx.is_record(&b.ty);
+        cur = b;
     }
-    if let GoExprKind::Selector(b, _) = &e.kind {
-        if matches!(&b.kind, GoExprKind::Ident(n) if n == v) {
-            *found = Some(b.ty.clone());
-            return;
-        }
-    }
-    match &e.kind {
-        GoExprKind::FuncLit(_, _, body) | GoExprKind::Block(body) => {
-            for s in body {
-                stmt_exprs_ref(s, &mut |c| find_recv(c, v, found));
-            }
-        }
-        _ => children_ref(e, &mut |c| find_recv(c, v, found)),
-    }
+    Some((v, path, records))
 }
 
 /// Record the closure body's uses of names it does not declare itself.
@@ -292,17 +283,21 @@ fn uses_stmt(s: &GoStmt, inner: &HashSet<String>, uses: &mut BTreeMap<String, Us
 
 fn uses_expr(e: &GoExpr, inner: &HashSet<String>, uses: &mut BTreeMap<String, Use>, cx: &Cx) {
     base::ensure_stack(|| match &e.kind {
-        GoExprKind::Selector(b, f) => match &b.kind {
-            GoExprKind::Ident(v) if !inner.contains(v) => {
-                let u = uses.entry(v.clone()).or_default();
-                if cx.is_record(&b.ty) {
+        GoExprKind::Selector(b, _) => match sel_chain(e, cx) {
+            Some((v, path, records)) if !inner.contains(&v) => {
+                let u = uses.entry(v).or_default();
+                // The whole chain to its leaf is read once. A leaf that is
+                // itself a record is not: reading it would copy the struct
+                // at every closure creation, so the closure keeps the root.
+                if records && !cx.is_record(&e.ty) {
                     u.record = true;
-                    u.fields.insert(f.clone(), e.ty.clone());
+                    u.fields.insert(path, e.clone());
                 } else {
                     u.whole = true;
                 }
             }
-            _ => uses_expr(b, inner, uses, cx),
+            Some(_) => {}
+            None => uses_expr(b, inner, uses, cx),
         },
         GoExprKind::Ident(v) => {
             if !inner.contains(v) {
@@ -320,12 +315,10 @@ fn uses_expr(e: &GoExpr, inner: &HashSet<String>, uses: &mut BTreeMap<String, Us
 
 fn replace(e: &mut GoExpr, map: &BTreeMap<(String, String), String>) {
     base::ensure_stack(|| {
-        if let GoExprKind::Selector(b, f) = &e.kind {
-            if let GoExprKind::Ident(v) = &b.kind {
-                if let Some(name) = map.get(&(v.clone(), f.clone())) {
-                    e.kind = GoExprKind::Ident(name.clone());
-                    return;
-                }
+        if let Some((v, path)) = sel_path(e) {
+            if let Some(name) = map.get(&(v, path)) {
+                e.kind = GoExprKind::Ident(name.clone());
+                return;
             }
         }
         match &mut e.kind {
@@ -350,7 +343,13 @@ fn scan_stmt(s: &GoStmt, locals: &mut HashSet<String>, assigned: &mut HashSet<St
                 assigned.insert(n.clone());
             }
             GoStmt::AssignField(b, _, _) => {
-                if let GoExprKind::Ident(n) = &b.kind {
+                // The root of the assigned place (`_u.F = v`, or a nested
+                // `x.a.b = v` a later lowering might emit).
+                let mut root = b;
+                while let GoExprKind::Selector(inner, _) = &root.kind {
+                    root = inner;
+                }
+                if let GoExprKind::Ident(n) = &root.kind {
                     assigned.insert(n.clone());
                 }
             }
@@ -794,5 +793,101 @@ mod generic_tests {
             ),
             _ => unreachable!(),
         }
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+    use crate::ir::{GoFuncDecl, GoParam};
+
+    fn model() -> GoTy {
+        GoTy::Named("Main_Model_R".into(), vec![])
+    }
+    fn page() -> GoTy {
+        GoTy::Named("Main_Page_R".into(), vec![])
+    }
+    fn id(n: &str, t: GoTy) -> GoExpr {
+        GoExpr::new(GoExprKind::Ident(n.into()), t)
+    }
+    fn sel(b: GoExpr, f: &str, t: GoTy) -> GoExpr {
+        GoExpr::new(GoExprKind::Selector(Box::new(b), f.into()), t)
+    }
+    fn closure_returning(e: GoExpr) -> GoExpr {
+        GoExpr::new(
+            GoExprKind::FuncLit(vec![], GoTy::Any, vec![GoStmt::Return(Some(e))]),
+            GoTy::Func(vec![], Box::new(GoTy::Any)),
+        )
+    }
+    fn run(body: Vec<GoStmt>) -> Vec<GoStmt> {
+        let rec = |n: &str| GoItem::Type(n.into(), GoTypeDef::Struct(vec![]));
+        let mut items = vec![
+            rec("Main_Model_R"),
+            rec("Main_Page_R"),
+            GoItem::Func(GoFuncDecl {
+                name: "f".into(),
+                type_params: vec![],
+                params: vec![GoParam {
+                    name: "m".into(),
+                    ty: model(),
+                }],
+                ret: GoTy::Any,
+                body,
+                doc: None,
+            }),
+        ];
+        hoist_captured_fields(&mut items);
+        match items.pop() {
+            Some(GoItem::Func(f)) => f.body,
+            _ => unreachable!(),
+        }
+    }
+
+    // `m.page.id` is read to its leaf (a string), not as the `m.page` struct.
+    #[test]
+    fn a_selector_chain_is_hoisted_to_its_leaf() {
+        let leaf = sel(
+            sel(id("m", model()), "Page", page()),
+            "Id",
+            GoTy::Bare(crate::ir::Prim::Str),
+        );
+        let out = run(vec![GoStmt::Return(Some(closure_returning(leaf)))]);
+        match &out[0] {
+            GoStmt::Short(_, e) => assert_eq!(sel_path(e), Some(("m".into(), "Page.Id".into()))),
+            other => panic!("expected the hoisted leaf read: {other:?}"),
+        }
+    }
+
+    // A closure that reads the record-typed `m.page` keeps `m`: hoisting
+    // would copy the struct at every closure creation.
+    #[test]
+    fn a_record_typed_leaf_is_not_copied() {
+        let body = vec![GoStmt::Return(Some(closure_returning(sel(
+            id("m", model()),
+            "Page",
+            page(),
+        ))))];
+        assert_eq!(run(body.clone()), body);
+    }
+
+    // `m.page.id = x` (a nested place) marks `m` as assigned.
+    #[test]
+    fn a_nested_field_assignment_marks_the_root() {
+        let leaf = || {
+            sel(
+                sel(id("m", model()), "Page", page()),
+                "Id",
+                GoTy::Bare(crate::ir::Prim::Str),
+            )
+        };
+        let body = vec![
+            GoStmt::AssignField(
+                sel(id("m", model()), "Page", page()),
+                "Id".into(),
+                id("x", GoTy::Any),
+            ),
+            GoStmt::Return(Some(closure_returning(leaf()))),
+        ];
+        assert_eq!(run(body.clone()), body);
     }
 }
