@@ -74,7 +74,11 @@ the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`. The
 with `rt.AsListT[any]`, and `rt.FieldGetter` replaces the `rt.Field`
 closures. `coerce_floor.golden` is re-blessed. `xtask emit-diff` accepts the
 two emission changes by rule (`field-getter`, `closure-capture`), each with a
-test that reads the new text back as the base's text exactly.
+test that reads the new text back as the base's text exactly. A file pinned
+whole (`[[accept_file]]`, the bench-spa Sky.Spa legs) is judged by its hashes
+only, so those four pins are re-pinned after reading the diff: with the two
+rules undone, no `_cf` or `FieldGetter` line is left, and the rest of the diff
+is the one the earlier pins accepted.
 
 `-l` applies to the compile of package `sky-app`, so it also stops runtime
 helpers (`rt.StackGuard`, `rt.AddInt`, generic instantiations) being
@@ -90,10 +94,13 @@ measure that cost and the stack depth; their results are in the progress log.
    closure that uses a captured local only through field reads (`o.f`), and
    whose Go type is a lowered Sky record struct (a `GoTypeDef::Struct`, a
    `RuntimeAlias`, a pre-rendered generic record, or an anonymous struct),
-   each field is read once into `_cfN := o.f` immediately before the
-   statement that makes the closure, and the closure reads `_cfN`. Not
-   applied: a whole use of the local, a local assigned anywhere in the
-   function (TCO parameters, record-update temporaries), a name the closure
+   each field read is read once into `_cfN := o.f` immediately before the
+   statement that makes the closure, and the closure reads `_cfN`. A chain
+   `o.a.b` is read to its leaf; a read whose leaf is itself a record is not
+   hoisted (it would copy the struct at every closure creation), so the
+   closure keeps `o`. Not applied: a whole use of the local, a local assigned
+   anywhere in the function (TCO parameters, record-update temporaries, the
+   root of a nested field assignment), a name the closure
    declares itself, a receiver of another type (FFI, `any`, a type
    parameter), an immediately called closure, the right operand of `&&` /
    `||`. Nested closures hoist outwards to the outermost creation point.
@@ -111,6 +118,8 @@ measure that cost and the stack depth; their results are in the progress log.
 3. **Shared accessor getter.** `.field` passed as a function lowers to
    `rt.FieldGetter("Field")` (one `//go:noinline` runtime function whose
    closure body is shared) instead of one generated Go closure per use.
+   Trade-off: each evaluation of the accessor allocates one small closure
+   (it captures the field name), where the old inline closure was static.
 4. **No net/http in the wasm client.** The three shared runtime files keep
    their net/http parts in `//go:build !js` files (`client_ip_http.go`,
    `live_request_host.go`; `static_gzip.go` is server-only; the js stub
@@ -122,8 +131,9 @@ measure that cost and the stack depth; their results are in the progress log.
 5. **No inlining in a wasm client's own package.** `go_cmd.rs` builds the
    `sky-app` package of a `Target::Wasm` build with
    `-gcflags=sky-app=-c=2 -dwarf=false -l` (`MAIN_GCFLAGS_WASM`). The
-   runtime package keeps inlining inside itself; the program's calls into it
-   are no longer inlined. `-dwarf=false` holds for a no-trimpath wasm build
+   runtime package keeps inlining inside itself; the program and its Sky
+   stdlib (lowered into the same package) no longer inline, nor do their
+   calls into the runtime. `-dwarf=false` holds for a no-trimpath wasm build
    too (the wasm link drops DWARF with `-s -w` anyway). Native builds are
    unchanged; a user `-gcflags` in
    `GOFLAGS` still replaces Sky's flags. Outlining smaller pieces of views
@@ -195,6 +205,12 @@ measure that cost and the stack depth; their results are in the progress log.
   go_build_cache_flow` pass.
 - `go test ./rt/ -run 'TestWasmClientLinksNoServerOnlyPackage'` passes.
 - `scripts/spa-memory-e2e.sh` passes locally and in the release workflow.
+- Release item 8: `grep -q '^## v0.35.5 ' CHANGELOG.md`, `grep -q '^version
+  = "0.35.5"' rust/Cargo.toml`, and `cargo test -p xtask --test
+  docs_state_the_current_version` passes.
+- The large-app measurement is re-run by the commands in the gitignored
+  companion `docs/plans/2026-12-30-spa-memory-round2.private.md` (private
+  app, same machine).
 - `scripts/gates-for-change.sh` passes.
 - The large production web:app (private, so measured locally and recorded
   here): a Chromium heap snapshot (CDP `HeapProfiler.takeHeapSnapshot`, the
@@ -225,3 +241,8 @@ measure that cost and the stack depth; their results are in the progress log.
 - 2026-12-30: design review round 1 (CHANGES): numeric done criterion with
   the measured result, coerce-floor and emit-diff handled, `-l` scope stated,
   gate step budget raised, release item added.
+- 2026-12-30: design review round 2 (CHANGES): bench-spa whole-file pins
+  re-pinned, capture reads a chain to its leaf and never copies a record
+  (unit tests), nested assignment roots count as assigned, release and
+  private-measurement criteria added, gate-web-4 job budget 56 minutes,
+  `rt.FieldGetter` allocation stated. emit-diff subset PASS.
