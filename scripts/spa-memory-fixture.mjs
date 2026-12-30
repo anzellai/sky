@@ -9,9 +9,13 @@
 //     (each a /_rpc route with its own request record), table lookups, and
 //     TCO jumps (`update (Other x) { model | … }`),
 //   - DATA content modules, each a table of ROWS records with a codec and a
-//     help text, read by the view and by update arms.
+//     help text, read by the view and by update arms,
+//   - with --signin, a sign-in server arm that sends the whole model: the
+//     client builds the request and response codecs of a record of FIELDS
+//     fields (one `Codec.field` per field) when it signs in, as a large app's
+//     sign-in does (#547 round 2).
 //
-// Usage: spa-memory-fixture.mjs <dir> [--arms N] [--fields N] [--data N] [--rows N]
+// Usage: spa-memory-fixture.mjs <dir> [--arms N] [--fields N] [--data N] [--rows N] [--signin]
 // Deterministic: the same arguments write the same bytes.
 import fs from "node:fs";
 import path from "node:path";
@@ -29,6 +33,7 @@ const ARMS = opt("--arms", 2500);
 const FIELDS = opt("--fields", 300);
 const DATA = opt("--data", 12);
 const ROWS = opt("--rows", 250);
+const SIGNIN = process.argv.includes("--signin");
 
 const kinds = ["String", "Int", "List String", "Bool"];
 const fieldTy = i => kinds[i % kinds.length];
@@ -57,6 +62,7 @@ w("");
 w("");
 w("type alias Model =");
 for (let i = 0; i < FIELDS; i++) w(`    ${i === 0 ? "{" : ","} ${field(i)} : ${fieldTy(i)}`);
+if (SIGNIN) w("    , who : String");
 w("    }");
 w("");
 w("");
@@ -81,12 +87,17 @@ for (let k = 0; k < ARMS; k++) {
   w(`    ${k === 0 ? "=" : "|"} ${ctor(k)}${payload}`);
 }
 w("    | Served (Result Error String)");
+if (SIGNIN) {
+  w("    | SignIn");
+  w("    | SignedIn (Result Error String)");
+}
 w("");
 w("");
 w("blankModel : Model");
 w("blankModel =");
 w("    {");
 for (let i = 0; i < FIELDS; i++) w(`    ${i === 0 ? " " : ","} ${field(i)} = ${blank[fieldTy(i)]}`);
+if (SIGNIN) w('    , who = ""');
 w("    }");
 w("");
 w("");
@@ -154,6 +165,17 @@ w("");
 w("        Served (Err _) ->");
 w("            ( model, Cmd.none )");
 w("");
+if (SIGNIN) {
+  w("        SignIn ->");
+  w("            ( model, Cmd.perform (signIn model) SignedIn )");
+  w("");
+  w("        SignedIn (Ok w) ->");
+  w("            ( { model | who = w }, Cmd.none )");
+  w("");
+  w("        SignedIn (Err _) ->");
+  w("            ( model, Cmd.none )");
+  w("");
+}
 w("");
 // A server read of the whole model (it encodes it): the request record of
 // each such arm carries every model field, as a large app's server arms do.
@@ -162,6 +184,15 @@ w("serverRead k model =");
 w('    Task.succeed (System.getenvOr "SPA_MEMORY_LABEL" "served" ++ k ++ Codec.toJson modelCodec model)');
 w("");
 w("");
+if (SIGNIN) {
+  // The sign-in runs on the server (it reads the environment) and reads the
+  // whole model, so its request record carries every field.
+  w("signIn : Model -> Task Error String");
+  w("signIn model =");
+  w('    Task.succeed (if String.length (System.getenvOr "SPA_MEMORY_LABEL" "" ++ Codec.toJson modelCodec model) > 0 then "signed in" else "empty")');
+  w("");
+  w("");
+}
 w("view : Model -> Element Msg");
 w("view model =");
 w("    Ui.column []");
@@ -173,6 +204,10 @@ w(`        , Ui.el [ Ui.htmlAttribute "id" "value" ] (Ui.text model.${fieldOf("S
 w(`        , Ui.el [ Ui.htmlAttribute "id" "count" ] (Ui.text (String.fromInt model.${fieldOf("Int", 0)}))`);
 w(`        , Ui.el [ Ui.htmlAttribute "id" "rows" ] (Ui.text (String.fromInt (List.length Content0.rows)))`);
 w(`        , Ui.paragraph [] [ Ui.text Content0.help ]`);
+if (SIGNIN) {
+  w(`        , Input.button [ Ui.htmlAttribute "id" "signin" ] { onPress = Just SignIn, label = Ui.text "Sign in" }`);
+  w(`        , Ui.el [ Ui.htmlAttribute "id" "who" ] (Ui.text model.who)`);
+}
 w("        ]");
 w("");
 w("");
@@ -201,7 +236,7 @@ const chain = input => {
   return t;
 };
 fs.writeFileSync(path.join(dir, "expect.json"),
-  JSON.stringify({ set: chain("hello"), jump1: chain("0"), jump2: chain("2") }) + "\n");
+  JSON.stringify({ set: chain("hello"), jump1: chain("0"), jump2: chain("2"), ...(SIGNIN ? { who: "signed in" } : {}) }) + "\n");
 fs.writeFileSync(path.join(dir, "sky.toml"),
   `[project]\nname = "spa-memory-large"\n\n[app]\ntarget = "web:app"\n`);
 

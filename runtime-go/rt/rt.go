@@ -6423,6 +6423,18 @@ func Field(record any, field string) any {
 	return v
 }
 
+// FieldGetter is the Sky accessor `.field` as a function value. The compiler
+// emits `rt.FieldGetter("Name")` for every accessor it passes as a function
+// (a `Codec.field` getter, `List.map .name`), so all of them share this one
+// closure body rather than one generated Go function each (2,198 of them in
+// a large web:app client, #547 round 2). It stays out of line: inlined, the
+// closure would be copied into each caller again.
+//
+//go:noinline
+func FieldGetter(field string) func(any) any {
+	return func(r any) any { return Field(r, field) }
+}
+
 // fieldOrNil reads a field the caller treats as optional: nil when the value
 // is not a record or has no such field. Runtime-internal only.
 func fieldOrNil(record any, field string) any {

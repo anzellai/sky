@@ -11,6 +11,11 @@
 #   large    scripts/spa-memory-fixture.mjs (2,500 arms): before the fix its
 #            wasm client did not build at all ("function too big: exceeds
 #            65536 blocks"); after it, 25 MB.
+#   signed   scripts/spa-memory-fixture.mjs --arms 300 --fields 400 --signin:
+#            measured again after a sign-in that sends the whole 401-field
+#            model, so the client builds a record codec of 401 `Codec.field`
+#            steps (#547 round 2). Sky 0.35.4 kept every intermediate builder
+#            of that codec alive: 57 MB after sign-in. Now 19.5 MB.
 #
 # Each large client is also driven: a record update, a TCO jump arm and a
 # table lookup must still give the right values through the outlined arms.
@@ -29,6 +34,11 @@ require_tool node "install Node.js and the repository Playwright dependencies"
 COUNTER_MAX_MB=12
 WIDE_MAX_MB=32
 LARGE_MAX_MB=40
+# The signed client: 11.5 MB after hydration and 19.5 MB after sign-in
+# (Chromium and WebKit, v0.35.5); Sky 0.35.4 used 12 and 57 MB. The limits are
+# about 1.4 times the measured values, well under the 57 MB of the old code.
+SIGNED_MAX_MB=16
+SIGNED_IN_MAX_MB=28
 
 build() { # <name> <fixture-dir>
     gate_cached_build "$SKY" "$2" --clean --artefact .skyapp/web-app -- build --target web:app src/Main.sky
@@ -55,6 +65,12 @@ with_timeout 120 node "$ROOT/scripts/spa-memory-fixture.mjs" "$LARGE"
 build large "$LARGE"
 LARGE_APP="$APP"
 
+SIGNED="$(gate_e2e_dir "$ROOT" spa-memory-signed)"
+rm -rf "$SIGNED"
+with_timeout 120 node "$ROOT/scripts/spa-memory-fixture.mjs" "$SIGNED" --arms 300 --fields 400 --signin
+build signed "$SIGNED"
+SIGNED_APP="$APP"
+
 for browser in chromium webkit; do
     with_timeout 300 node "$ROOT/scripts/spa-memory-verify.mjs" "$COUNTER_APP" \
         --browser "$browser" --label counter --max-mb "$COUNTER_MAX_MB"
@@ -62,5 +78,8 @@ for browser in chromium webkit; do
         --browser "$browser" --label wide --max-mb "$WIDE_MAX_MB" --interact
     with_timeout 300 node "$ROOT/scripts/spa-memory-verify.mjs" "$LARGE_APP" \
         --browser "$browser" --label large --max-mb "$LARGE_MAX_MB" --interact
+    with_timeout 300 node "$ROOT/scripts/spa-memory-verify.mjs" "$SIGNED_APP" \
+        --browser "$browser" --label signed --max-mb "$SIGNED_MAX_MB" --interact \
+        --signin --max-signed-in-mb "$SIGNED_IN_MAX_MB"
 done
-echo "spa-memory: PASS, counter <= ${COUNTER_MAX_MB} MB, wide <= ${WIDE_MAX_MB} MB, large <= ${LARGE_MAX_MB} MB in Chromium and WebKit"
+echo "spa-memory: PASS, counter <= ${COUNTER_MAX_MB} MB, wide <= ${WIDE_MAX_MB} MB, large <= ${LARGE_MAX_MB} MB, signed <= ${SIGNED_MAX_MB} MB and <= ${SIGNED_IN_MAX_MB} MB after sign-in, in Chromium and WebKit"

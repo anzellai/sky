@@ -134,6 +134,13 @@ fn a_closure_over_a_record_keeps_only_the_fields_it_reads() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    // Each `.field` getter is the shared `rt.FieldGetter`, not one generated Go
+    // function per accessor (2,198 of them in a large web:app client).
+    let go = std::fs::read_to_string(dir.join("sky-out/main.go")).unwrap();
+    assert!(
+        go.contains("rt.FieldGetter(\"F399\")") && !go.contains("func(_r any) any"),
+        "an accessor passed as a function must be rt.FieldGetter"
+    );
     let run = Command::new(dir.join("sky-out/app"))
         .current_dir(&dir)
         .output()

@@ -5415,12 +5415,14 @@ impl<'a> Ctx<'a> {
             }
             Expr::Case { subject, branches } => self.lower_case(*subject, branches, actual),
             Expr::Accessor(field) => {
-                // `.field` as a function value → func(x any) any { return x.Field }
+                // `.field` as a function value: `rt.FieldGetter("Field")`, one
+                // shared Go closure body for every accessor. An inline
+                // `func(_r any) any { return rt.Field(_r, "Field") }` was one Go
+                // function per use: 2,198 in a large web:app client, each with its
+                // own code and function-table entry (#547 round 2).
                 let f = capitalize(field.as_str());
                 GoExpr::new(
-                    GoExprKind::Ident(format!(
-                        "func(_r any) any {{ return rt.Field(_r, \"{f}\") }}"
-                    )),
+                    GoExprKind::Ident(format!("rt.FieldGetter(\"{f}\")")),
                     // Type it as the `func(any) any` it actually IS, not bare `any`.
                     // A consumer that applies it (`… |> .field`, `List.map .field
                     // xs`) then sees the closure's `any` RESULT and narrows it to
