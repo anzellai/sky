@@ -10,6 +10,7 @@ import (
 // client's wasm memory (spa_memstats_wasm.go): numbers only, a fixed key
 // order, no allocation beyond the one string. Portable so it is host-tested.
 func spaMemStatsJSON(m *runtime.MemStats) string {
+	StackGuard()
 	var b strings.Builder
 	b.Grow(256)
 	b.WriteByte('{')
