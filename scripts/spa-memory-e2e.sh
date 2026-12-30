@@ -45,13 +45,13 @@ COUNTER_APP="$APP"
 
 WIDE="$(gate_e2e_dir "$ROOT" spa-memory-wide)"
 rm -rf "$WIDE"
-node "$ROOT/scripts/spa-memory-fixture.mjs" "$WIDE" --arms 1500 --lets 8
+with_timeout 120 node "$ROOT/scripts/spa-memory-fixture.mjs" "$WIDE" --arms 1500 --lets 8
 build wide "$WIDE"
 WIDE_APP="$APP"
 
 LARGE="$(gate_e2e_dir "$ROOT" spa-memory-large)"
 rm -rf "$LARGE"
-node "$ROOT/scripts/spa-memory-fixture.mjs" "$LARGE"
+with_timeout 120 node "$ROOT/scripts/spa-memory-fixture.mjs" "$LARGE"
 build large "$LARGE"
 LARGE_APP="$APP"
 

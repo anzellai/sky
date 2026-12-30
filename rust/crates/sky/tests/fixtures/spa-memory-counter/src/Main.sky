@@ -8,10 +8,8 @@ import Std.App as App
 import Std.Ui as Ui exposing (Element)
 import Std.Ui.Input as Input
 
-
 type alias Model =
     { count : Int }
-
 
 type Msg
     = Increment
@@ -26,6 +24,7 @@ init _ =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+
         Increment ->
             ( { model | count = model.count + 1 }, Cmd.none )
 
@@ -35,10 +34,17 @@ update msg model =
 
 view : Model -> Element Msg
 view model =
-    Ui.column []
-        [ Input.button [ Ui.htmlAttribute "id" "dec" ] { onPress = Just Decrement, label = Ui.text "-" }
-        , Ui.el [ Ui.htmlAttribute "id" "count" ] (Ui.text (String.fromInt model.count))
-        , Input.button [ Ui.htmlAttribute "id" "inc" ] { onPress = Just Increment, label = Ui.text "+" }
+    Ui.column
+        []
+        [ Input.button
+              [ Ui.htmlAttribute "id" "dec" ]
+              { onPress = Just Decrement, label = Ui.text "-" }
+        , Ui.el
+              [ Ui.htmlAttribute "id" "count" ]
+              (Ui.text (String.fromInt model.count))
+        , Input.button
+              [ Ui.htmlAttribute "id" "inc" ]
+              { onPress = Just Increment, label = Ui.text "+" }
         ]
 
 
