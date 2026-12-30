@@ -228,3 +228,48 @@ fn checking_a_module_outside_the_source_root_checks_that_module() {
     assert!(out.contains("both declare"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #546: `sky check` on a module outside the `[source]` root that exposes
+/// `main` (a runnable file under `tests/`) checks it as the program entry,
+/// as `sky test` and `sky build` on the same file do. It used to fail with
+/// "no entry module named FooTest", because the build looked for the entry
+/// only under the source root.
+#[test]
+fn checking_an_entry_module_outside_the_source_root_checks_it() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_helper("outside-entry", "x * Base.base");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::write(
+        dir.join("tests/FooTest.sky"),
+        "module FooTest exposing (main)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Std.Log exposing (println)\n\
+         import Lib.Helper as Helper\n\n\n\
+         main =\n    println (String.fromInt (Helper.double 2))\n",
+    )
+    .unwrap();
+    let (code, out) = check(&dir, &["tests/FooTest.sky"]);
+    assert_eq!(
+        code, 0,
+        "an entry outside the source root checks green:\n{out}"
+    );
+    assert!(!out.contains("no entry module"), "{out}");
+    // A type error in that entry fails the check, naming the file.
+    std::fs::write(
+        dir.join("tests/BadTest.sky"),
+        "module BadTest exposing (main)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Std.Log exposing (println)\n\n\n\
+         main =\n    println 42\n",
+    )
+    .unwrap();
+    let (code, out) = check(&dir, &["tests/BadTest.sky"]);
+    assert_eq!(code, 1, "a type error in the entry fails:\n{out}");
+    assert!(
+        out.contains("BadTest.sky") && !out.contains("no entry module"),
+        "the error names the file, not a missing entry:\n{out}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
