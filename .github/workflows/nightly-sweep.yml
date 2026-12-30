@@ -1003,7 +1003,8 @@ jobs:
   # Every supply-chain scan, every night, whatever changed (v0.33.0, P1a):
   # an advisory published today against an unchanged Cargo.lock or go.mod is
   # found the next morning, not at the next release. The same command as the
-  # release gate (gate-supply-chain), plus the repository settings check.
+  # release gate (gate-supply-chain). The repository settings are checked by
+  # the tag preflight (scripts/preflight-tag.sh), not here.
   supply-chain:
     if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["both", "supply-chain"]'), inputs.only) }}
     runs-on: ubuntu-latest
