@@ -16,6 +16,19 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **`sky check`, `sky build` and `sky run` on an entry outside the source
+  root (#546).** A runnable file under `tests/` that exposes `main` (for
+  example `tests/FooTest.sky`) failed with "no entry module named FooTest",
+  while `sky test` ran it. The three commands now load it from the root its
+  module name gives and check it with what it imports, as `sky test` does. A
+  file whose path does not match its module name, or that has the name of an
+  app module, is refused with the reason, as for a module without `main`
+  (#534).
+
 ## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
 ### Added
