@@ -1901,16 +1901,35 @@ lazy make =
 type ObjectCodec a b
     = ObjectCodec (ObjectPayload a b)
 
+-- Every list is kept NEWEST FIELD FIRST: `field` conses onto it (O(1)) and
+-- `buildObject` reverses each list once. Appending (`cols ++ [ x ]`) copied
+-- the whole list at every field, O(n^2) for a record of n fields (113 MB of
+-- allocation for one 380-field codec in a large web:app client, #547 round
+-- 2). `encStep` conses each field's pair onto the list of the fields before
+-- it, so encoding is O(n) too, and it encodes the fields in their order.
 type alias ObjectPayload a b =
-    { encFields : a -> List ( String, Value )
+    { encStep : a -> List ( String, Value ) -> List ( String, Value )
     , decValue : Decoder b
-    , cols : List ( String, ColType )
-    , schs : List ( String, SchemaNode )
-    , zros : List ( String, () -> Maybe Value )
-    , fcks : List ( String, Value -> Maybe String )
-    , vcks : List ( String, Value -> Maybe String )
-    , oprb : List String
+    , colsRev : List ( String, ColType )
+    , schsRev : List ( String, SchemaNode )
+    , zrosRev : List ( String, () -> Maybe Value )
+    , fcksRev : List ( String, Value -> Maybe String )
+    , vcksRev : List ( String, Value -> Maybe String )
+    , oprbRev : List String
     }
+
+
+-- `consAll xs acc` conses each element of `xs`, in order, onto `acc`: the
+-- result is `List.reverse xs ++ acc`, in O(length xs).
+consAll : List x -> List x -> List x
+consAll xs acc =
+    case xs of
+
+        [] ->
+            acc
+
+        x :: rest ->
+            consAll rest (x :: acc)
 
 
 -- Each check paired with the field name, by typed recursion (no lambda over
@@ -1930,31 +1949,42 @@ namedChecks name checks =
 object : b -> ObjectCodec a b
 object ctor =
     ObjectCodec
-        { encFields = \_ -> []
+        { encStep = \_ acc -> acc
         , decValue = D.succeed ctor
-        , cols = []
-        , schs = []
-        , zros = []
-        , fcks = []
-        , vcks = []
-        , oprb = []
+        , colsRev = []
+        , schsRev = []
+        , zrosRev = []
+        , fcksRev = []
+        , vcksRev = []
+        , oprbRev = []
         }
 
 
 -- | Add a field: its JSON key, a getter, and the field's codec.
 field : String -> (a -> f) -> Codec f -> ObjectCodec a (f -> b) -> ObjectCodec a b
 field name getter (Codec fc) (ObjectCodec o) =
-    ObjectCodec
-        { encFields =
-            \rec -> o.encFields rec ++ [ ( name, fc.enc (getter rec) ) ]
-        , decValue = codecAndMap (D.field name fc.dec) o.decValue
-        , cols = o.cols ++ [ ( name, colTypeOf fc.shp ) ]
-        , schs = o.schs ++ [ ( name, fc.sch ) ]
-        , zros = o.zros ++ [ ( name, fc.zro ) ]
-        , fcks = o.fcks ++ [ ( name, decodeCheck fc.dec ) ]
-        , vcks = o.vcks ++ namedChecks name fc.vck
-        , oprb = o.oprb ++ fc.prb
-        }
+    let
+        -- The encoder closure names only these two functions, not `o` or
+        -- `fc`: a closure keeps alive what it names, and naming `o` kept
+        -- every earlier builder of the chain alive (#547 round 2).
+        before = o.encStep
+        enc = fc.enc
+    in
+        ObjectCodec
+            { encStep =
+                \rec acc ->
+                    let
+                        earlier = before rec acc
+                    in
+                        ( name, enc (getter rec) ) :: earlier
+            , decValue = codecAndMap (D.field name fc.dec) o.decValue
+            , colsRev = ( name, colTypeOf fc.shp ) :: o.colsRev
+            , schsRev = ( name, fc.sch ) :: o.schsRev
+            , zrosRev = ( name, fc.zro ) :: o.zrosRev
+            , fcksRev = ( name, decodeCheck fc.dec ) :: o.fcksRev
+            , vcksRev = consAll (namedChecks name fc.vck) o.vcksRev
+            , oprbRev = consAll fc.prb o.oprbRev
+            }
 
 
 -- | Add every field of another record's object builder to this one, flat:
@@ -1979,16 +2009,25 @@ field name getter (Codec fc) (ObjectCodec o) =
 --     -- { at = { x = 1, y = 2 }, label = "a" } encodes as {"x":1,"y":2,"label":"a"}
 inline : (a -> r) -> ObjectCodec r r -> ObjectCodec a (r -> b) -> ObjectCodec a b
 inline getter (ObjectCodec inner) (ObjectCodec o) =
-    ObjectCodec
-        { encFields = \rec -> o.encFields rec ++ inner.encFields (getter rec)
-        , decValue = codecAndMap inner.decValue o.decValue
-        , cols = o.cols ++ inner.cols
-        , schs = o.schs ++ inner.schs
-        , zros = o.zros ++ inner.zros
-        , fcks = o.fcks ++ inner.fcks
-        , vcks = o.vcks ++ inner.vcks
-        , oprb = o.oprb ++ inner.oprb
-        }
+    let
+        before = o.encStep
+        innerStep = inner.encStep
+    in
+        ObjectCodec
+            { encStep =
+                \rec acc ->
+                    let
+                        earlier = before rec acc
+                    in
+                        innerStep (getter rec) earlier
+            , decValue = codecAndMap inner.decValue o.decValue
+            , colsRev = inner.colsRev ++ o.colsRev
+            , schsRev = inner.schsRev ++ o.schsRev
+            , zrosRev = inner.zrosRev ++ o.zrosRev
+            , fcksRev = inner.fcksRev ++ o.fcksRev
+            , vcksRev = inner.vcksRev ++ o.vcksRev
+            , oprbRev = inner.oprbRev ++ o.oprbRev
+            }
 
 
 -- | Finish a record codec.
@@ -2001,36 +2040,44 @@ inline getter (ObjectCodec inner) (ObjectCodec o) =
 -- store.
 buildObject : ObjectCodec a a -> Codec a
 buildObject (ObjectCodec o) =
-    Codec
-        { enc = \rec -> E.object (o.encFields rec)
-        , dec = objectDecoder o.cols o.decValue
-        , shp = SRecord o.cols
-        , sch = SnObject o.schs
-        , zro = \_ -> Maybe.map E.object (allZeros o.zros)
-        , fzr = \_ -> presentZeros o.zros
-        , fck = \_ -> o.fcks
-        , vck =
-            case o.vcks of
+    let
+        encStep = o.encStep
+        cols = List.reverse o.colsRev
+        zros = List.reverse o.zrosRev
+        fcks = List.reverse o.fcksRev
+        vcks = List.reverse o.vcksRev
+        dec = objectDecoder cols o.decValue
+    in
+        Codec
+            { enc = \rec -> E.object (List.reverse (encStep rec []))
+            , dec = dec
+            , shp = SRecord cols
+            , sch = SnObject (List.reverse o.schsRev)
+            , zro = \_ -> Maybe.map E.object (allZeros zros)
+            , fzr = \_ -> presentZeros zros
+            , fck = \_ -> fcks
+            , vck =
+                case vcks of
 
-                [] ->
-                    []
+                    [] ->
+                        []
 
-                _ ->
-                    [ valueCheck (objectDecoder o.cols o.decValue) ]
-        , vcs = o.vcks
-        , jsn = \_ -> Nothing
-        , prb =
-            o.oprb
-                ++ (case repeatedKey o.cols o.cols of
+                    _ ->
+                        [ valueCheck dec ]
+            , vcs = vcks
+            , jsn = \_ -> Nothing
+            , prb =
+                List.reverse o.oprbRev
+                    ++ (case repeatedKey cols cols of
 
-                       Just key ->
-                           [ "Codec.buildObject: the JSON key \"" ++ key
-                                 ++ "\" is used by two fields of one record codec, so it never decodes; give each field its own key"
-                           ]
+                           Just key ->
+                               [ "Codec.buildObject: the JSON key \"" ++ key
+                                     ++ "\" is used by two fields of one record codec, so it never decodes; give each field its own key"
+                               ]
 
-                       Nothing ->
-                           [])
-        }
+                           Nothing ->
+                               [])
+            }
 
 
 -- Every field's zero value, or `Nothing` when one field has none. A partial
