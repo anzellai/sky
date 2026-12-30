@@ -273,3 +273,108 @@ fn checking_an_entry_module_outside_the_source_root_checks_it() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The project of the #546 tests: an app, plus `tests/FooTest.sky`, an entry
+/// outside the source root that imports an app module and prints one line.
+fn app_with_outside_entry(tag: &str) -> PathBuf {
+    let dir = app_with_helper(tag, "x * Base.base");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::write(
+        dir.join("tests/FooTest.sky"),
+        "module FooTest exposing (main)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Std.Log exposing (println)\n\
+         import Lib.Helper as Helper\n\n\n\
+         main =\n    println (\"foo-entry-\" ++ String.fromInt (Helper.double 2))\n",
+    )
+    .unwrap();
+    dir
+}
+
+/// #546: `sky run` on an entry outside the source root builds it and runs
+/// it. On v0.35.3 it failed with "no entry module named FooTest".
+#[test]
+fn running_an_entry_module_outside_the_source_root_runs_it() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_outside_entry("outside-run");
+    let out = Command::new(SKY)
+        .args(["run", "tests/FooTest.sky"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn sky");
+    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "sky run fails:\n{s}");
+    assert!(!s.contains("no entry module"), "{s}");
+    assert!(
+        s.contains("foo-entry-4"),
+        "the program's line is printed:\n{s}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #546: `sky watch` on an entry outside the source root builds it once and
+/// starts it. On v0.35.3 the build failed with "no entry module named
+/// FooTest" and the program never started. Bounded: the watcher is killed as
+/// soon as the program's line appears, or after 300 s.
+#[test]
+fn watching_an_entry_module_outside_the_source_root_builds_and_starts_it() {
+    use std::io::BufRead;
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_outside_entry("outside-watch");
+    let mut child = Command::new(SKY)
+        .args(["watch", "tests/FooTest.sky"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn sky watch");
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let readers: Vec<_> = [
+        Box::new(child.stdout.take().unwrap()) as Box<dyn std::io::Read + Send>,
+        Box::new(child.stderr.take().unwrap()),
+    ]
+    .into_iter()
+    .map(|r| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(r).lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        })
+    })
+    .collect();
+    drop(tx);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let mut seen = String::new();
+    let (mut built, mut started) = (false, false);
+    while !(built && started) {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                built |= line.contains("[watch] build ok");
+                started |= line.contains("foo-entry-4");
+                seen.push_str(&line);
+                seen.push('\n');
+                if line.contains("no entry module") || line.contains("[watch] build failed") {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    for r in readers {
+        let _ = r.join();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(built, "sky watch builds the entry once:\n{seen}");
+    assert!(started, "sky watch starts the program:\n{seen}");
+}
