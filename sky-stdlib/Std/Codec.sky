@@ -1919,17 +1919,30 @@ type alias ObjectPayload a b =
     }
 
 
--- `consAll xs acc` conses each element of `xs`, in order, onto `acc`: the
--- result is `List.reverse xs ++ acc`, in O(length xs).
-consAll : List x -> List x -> List x
-consAll xs acc =
-    case xs of
+-- Each check paired with the field name, consed in order onto `acc` (the
+-- result is `List.reverse (namedChecks name checks) ++ acc`, in O(length
+-- checks)). Typed and not generic, so its lists need no runtime narrowing.
+namedChecksOnto : String -> List (Value -> Maybe String) -> List ( String, Value -> Maybe String ) -> List ( String, Value -> Maybe String )
+namedChecksOnto name checks acc =
+    case checks of
 
         [] ->
             acc
 
-        x :: rest ->
-            consAll rest (x :: acc)
+        chk :: rest ->
+            namedChecksOnto name rest (( name, chk ) :: acc)
+
+
+-- Each problem consed in order onto `acc`, as `namedChecksOnto`.
+problemsOnto : List String -> List String -> List String
+problemsOnto problems acc =
+    case problems of
+
+        [] ->
+            acc
+
+        p :: rest ->
+            problemsOnto rest (p :: acc)
 
 
 -- Each check paired with the field name, by typed recursion (no lambda over
@@ -1982,8 +1995,8 @@ field name getter (Codec fc) (ObjectCodec o) =
             , schsRev = ( name, fc.sch ) :: o.schsRev
             , zrosRev = ( name, fc.zro ) :: o.zrosRev
             , fcksRev = ( name, decodeCheck fc.dec ) :: o.fcksRev
-            , vcksRev = consAll (namedChecks name fc.vck) o.vcksRev
-            , oprbRev = consAll fc.prb o.oprbRev
+            , vcksRev = namedChecksOnto name fc.vck o.vcksRev
+            , oprbRev = problemsOnto fc.prb o.oprbRev
             }
 
 
