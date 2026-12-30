@@ -112,8 +112,19 @@ fn def_mask(def: DefId, db: &dyn crate::TyDb, scan: &mut SqlScan) -> Rc<Vec<bool
         scan.masks.insert(def, m.clone());
         return m;
     }
-    if !scan.busy.insert(def) {
-        return Rc::new(Vec::new());
+    // A stdlib function other than a sink never passes its own parameter to
+    // a SQL slot, so its body is not read: reading the bodies of every stdlib
+    // function an app calls put the `shared-world` gate over its budget.
+    let in_stdlib = sky.def_loc(def).is_some_and(|loc| {
+        let m = sky.module_name(loc.module);
+        m.starts_with("Std.") || m.starts_with("Sky.")
+    });
+    if in_stdlib || !scan.busy.insert(def) {
+        let m = Rc::new(Vec::new());
+        if in_stdlib {
+            scan.masks.insert(def, m.clone());
+        }
+        return m;
     }
     let mask = (|| {
         let loc = sky.def_loc(def)?;
