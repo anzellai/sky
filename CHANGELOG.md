@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.4 — Sky.Spa memory, sky check outside the source root, CI time margins (2026-12-30)
 
 ### Fixed
 
@@ -68,6 +68,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   reuse candidates they never use, the setup allowance is 9 minutes from the
   measured p95, and the gate costs are measured again from eight release
   runs (`docs/perf/ci-gate-costs.json`), so the plan packs 22 jobs.
+- **`scripts/gates-for-change.sh` runs emit-diff on the large Sky.Spa app
+  at both sizes (24 and 160) for a lowering or codegen change.** The #547
+  outlining starts only past a size threshold, so the small size alone
+  passed locally while the release gate went red.
 
 ## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
