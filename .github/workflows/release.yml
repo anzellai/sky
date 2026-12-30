@@ -4210,7 +4210,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # gitleaks scans the whole history; the other legs need the tree.
-          fetch-depth: ${{ matrix.part == 'history' && 0 || 1 }}
+          # The numbers are strings: a bare 0 is falsy in an expression, so
+          # `&& 0 || 1` would give every leg a shallow clone.
+          fetch-depth: ${{ matrix.part == 'history' && '0' || '1' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: runtime-go/go.mod

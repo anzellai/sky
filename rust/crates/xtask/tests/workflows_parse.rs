@@ -5941,6 +5941,23 @@ fn supply_chain_parts_problems(job: &serde_json::Value, parts: &[String]) -> Vec
              release runs {parts:?}"
         ));
     }
+    // The history leg fetches every commit. A bare `0` is falsy in a GitHub
+    // expression, so `&& 0 || 1` would give every leg a shallow clone.
+    let depth_ok = job["steps"].as_array().into_iter().flatten().any(|st| {
+        st["uses"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("actions/checkout@"))
+            && match &st["with"]["fetch-depth"] {
+                serde_json::Value::Number(n) => n.as_u64() == Some(0),
+                serde_json::Value::String(e) => {
+                    e == "0" || e == "${{ matrix.part == 'history' && '0' || '1' }}"
+                }
+                _ => false,
+            }
+    });
+    if !depth_ok {
+        bad.push("the supply-chain history leg does not fetch the full history".to_string());
+    }
     let runs = job_runs(job);
     let scan = "scripts/ci/supply-chain.sh release \"${{ matrix.part }}\"";
     if !runs.contains(scan) {
@@ -5977,6 +5994,25 @@ fn supply_chain_parts_problems(job: &serde_json::Value, parts: &[String]) -> Vec
 fn the_supply_chain_legs_cover_every_release_part() {
     let parts = supply_chain_release_parts();
     assert!(parts.len() >= 3, "{parts:?}");
+    // Every part `release_part` handles is in RELEASE_PARTS, and back: a
+    // part missing from the list would never run in a bare `release`.
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let sh = std::fs::read_to_string(root.join("scripts/ci/supply-chain.sh")).unwrap();
+    let body = &sh[sh.find("release_part() {").expect("release_part")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let mut labels: Vec<String> = body
+        .lines()
+        .filter_map(|l| l.trim().strip_suffix(')'))
+        .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_lowercase()))
+        .map(str::to_string)
+        .collect();
+    labels.sort();
+    let mut want = parts.clone();
+    want.sort();
+    assert_eq!(
+        labels, want,
+        "release_part's case labels differ from RELEASE_PARTS"
+    );
     for (file, job) in [
         ("release.yml", "gate-supply-chain"),
         ("nightly-sweep.yml", "supply-chain"),
@@ -6005,6 +6041,17 @@ fn the_supply_chain_legs_cover_every_release_part() {
         assert!(
             !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
             "{file}: a skipped scan step went unnoticed"
+        );
+        let mut doc = read_workflow(file);
+        for st in doc["jobs"][job]["steps"].as_array_mut().unwrap() {
+            if !st["with"]["fetch-depth"].is_null() {
+                st["with"]["fetch-depth"] =
+                    serde_json::json!("${{ matrix.part == 'history' && 0 || 1 }}");
+            }
+        }
+        assert!(
+            !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
+            "{file}: a shallow history leg went unnoticed"
         );
         let mut doc = read_workflow(file);
         doc["jobs"][job]["strategy"]["matrix"]["exclude"] = serde_json::json!([{ "part": "go" }]);
