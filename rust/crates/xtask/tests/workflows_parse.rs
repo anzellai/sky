@@ -5918,6 +5918,15 @@ fn supply_chain_parts_problems(job: &serde_json::Value, parts: &[String]) -> Vec
         .flatten()
         .filter_map(|p| p.as_str().map(str::to_string))
         .collect();
+    // A leg dropped by `exclude`, or added or reshaped by `include`, is not
+    // visible in `part`, so neither key is allowed.
+    for key in ["exclude", "include"] {
+        if !job["strategy"]["matrix"][key].is_null() {
+            bad.push(format!(
+                "the supply-chain matrix has `{key}`, which can drop a leg"
+            ));
+        }
+    }
     let mut sorted_legs = legs.clone();
     sorted_legs.sort();
     sorted_legs.dedup();
@@ -5946,6 +5955,11 @@ fn supply_chain_parts_problems(job: &serde_json::Value, parts: &[String]) -> Vec
             bad.push("the supply-chain scan step does not run in every leg".to_string());
         }
         if run.contains("supply-chain-falsify.sh") || run.contains("scripts/ci/sbom.sh") {
+            if continue_on_error_is_set(step) {
+                bad.push(format!(
+                    "gate-supply-chain step `{run}` is continue-on-error"
+                ));
+            }
             if step["if"].as_str() != Some("matrix.part == 'deps'") {
                 bad.push(format!(
                     "gate-supply-chain runs `{run}` outside the deps leg"
@@ -5991,6 +6005,12 @@ fn the_supply_chain_legs_cover_every_release_part() {
         assert!(
             !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
             "{file}: a skipped scan step went unnoticed"
+        );
+        let mut doc = read_workflow(file);
+        doc["jobs"][job]["strategy"]["matrix"]["exclude"] = serde_json::json!([{ "part": "go" }]);
+        assert!(
+            !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
+            "{file}: a leg dropped by `exclude` went unnoticed"
         );
     }
 }
