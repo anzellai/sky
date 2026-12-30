@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
 ### Added
 
