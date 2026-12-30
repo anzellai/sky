@@ -352,6 +352,10 @@ pub const OUTLINE_CHUNK: usize = 240;
 /// type in every chunk and its address is never taken, so the chunks share
 /// one slot.
 fn chunk_runs(body: &mut Vec<GoStmt>, ret: &GoTy, n: &mut usize) {
+    base::ensure_stack(|| chunk_runs_inner(body, ret, n))
+}
+
+fn chunk_runs_inner(body: &mut Vec<GoStmt>, ret: &GoTy, n: &mut usize) {
     // Nested lists first (a scope, a loop, the arms of an `if`).
     for s in body.iter_mut() {
         match s {
@@ -368,7 +372,10 @@ fn chunk_runs(body: &mut Vec<GoStmt>, ret: &GoTy, n: &mut usize) {
     // A loop's `continue` or a bare `return` cannot be rewritten into a step;
     // the IR never puts one inside an arm, and such an `if` stays in place.
     let chunkable = |s: &GoStmt| {
-        matches!(s, GoStmt::If(..) | GoStmt::IfTypeAssert { .. }) && !holds_loop_or_bare_return(s)
+        matches!(
+            s,
+            GoStmt::If(..) | GoStmt::IfTypeAssert { .. } | GoStmt::Comment(_)
+        ) && !holds_loop_or_bare_return(s)
     };
     let mut out: Vec<GoStmt> = Vec::with_capacity(body.len());
     let mut run: Vec<GoStmt> = Vec::new();
@@ -481,6 +488,10 @@ fn step(ret: &GoTy, ctor: &str, args: Vec<GoExpr>) -> GoExpr {
 
 /// Rewrite a chunk's exits (not inside a closure, which has its own).
 fn step_returns(body: &mut [GoStmt], ret: &GoTy) {
+    base::ensure_stack(|| step_returns_inner(body, ret))
+}
+
+fn step_returns_inner(body: &mut [GoStmt], ret: &GoTy) {
     for s in body.iter_mut() {
         match s {
             GoStmt::Return(Some(e)) => {
@@ -491,11 +502,11 @@ fn step_returns(body: &mut [GoStmt], ret: &GoTy) {
                 *s = GoStmt::Return(Some(step(ret, "rt.StepJump", vec![])));
             }
             GoStmt::If(_, t, e) => {
-                step_returns(t, ret);
-                step_returns(e, ret);
+                step_returns_inner(t, ret);
+                step_returns_inner(e, ret);
             }
-            GoStmt::IfTypeAssert { then, .. } => step_returns(then, ret),
-            GoStmt::Scope(b) => step_returns(b, ret),
+            GoStmt::IfTypeAssert { then, .. } => step_returns_inner(then, ret),
+            GoStmt::Scope(b) => step_returns_inner(b, ret),
             // A loop's `continue` is its own (the IR has one loop, at the top
             // of a TCO function, never inside an arm).
             _ => {}
@@ -1225,5 +1236,27 @@ mod tests {
             "an arm this short is not outlined"
         );
         assert!(chunk_calls(&items) >= 4);
+    }
+
+    #[test]
+    fn chunking_a_list_that_ends_in_if_else_appends_an_unreachable_end() {
+        // chunk_runs alone (no unchaining): the terminating `if … else` joins
+        // the last chunk, so the list ends with the unreachable panic.
+        let mut list: Vec<GoStmt> = (0..300)
+            .map(|_| GoStmt::If(cond(), vec![ret_x()], vec![]))
+            .collect();
+        list.push(GoStmt::If(
+            cond(),
+            vec![ret_x()],
+            vec![GoStmt::Return(Some(lit(1)))],
+        ));
+        assert!(terminates(&list));
+        chunk_runs(&mut list, &int(), &mut 0);
+        assert!(terminates(&list));
+        assert!(
+            matches!(list.last(), Some(GoStmt::Expr(e)) if is_panic(e)),
+            "{:?}",
+            list.last()
+        );
     }
 }

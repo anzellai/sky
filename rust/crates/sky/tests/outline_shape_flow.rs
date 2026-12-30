@@ -12,7 +12,8 @@
 //!   * an `else if` chain of 240 arms;
 //!   * a generic function whose arms return a type parameter (`rt.Step[T]`);
 //!   * a function returning `()` (`struct{}`);
-//!   * a large `case` in a non-tail position (an IIFE of its own type).
+//!   * a large `case` in a non-tail position (an IIFE of its own type);
+//!   * a self-recursive `case` of 600 arms that jump (TCO) from inside chunks.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -91,7 +92,13 @@ fn program() -> String {
         s += &format!("                {i} ->\n                    {}\n\n", i * 2);
     }
     s += "                _ ->\n                    0\n    in\n    1 + v\n\n";
-    s += "main =\n    case check 5 of\n        () ->\n            println (String.fromInt (stepOuter (Page (I7 5)) 1 + stepOuter (Other 4) 2 + pick \"a201\" + choose 41 10 20 + total 77))\n";
+    // A self-recursive case whose arms jump (TCO) from inside chunks.
+    s += "walk : Int -> Int -> Int\nwalk n acc =\n    case n of\n        0 ->\n            acc\n\n";
+    for k in 1..ARMS {
+        s += &format!("        {k} ->\n            walk {} (acc + {k})\n\n", k - 1);
+    }
+    s += "        _ ->\n            walk 0 (acc + 1)\n\n";
+    s += "main =\n    case check 5 of\n        () ->\n            println (String.fromInt (stepOuter (Page (I7 5)) 1 + stepOuter (Other 4) 2 + pick \"a201\" + choose 41 10 20 + total 77 + walk 599 0 + walk 1000 0))\n";
     s
 }
 
@@ -123,15 +130,17 @@ fn every_outlined_shape_builds_and_computes_the_source_value() {
     let go = std::fs::read_to_string(dir.join("sky-out/main.go")).unwrap();
     assert!(go.contains("rt.OutlineStep("), "no chunk was emitted");
     assert!(go.contains("rt.Outline("), "no branch was outlined");
+    assert!(go.contains("rt.StepJump["), "no TCO jump left a chunk");
     let run = Command::new(dir.join("sky-out/app"))
         .current_dir(&dir)
         .output()
         .expect("run the app");
     // stepOuter (Page (I7 5)) 1 = 36; stepOuter (Other 4) 2 = 2 + 12 = 14;
-    // pick "a201" = 201; choose 41 10 20 = 20; total 77 = 1 + 154 = 155.
+    // pick "a201" = 201; choose 41 10 20 = 20; total 77 = 1 + 154 = 155;
+    // walk 599 0 = 1 + … + 599 = 179700; walk 1000 0 = 1.
     let stdout = String::from_utf8_lossy(&run.stdout);
     assert!(
-        stdout.trim_end().ends_with("426"),
+        stdout.trim_end().ends_with("180127"),
         "stdout {stdout:?}, stderr {}",
         String::from_utf8_lossy(&run.stderr)
     );

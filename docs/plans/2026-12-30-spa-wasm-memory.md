@@ -91,7 +91,10 @@ unit tests.
    terminates, so it becomes a flat run of `if`s and not closures nested once
    per arm; a list that terminated before chunking gets a trailing
    `panic(rt.Unreachable("chunk"))` so Go still sees it terminate; a run of
-   one statement, or one holding a loop or a bare `return`, is not chunked.
+   one statement, or one holding a loop or a bare `return`, is not chunked;
+   a comment (a coverage marker) joins a run (round 2). Not covered: an
+   `else if` chain whose every `else` declares a name keeps one scope per arm
+   (no run forms); no measured app has that shape.
    Not covered, measured as not dominant (the large app's remaining
    stack-map tables are 10.6 MB in all): a giant single expression (a content
    table) and the pre-rendered `GoItem::Raw` functions. New closures get no
@@ -124,7 +127,9 @@ unit tests.
   a long run becomes chunks with the right step returns.
 - `rust/crates/sky/tests/outline_shape_flow.rs`: one program with a nested
   1,000-arm `case` and a TCO jump, a 240-arm `else if` chain, a generic
-  function, a `()` function and a non-tail `case`, all over the budget; it
+  function, a `()` function, a non-tail `case`, and a 600-arm self-recursive
+  `case` whose arms jump from inside chunks (`rt.StepJump`), all over the
+  budget; it
   must `go build`, contain `rt.Outline` and `rt.OutlineStep`, and print the
   value the source computes.
 - `runtime-go/rt/outline_test.go`: `Outline` / `OutlineStep` keep the inline
@@ -151,3 +156,5 @@ unit tests.
   backend and frontend build and serve. Gate run: counter 7.5 / 7.5 MB, wide
   19 / 19 MB, large 24.6 / 25.5 MB (Chromium / WebKit); on Sky 0.35.3 the wide
   client is 48 MB and the large one does not build.
+- 2026-12-30: design review rounds 1 and 2 fixes in. Final build: the large
+  production web:app, sign-in page, 49 MB (Chromium) and 50.5 MB (WebKit).
