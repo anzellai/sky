@@ -25,7 +25,7 @@ Measured on main 4f585910e (Sky 0.35.4), go1.27.5, darwin/arm64.
   the request codec of a 380-field record. `Std.Codec.field`
   (`sky-stdlib/Std/Codec.sky`) builds a closure `\rec -> o.encFields rec ++ …`.
   The lowered Go closure names `v_3`, the whole previous builder record (with
-  five field lists), and `v_2`, the whole field codec. A Go closure keeps alive
+  six field lists), and `v_2`, the whole field codec. A Go closure keeps alive
   every local it names, so every intermediate builder of the chain stayed
   alive: O(n^2) retained. The `cols ++ [ x ]` appends also allocated 113 MB
   during sign-in.
@@ -53,6 +53,9 @@ Measured on main 4f585910e (Sky 0.35.4), go1.27.5, darwin/arm64.
   response (`gen_shared`, `WireShapes::render` in `spa_split.rs`). The two
   remaining near-copies of the 380-field codec have different field sets (the
   Model plus one Msg argument, the Model plus `spaScroll_` / `spaFollow_`).
+- The user saw 145 MB signed out and 209 MB signed in on the deployed QA
+  build with DevTools open; the local build without DevTools measures 130 and
+  198 MB, the same shape. All numbers here are the local procedure below.
 - GC: `GOGC=50` lowers the large app's linear memory by 1.5 MB signed out and
   signed in (15.3 to 13.8 MB of Go heap after sign-in).
 
@@ -65,7 +68,20 @@ must be cheap"): it keeps the meaning of the emitted Go because a Sky record
 is immutable and a Go struct value has no nil, so reading one of its fields is
 pure, total and cannot panic. The gates that go red: the `capture.rs` unit
 tests, `closure_capture_memory_flow.rs`, `TestWasmClientLinksNoServerOnlyPackage`,
-the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`.
+the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`. The
+`coerce-floor` census moves only down (18 rows tightened, none rose):
+`Std.Codec` uses typed helpers, not a generic one that the lowerer narrows
+with `rt.AsListT[any]`, and `rt.FieldGetter` replaces the `rt.Field`
+closures. `coerce_floor.golden` is re-blessed. `xtask emit-diff` accepts the
+two emission changes by rule (`field-getter`, `closure-capture`), each with a
+test that reads the new text back as the base's text exactly.
+
+`-l` applies to the compile of package `sky-app`, so it also stops runtime
+helpers (`rt.StackGuard`, `rt.AddInt`, generic instantiations) being
+inlined into the program's code: the runtime's own code keeps inlining, the
+program's calls into it do not. The step-cost and deep-recursion e2e gates
+(`scripts/spa-step-cost*-e2e.sh`, `scripts/spa-deep-recursion-e2e.sh`)
+measure that cost and the stack depth; their results are in the progress log.
 
 ## Design
 
@@ -86,7 +102,9 @@ the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`.
    reverses once; `encStep` conses each field's pair after the fields before
    it, so encoding is O(n) and keeps the field order and evaluation order.
    `field` and `inline` name only the two functions their closures need
-   (clear in the source, and independent of item 1). The JSON bytes, field
+   (clear in the source, and independent of item 1, which the user-builder
+   half of `closure_capture_memory_flow.rs` guards on its own). Its list
+   helpers are typed (`namedChecksOnto`, `problemsOnto`). The JSON bytes, field
    order, schema and checks are unchanged. Audit: the other `++ [ x ]` uses
    in `sky-stdlib` are configuration builders with a few steps (App, Audit,
    Bundle, Store, Email); none scales with app size.
@@ -103,8 +121,11 @@ the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`.
    `secret_sql_refusal.go` and `noise.go` for under 0.5 MB.
 5. **No inlining in a wasm client's own package.** `go_cmd.rs` builds the
    `sky-app` package of a `Target::Wasm` build with
-   `-gcflags=sky-app=-c=2 -dwarf=false -l` (`MAIN_GCFLAGS_WASM`). The runtime
-   keeps inlining; native builds are unchanged; a user `-gcflags` in
+   `-gcflags=sky-app=-c=2 -dwarf=false -l` (`MAIN_GCFLAGS_WASM`). The
+   runtime package keeps inlining inside itself; the program's calls into it
+   are no longer inlined. `-dwarf=false` holds for a no-trimpath wasm build
+   too (the wasm link drops DWARF with `-s -w` anyway). Native builds are
+   unchanged; a user `-gcflags` in
    `GOFLAGS` still replaces Sky's flags. Outlining smaller pieces of views
    and codec initialisers (the first idea for this lever) was measured and
    does not reduce the stack maps (Facts), so it is not done.
@@ -124,7 +145,15 @@ the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`.
    measured values with about a 1.4 times margin: 16 MB after hydration, 28
    MB after sign-in (Sky 0.35.4: 12 and 57 MB). The other three clients and
    their limits are unchanged (the generator writes the same bytes without
-   `--signin`).
+   `--signin`). The release and nightly steps get 18 minutes (7 measured
+   locally for the four builds and eight browser runs). The gate limits
+   linear memory only; the wasm size of items 3 to 5 is guarded by the
+   dependency test and the flag test, not by a size limit.
+8. **Release.** `[workspace.package] version` 0.35.5 in `rust/Cargo.toml`
+   and `Cargo.lock`, the CHANGELOG `## Unreleased` section renamed to its
+   `## v0.35.5` heading in the same commit (no Breaking heading), docs 07 and
+   `docs/skyspa/overview.md` with the new numbers, and a progress comment on
+   #547 (closed in v0.35.4) naming this release. No merge or tag here.
 
 ## Risks and rollback
 
@@ -167,9 +196,32 @@ the `go_cmd.rs` flag tests and `scripts/spa-memory-e2e.sh`.
 - `go test ./rt/ -run 'TestWasmClientLinksNoServerOnlyPackage'` passes.
 - `scripts/spa-memory-e2e.sh` passes locally and in the release workflow.
 - `scripts/gates-for-change.sh` passes.
-- The large production web:app measures well under 150 MB in a Chromium heap
-  snapshot signed out and signed in (local build, fake local account).
+- The large production web:app (private, so measured locally and recorded
+  here): a Chromium heap snapshot (CDP `HeapProfiler.takeHeapSnapshot`, the
+  local build served by its own backend with a throwaway local PostgreSQL and
+  a fake account) on `/signin` after hydration and 3 s, and on `/app` after
+  sign-in and the dashboard load, totals at most 135 MB in each state (10
+  per cent under 150). Measured: 123.2 MB signed out, 132.6 MB signed in
+  (v0.35.4 build: 130.2 and 198 MB). Linear memory in WebKit: 47 and 53.5
+  MB (v0.35.4: 49.5 and 103.3 MB).
+- `cargo run -p xtask -- coerce-floor` passes with the re-blessed golden, and
+  `cargo run -p xtask -- emit-diff --only
+  examples/01-hello-world,examples/09-live-counter,bench-spa-24,bench-spa-160`
+  passes.
+- The release workflow (`gh workflow run release.yml --ref <branch> -f
+  cold=true`) and rust-ci are green on the pushed head.
 
 ## Progress log
 
 - 2026-12-30: implemented 1 to 5 and 7, measured 6.
+- 2026-12-30: final build of the large app: snapshot 123.2 MB signed out,
+  132.6 MB signed in (Chromium); linear memory 46 / 52.5 MB (Chromium), 47 /
+  53.5 MB (WebKit); wasm 66.2 MB. Memory gate: counter 7.5, wide 19.5, large
+  25.5, signed 12 and 20 after sign-in (Chromium and WebKit), PASS.
+  coerce-floor: 18 rows tightened, none rose, re-blessed. Step-cost and
+  deep-recursion e2e: the Chromium and WebKit runs pass locally (reference
+  and incremental modes); this machine has no Playwright Firefox, so the
+  Firefox runs are left to the release workflow.
+- 2026-12-30: design review round 1 (CHANGES): numeric done criterion with
+  the measured result, coerce-floor and emit-diff handled, `-l` scope stated,
+  gate step budget raised, release item added.
