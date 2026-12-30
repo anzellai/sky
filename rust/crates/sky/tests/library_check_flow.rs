@@ -378,3 +378,173 @@ fn watching_an_entry_module_outside_the_source_root_builds_and_starts_it() {
     assert!(built, "sky watch builds the entry once:\n{seen}");
     assert!(started, "sky watch starts the program:\n{seen}");
 }
+
+/// #546: `sky verify` checks the entry `sky.toml` names, as a bare `sky
+/// build` does. On v0.35.3 it built the `Main` module whatever the entry was,
+/// so an entry outside the source root with a type error passed as "✓ check".
+#[test]
+fn verify_checks_the_configured_entry_outside_the_source_root() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let verify = |body: &str| {
+        let dir = app_with_helper("verify-entry", "x * Base.base");
+        std::fs::write(
+            dir.join("sky.toml"),
+            "name = \"modcheck\"\nversion = \"0.1.0\"\nentry = \"cmd/Tool.sky\"\n\n\
+             [source]\nroot = \"src\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("cmd")).unwrap();
+        std::fs::write(
+            dir.join("cmd/Tool.sky"),
+            format!(
+                "module Tool exposing (main)\n\n\
+                 import Sky.Core.Prelude exposing (..)\n\
+                 import Std.Log exposing (println)\n\
+                 import Lib.Helper as Helper\n\n\n\
+                 main =\n    {body}\n"
+            ),
+        )
+        .unwrap();
+        let out = Command::new(SKY)
+            .args(["verify", "--skip-audit"])
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("spawn sky");
+        let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+        s.push_str(&String::from_utf8_lossy(&out.stderr));
+        let _ = std::fs::remove_dir_all(&dir);
+        (out.status.code(), s)
+    };
+    let (code, out) = verify("println (String.fromInt (Helper.double 2))");
+    assert_eq!(code, Some(0), "a good entry verifies:\n{out}");
+    assert!(out.contains("✓ check"), "{out}");
+    let (code, out) = verify("println 42");
+    assert_eq!(
+        code,
+        Some(1),
+        "a type error in the entry fails verify:\n{out}"
+    );
+    assert!(
+        out.contains("✗ check") && out.contains("Tool.sky"),
+        "the check names the entry file:\n{out}"
+    );
+}
+
+/// #546: `sky db <op> <file>` builds an entry outside the source root (it
+/// builds the app to run the operation). On v0.35.3 it failed with "no entry
+/// module named FooTest" before the operation ran.
+#[test]
+fn db_builds_an_entry_module_outside_the_source_root() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_outside_entry("outside-db");
+    let out = Command::new(SKY)
+        .args(["db", "status", "tests/FooTest.sky"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn sky");
+    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    assert!(!s.contains("no entry module"), "{s}");
+    assert!(
+        dir.join("sky-out/app").is_file(),
+        "sky db built the entry:\n{s}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #546: `sky build` of an entry outside the source root writes the binary,
+/// and the binary prints the program's line. On v0.35.3 it failed with "no
+/// entry module named FooTest".
+#[test]
+fn building_an_entry_module_outside_the_source_root_builds_it() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_outside_entry("outside-build");
+    let out = Command::new(SKY)
+        .args(["build", "tests/FooTest.sky"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn sky");
+    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "sky build fails:\n{s}");
+    let bin = dir.join("sky-out/app");
+    let run = Command::new(&bin).output().expect("run the built binary");
+    assert!(
+        String::from_utf8_lossy(&run.stdout).contains("foo-entry-4"),
+        "the built binary is the entry:\n{s}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The functions of `src/main.rs` that may call `build_example` directly.
+/// Every other build of an entry goes through `build_entry_file` (or
+/// `build_project_entry`), so an entry outside the source root builds the same
+/// way in every verb (#546). Each entry has its reason.
+const BUILD_EXAMPLE_CALLERS: &[(&str, &str)] = &[
+    (
+        "build_entry_file",
+        "the one place that decides how an entry file is built",
+    ),
+    (
+        "build_project_entry",
+        "a project whose sky.toml names no entry file that exists builds `Main`",
+    ),
+];
+
+/// The `build_example(` calls of `src` that sit outside the allowed
+/// functions, as `fn name` (the nearest `fn` line above each call).
+fn unlisted_build_example_calls(src: &str) -> Vec<String> {
+    let mut current = String::new();
+    let mut bad = Vec::new();
+    for line in src.lines() {
+        let t = line.trim_start();
+        let t = t.strip_prefix("pub ").unwrap_or(t);
+        if let Some(rest) = t.strip_prefix("fn ") {
+            current = rest
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .unwrap_or("")
+                .to_string();
+        }
+        let code = line.split("//").next().unwrap_or("");
+        if code.contains("build_example(")
+            && !BUILD_EXAMPLE_CALLERS.iter().any(|(f, _)| *f == current)
+        {
+            bad.push(current.clone());
+        }
+    }
+    bad
+}
+
+#[test]
+fn every_entry_build_goes_through_build_entry_file() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs"))
+        .expect("read main.rs");
+    assert!(
+        src.matches("build_example(").count() >= BUILD_EXAMPLE_CALLERS.len(),
+        "the scan finds the allowed calls"
+    );
+    let bad = unlisted_build_example_calls(&src);
+    assert!(
+        bad.is_empty(),
+        "`build_example` is called outside build_entry_file in: {bad:?}. Build an \
+         entry with `build_entry_file` (or `build_project_entry`), so an entry \
+         outside the source root builds as in every other verb (#546)"
+    );
+    // Falsifier: a new direct call in another function is found.
+    let mutated = format!("{src}\nfn cmd_new_verb() {{\n    let r = build_example(&opts);\n}}\n");
+    assert_eq!(
+        unlisted_build_example_calls(&mutated),
+        vec!["cmd_new_verb".to_string()],
+        "a direct call in a new verb went unnoticed"
+    );
+}
