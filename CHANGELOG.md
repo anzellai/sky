@@ -71,6 +71,15 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   NOT CHECKED, so `sky verify` failed. The switched toolchain's `go` now goes
   first on govulncheck's `PATH`.
 
+- **`sky audit` sets aside one OSV record error, GHSA-fjhj-hvgg-j937.**
+  Published on 2026-12-29, its OSV record names every version of the root
+  `go.opentelemetry.io/otel/exporters/otlp/otlptrace` module, but the
+  advisory says only versions below 1.3.0 are affected. Every Sky app links
+  v1.48.0, so every `sky audit` and `sky verify` failed. The audit prints the
+  finding as "set aside until 2027-01-31" with the reason, for that module
+  from v1.3.0 only. After that date the finding fails the audit again
+  (#542).
+
 ### Migration
 
 - **`[E2022]` refuses a `Secret` passed to `Db.exec`, `Db.query`,

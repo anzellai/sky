@@ -666,6 +666,44 @@ pub struct OsvFinding {
     pub summary: String,
 }
 
+/// An OSV record that names a module version its own advisory says is not
+/// affected. Each entry is checked by hand against the advisory text, is
+/// scoped to one advisory, one module and the versions from `from`, and ends
+/// on `until` (UTC), after which the finding fails the audit again.
+pub struct RecordError {
+    pub id: &'static str,
+    pub module: &'static str,
+    /// The first version the advisory says is not affected.
+    pub from: &'static str,
+    pub until: &'static str,
+    pub reason: &'static str,
+}
+
+/// Known OSV record errors.
+pub const RECORD_ERRORS: &[RecordError] = &[RecordError {
+    // Published 2026-12-29. GitHub's advisory gives the root `otlptrace`
+    // module the range `>= 1.0.0-RC1, < 1.3.0` (the retry code left it in
+    // 1.3.0, and otlptracehttp 1.48.0 holds the fix). The OSV record lost the
+    // upper bound, so it names every otlptrace version, v1.48.0 included.
+    id: "GHSA-fjhj-hvgg-j937",
+    module: "go.opentelemetry.io/otel/exporters/otlp/otlptrace",
+    from: "v1.3.0",
+    until: "2027-01-31",
+    reason: "the OSV record has no upper bound for the root otlptrace module; GitHub's \
+             advisory says < 1.3.0, and the fix (otlptracehttp v1.48.0) is in this build",
+}];
+
+/// The record error that sets `f` aside on the UTC day `today`, if any.
+pub fn record_error_for(f: &OsvFinding, today: &str) -> Option<&'static RecordError> {
+    RECORD_ERRORS.iter().find(|e| {
+        f.ids.iter().any(|i| i == e.id)
+            && f.module == e.module
+            && version_key(f.version.trim_start_matches('v'))
+                >= version_key(e.from.trim_start_matches('v'))
+            && today <= e.until
+    })
+}
+
 /// Read osv-scanner's `--format json` result. The standard library is left
 /// out (govulncheck checks the real toolchain).
 pub fn osv_verdict(json: &str) -> Result<Vec<OsvFinding>, String> {
@@ -1029,7 +1067,15 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                                     last_line(&o.stderr)
                                 ));
                             }
+                            let today = project::diagram::today_utc();
                             for f in fs {
+                                if let Some(e) = record_error_for(&f, &today) {
+                                    r.lines.push(format!(
+                                        "{label}: set aside until {}: {} {} has {}: {}",
+                                        e.until, f.module, f.version, e.id, e.reason
+                                    ));
+                                    continue;
+                                }
                                 r.facts.push(Fact {
                                     ids: f.ids.clone(),
                                     module: f.module.clone(),
@@ -1702,6 +1748,42 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A known OSV record error sets aside only its advisory, its module and
+    /// the versions its advisory clears, and only until its date.
+    #[test]
+    fn a_record_error_sets_aside_only_what_it_names() {
+        let f = |id: &str, module: &str, version: &str| OsvFinding {
+            module: module.into(),
+            version: version.into(),
+            ids: vec![id.into()],
+            fixed: None,
+            summary: String::new(),
+        };
+        let root = "go.opentelemetry.io/otel/exporters/otlp/otlptrace";
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.48.0"), "2026-12-30").is_some()
+        );
+        // An affected version, another module, another advisory, a past date.
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.2.0"), "2026-12-30").is_none()
+        );
+        assert!(record_error_for(
+            &f(
+                "GHSA-fjhj-hvgg-j937",
+                &format!("{root}/otlptracehttp"),
+                "v1.47.0"
+            ),
+            "2026-12-30"
+        )
+        .is_none());
+        assert!(
+            record_error_for(&f("GHSA-xxxx-xxxx-xxxx", root, "v1.48.0"), "2026-12-30").is_none()
+        );
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.48.0"), "2027-02-01").is_none()
+        );
+    }
 
     /// #537: govulncheck runs with the switched toolchain's `go` first on
     /// `PATH`, so its `GO111MODULE=off` version probe names the same release

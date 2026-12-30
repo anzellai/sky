@@ -32,3 +32,14 @@ reason = "covered by govulncheck against the real toolchain; a go.mod `go` line 
 id = "GHSA-rr9w-vmjp-9cg9"
 effectiveUntil = 2027-01-31
 reason = "pillow 13.0.0 (CVE-2026-137940): ImageMath integer divide and modulo of INT32_MIN by -1 trap (a crash, no memory write). The Sky driver never calls ImageMath and reads no image: it trains a text model on rows of a frozen Std.Ai.Dataset version that Sky wrote itself. No fixed Pillow release exists yet (last affected 13.0.0)."
+
+# GHSA-fjhj-hvgg-j937 (published 2026-12-29): GitHub's advisory gives the root
+# `otlptrace` module the range `>= 1.0.0-RC1, < 1.3.0`, but the OSV record lost
+# the upper bound and names every version, so v1.48.0 is reported. The fixed
+# modules (otlptracehttp v1.48.0) are what the runtime links. `sky audit`
+# carries the same correction, scoped to that module (RECORD_ERRORS in
+# rust/crates/sky/src/audit.rs). Removed when the OSV record is corrected.
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+effectiveUntil = 2027-01-31
+reason = "OSV record error: the root otlptrace module is affected only below 1.3.0 (GitHub advisory); the runtime links otlptrace and otlptracehttp v1.48.0, which hold the fix"

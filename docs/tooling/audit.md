@@ -41,6 +41,15 @@ library at that release (v0.35.3). Before, it type-checked the Go 1.27
 standard library as Go 1.26, the module did not load, and the audit reported
 NOT CHECKED.
 
+An OSV record can name a module version that its own advisory says is not
+affected. `sky audit` carries a short list of such record errors, each checked
+by hand, scoped to one advisory, one module and the versions the advisory
+clears, and with an end date (`RECORD_ERRORS` in
+`rust/crates/sky/src/audit.rs`). It prints each as "set aside until <date>"
+with its reason, never silently. Since v0.35.3 the list holds
+GHSA-fjhj-hvgg-j937 for the root `otlptrace` module from v1.3.0, until
+2027-01-31.
+
 Each failure names its fix:
 
 ```text
