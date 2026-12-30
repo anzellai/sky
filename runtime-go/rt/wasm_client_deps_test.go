@@ -58,6 +58,16 @@ var wasmServerOnlyPackages = []string{
 	"image/jpeg",
 	"image/png",
 	"modernc.org/sqlite",
+	// net/http and what its import pulled into every client through package
+	// init (crypto/tls, crypto/x509, their RSA, ECDSA and ML-DSA code): about
+	// 0.9 MB of wasm (#547 round 2). A shared file that needs a net/http type
+	// keeps it in a `//go:build !js` file (live_request_host.go,
+	// client_ip_http.go).
+	"net/http",
+	"crypto/tls",
+	"crypto/x509",
+	"crypto/rsa",
+	"crypto/ecdsa",
 	"net/smtp",
 	"os/exec",
 }
@@ -65,7 +75,7 @@ var wasmServerOnlyPackages = []string{
 // wasmServerOnlyMustBeNative are the entries of wasmServerOnlyPackages the
 // native build must import, so the list keeps naming packages the runtime
 // really uses (a renamed import would otherwise pass in silence).
-var wasmServerOnlyMustBeNative = []string{"archive/zip", "encoding/xml", "golang.org/x/text/encoding/charmap", "golang.org/x/image/webp", "golang.org/x/image/font/opentype"}
+var wasmServerOnlyMustBeNative = []string{"net/http", "crypto/tls", "archive/zip", "encoding/xml", "golang.org/x/text/encoding/charmap", "golang.org/x/image/webp", "golang.org/x/image/font/opentype"}
 
 // wasmServerOnlyKernelPrefixes are the kernel families whose every exported
 // function the probe client references, so the probe is the worst case: a
