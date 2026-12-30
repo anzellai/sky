@@ -18579,7 +18579,13 @@ fn cmd_db(args: &[String]) -> ExitCode {
         embed_bundle: None,
         wasm: false,
     };
-    let report = build_example(&opts);
+    let report = match build_entry_file(&opts, file) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("sky db: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     for w in &report.warnings {
         eprintln!("warning: {w}");
     }
@@ -20184,7 +20190,7 @@ fn cmd_verify(args: &[String]) -> ExitCode {
             continue;
         }
         // Build.
-        let opts = BuildOptions {
+        let mut opts = BuildOptions {
             repo_root,
             example_dir: dir.clone(),
             out_dir_name: out_dir_name.clone(),
@@ -20196,7 +20202,14 @@ fn cmd_verify(args: &[String]) -> ExitCode {
             embed_bundle: None,
             wasm: false,
         };
-        let report = build_example(&opts);
+        let report = match build_project_entry(&mut opts, dir) {
+            Ok(r) => r,
+            Err(e) => {
+                println!("  FAIL build: {name} ({e})");
+                failures += 1;
+                continue;
+            }
+        };
         if !report.emitted {
             println!("  FAIL build: {name} ({})", report.note.trim());
             failures += 1;
@@ -20334,7 +20347,7 @@ fn verify_project_gate(
         run_verify_tests(dir, &out_dir_name, &mut failed);
         return verify_verdict(&failed);
     }
-    let opts = BuildOptions {
+    let mut opts = BuildOptions {
         repo_root,
         example_dir: dir.to_path_buf(),
         out_dir_name: out_dir_name.clone(),
@@ -20346,7 +20359,17 @@ fn verify_project_gate(
         embed_bundle: None,
         wasm: false,
     };
-    let report = build_example(&opts);
+    // The entry `sky.toml` names, as a bare `sky build` builds it (#546): it
+    // used to build the `Main` module whatever the entry was.
+    let report = match build_project_entry(&mut opts, dir) {
+        Ok(r) => r,
+        Err(e) => {
+            println!("  ✗ check    {e}");
+            failed.push("check");
+            run_verify_tests(dir, &out_dir_name, &mut failed);
+            return verify_verdict(&failed);
+        }
+    };
     let built = report.emitted && report.go_build_ok;
     if built {
         println!("  ✓ check    (type-checks + builds → {out_dir_name}/)");
@@ -20752,6 +20775,32 @@ fn build_entry_file(opts: &BuildOptions, file: &Path) -> Result<project::BuildRe
             opts.entry_module.as_deref(),
             project::AppScope::EntryClosure,
         )),
+    }
+}
+
+/// The entry file `sky.toml` names for the project in `dir` (`entry`, else
+/// `src/Main.sky`), when it exists. `sky verify` builds this file, as a bare
+/// `sky build` in that directory does (#546).
+fn project_entry_file(dir: &Path) -> Option<PathBuf> {
+    let toml = std::fs::read_to_string(dir.join("sky.toml")).ok()?;
+    let rel = parse_toml_entry(&toml).unwrap_or_else(|| "src/Main.sky".to_string());
+    let entry = dir.join(rel);
+    entry.is_file().then_some(entry)
+}
+
+/// Build the entry `sky.toml` names for `dir` ([`project_entry_file`])
+/// through [`build_entry_file`], or, when it names none that exists, the
+/// `Main` module as before. `opts.entry_module` is set from the file.
+fn build_project_entry(
+    opts: &mut BuildOptions,
+    dir: &Path,
+) -> Result<project::BuildReport, String> {
+    match project_entry_file(dir) {
+        Some(entry) => {
+            opts.entry_module = entry_module_name(&entry);
+            build_entry_file(opts, &entry)
+        }
+        None => Ok(build_example(opts)),
     }
 }
 

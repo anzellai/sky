@@ -28,7 +28,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   file whose path does not match its module name, or that has the name of an
   app module, is refused with the reason, as for a module without `main`
   (#534). `sky build` and `sky run` of such a file write the
-  project's `sky-out/` binary, as for any entry.
+  project's `sky-out/` binary, as for any entry. `sky watch` and `sky db <op> <file>` build it the
+  same way, and `sky verify` now checks the entry `sky.toml` names (it
+  checked the `Main` module whatever the entry was, so a type error in an
+  entry outside the source root passed as "✓ check").
 
 ### CI
 
