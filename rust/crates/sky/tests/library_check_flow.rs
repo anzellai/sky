@@ -485,10 +485,14 @@ fn building_an_entry_module_outside_the_source_root_builds_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The functions of `src/main.rs` that may call `build_example` directly.
-/// Every other build of an entry goes through `build_entry_file` (or
-/// `build_project_entry`), so an entry outside the source root builds the same
-/// way in every verb (#546). Each entry has its reason.
+/// The project build calls a verb could make directly, instead of going
+/// through `build_entry_file`.
+const BUILD_CALLS: &[&str] = &["build_example(", "build_project(", "build_project_scoped("];
+
+/// The functions of `src/main.rs` that may call a [`BUILD_CALLS`] function
+/// directly. Every other build of an entry goes through `build_entry_file`
+/// (or `build_project_entry`), so an entry outside the source root builds the
+/// same way in every verb (#546). Each entry has its reason.
 const BUILD_EXAMPLE_CALLERS: &[(&str, &str)] = &[
     (
         "build_entry_file",
@@ -497,6 +501,14 @@ const BUILD_EXAMPLE_CALLERS: &[(&str, &str)] = &[
     (
         "build_project_entry",
         "a project whose sky.toml names no entry file that exists builds `Main`",
+    ),
+    (
+        "build_temp_db_entry_checked",
+        "builds an entry the CLI writes itself in a scratch directory (sky db)",
+    ),
+    (
+        "check_modules_via_entry_from",
+        "builds the synthesised entry of a library or module check (#534)",
     ),
 ];
 
@@ -516,7 +528,7 @@ fn unlisted_build_example_calls(src: &str) -> Vec<String> {
                 .to_string();
         }
         let code = line.split("//").next().unwrap_or("");
-        if code.contains("build_example(")
+        if BUILD_CALLS.iter().any(|c| code.contains(c))
             && !BUILD_EXAMPLE_CALLERS.iter().any(|(f, _)| *f == current)
         {
             bad.push(current.clone());
@@ -530,7 +542,11 @@ fn every_entry_build_goes_through_build_entry_file() {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs"))
         .expect("read main.rs");
     assert!(
-        src.matches("build_example(").count() >= BUILD_EXAMPLE_CALLERS.len(),
+        BUILD_CALLS
+            .iter()
+            .map(|c| src.matches(c).count())
+            .sum::<usize>()
+            >= BUILD_EXAMPLE_CALLERS.len(),
         "the scan finds the allowed calls"
     );
     let bad = unlisted_build_example_calls(&src);
@@ -540,11 +556,14 @@ fn every_entry_build_goes_through_build_entry_file() {
          entry with `build_entry_file` (or `build_project_entry`), so an entry \
          outside the source root builds as in every other verb (#546)"
     );
-    // Falsifier: a new direct call in another function is found.
-    let mutated = format!("{src}\nfn cmd_new_verb() {{\n    let r = build_example(&opts);\n}}\n");
-    assert_eq!(
-        unlisted_build_example_calls(&mutated),
-        vec!["cmd_new_verb".to_string()],
-        "a direct call in a new verb went unnoticed"
-    );
+    // Falsifiers: a new direct call of each build function in another
+    // function is found.
+    for call in BUILD_CALLS {
+        let mutated = format!("{src}\nfn cmd_new_verb() {{\n    let r = {call}&opts);\n}}\n");
+        assert_eq!(
+            unlisted_build_example_calls(&mutated),
+            vec!["cmd_new_verb".to_string()],
+            "a direct `{call}` call in a new verb went unnoticed"
+        );
+    }
 }

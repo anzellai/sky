@@ -214,7 +214,10 @@ while IFS= read -r f; do
         rust/crates/sky/*)
             add 20 "cargo test -p sky" "(cd rust && cargo test -p sky)"
             needs_compiler
-            add 50 "harness: verify-cli + cli-verbs" "$HARNESS --only verify-cli,cli-verbs" ;;
+            add 50 "harness: verify-cli + cli-verbs" "$HARNESS --only verify-cli,cli-verbs"
+            # config-surface.json cites main.rs line numbers: a main.rs edit
+            # that moves lines makes it stale (rust-ci config-gates).
+            add 40 "config-surface --check (sky.toml / env readers by line)" "$XTASK config-surface --check" ;;
         rust/crates/xtask/src/harness/*)
             add 20 "cargo test -p xtask" "(cd rust && cargo test -p xtask)" ;;
         rust/crates/xtask/src/corpus/*)
