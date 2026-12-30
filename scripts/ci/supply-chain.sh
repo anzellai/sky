@@ -444,6 +444,11 @@ cmd_gitleaks_diff() {
 }
 
 cmd_gitleaks_history() {
+  # A shallow clone holds only its last commits, and gitleaks would pass over
+  # them as if they were the whole history (#543 review).
+  if [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" != "false" ]; then
+    die "gitleaks-history needs the full history, and $ROOT is a shallow clone (fetch-depth 0)"
+  fi
   install_tool gitleaks
   echo "── gitleaks over the full history"
   (cd "$ROOT" && with_timeout 1800 "$SC_TOOLS/gitleaks" git --no-banner --redact -v \
