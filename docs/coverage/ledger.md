@@ -25,7 +25,7 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `stronger` | 200 |
 | verdict `equal` | 16 |
 | verdict `weaker` | 0 |
-| corpus units | 177 |
+| corpus units | 178 |
 | stdlib modules (denominator) | 147 |
 | stdlib entries (denominator) | 3620 |
 
