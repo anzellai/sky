@@ -70,7 +70,6 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   type-checked the Go 1.27 standard library as Go 1.26 and the audit reported
   NOT CHECKED, so `sky verify` failed. The switched toolchain's `go` now goes
   first on govulncheck's `PATH`.
-
 - **`sky audit` sets aside one OSV record error, GHSA-fjhj-hvgg-j937.**
   Published on 2026-12-29, its OSV record names every version of the root
   `go.opentelemetry.io/otel/exporters/otlp/otlptrace` module, but the

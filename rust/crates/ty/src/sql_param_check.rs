@@ -1,8 +1,8 @@
 //! **`[E2022]` — a `Secret` passed as a SQL parameter (#535).**
 //!
 //! `Db.exec`, `Db.query`, `Db.queryDecode` and `Db.unsafeFindWhere` take
-//! their parameters as `List a`, and the `Std.Db.Table` lookups take the
-//! value as `p`, so HM accepts a `Secret` there. A `Secret` redacts itself,
+//! their parameters as `List a`, `Db.findOneByField` / `findManyByField` take
+//! the value as `a`, and the `Std.Db.Table` lookups take it as `p`, so HM accepts a `Secret` there. A `Secret` redacts itself,
 //! so the driver bound its redacted text: the statement matched no row and
 //! returned `Ok`, a silent wrong answer. The fix the stdlib rules ask for is
 //! to reveal the text at the one call that needs it
@@ -16,9 +16,10 @@
 //! * A call of a sink ([`SINKS`]) whose argument in the parameter slot holds a
 //!   `Secret` or a `Std.Crypto` secret key is refused, in a direct call and in
 //!   a `|>` / `<|` pipeline.
-//! * A function's parameter that is passed on, as a bare reference, to a
-//!   parameter slot of a sink or of another such function marks that
-//!   parameter. A call of the function then checks the argument in that
+//! * A function's parameter that is passed on to a parameter slot of a sink
+//!   or of another such function, as a bare reference or inside a list or
+//!   tuple literal or a constructor payload there (`[ tok ]`, `[ Just tok ]`),
+//!   marks that parameter. A call of the function then checks the argument in that
 //!   position, so a helper `run db sql ps = Db.exec db sql ps` called with
 //!   `[ token ]` is refused too.
 //!
@@ -112,6 +113,8 @@ fn def_mask(def: DefId, db: &dyn crate::TyDb, scan: &mut SqlScan) -> Rc<Vec<bool
         scan.masks.insert(def, m.clone());
         return m;
     }
+    // A project module cannot take the `Std.` or `Sky.` prefix (the loader
+    // reserves them for the stdlib), so the prefix names the stdlib.
     // A stdlib function other than a sink never passes its own parameter to
     // a SQL slot, so its body is not read: reading the bodies of every stdlib
     // function an app calls put the `shared-world` gate over its budget.
