@@ -149,8 +149,6 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
     // on several threads, each with its own `SharedWorld` (a `SourceDb` holds
     // `RefCell`s, so one cannot be shared), and returns the results in item
     // order, so the report is the same on any number of threads.
-    let base_modules = SharedWorld::new(&stdlib).base_module_count();
-
     // A falsifier's MUTATED run only has to show the gate goes red: it stops at
     // the first divergence, which alone fails the gate. The baseline compares
     // every item.
@@ -166,7 +164,9 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
     let mut diverged: Vec<String> = Vec::new();
     let mut n_shared = 0usize;
     let mut fallbacks: Vec<(String, Fallback)> = Vec::new();
+    let mut base_modules = 0usize;
     for (i, r) in results {
+        base_modules = r.base_modules;
         match r.source {
             WorldSource::Shared => n_shared += 1,
             WorldSource::Rebuilt(f) => fallbacks.push((items[i].name.clone(), f)),
@@ -189,6 +189,7 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
 /// One item's outcome: how its shared world was obtained, and the
 /// divergence, if the two paths disagree.
 struct ItemResult {
+    base_modules: usize,
     source: WorldSource,
     divergence: Option<String>,
 }
@@ -233,6 +234,7 @@ fn check_item(
         )
     });
     ItemResult {
+        base_modules: shared.base_module_count(),
         source: case.source,
         divergence,
     }
