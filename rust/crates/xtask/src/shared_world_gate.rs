@@ -142,60 +142,38 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
         return Err("shared-world: no corpus items discovered — nothing was compared".into());
     }
 
-    let shared = SharedWorld::new(&stdlib);
-    let base_modules = shared.base_module_count();
-
-    let mut compared = 0usize;
-    let mut diverged: Vec<String> = Vec::new();
-    let mut n_shared = 0usize;
-    let mut fallbacks: Vec<(String, Fallback)> = Vec::new();
+    // The items are independent: each is checked on its own `SourceDb`, and a
+    // `SharedWorld` is a per-process value that only forks. They used to run
+    // one after another on one core of a 4-core CI runner (588 s of the 600 s
+    // budget on rust-ci run 52649286101, #544). `par::run_indexed` checks them
+    // on several threads, each with its own `SharedWorld` (a `SourceDb` holds
+    // `RefCell`s, so one cannot be shared), and returns the results in item
+    // order, so the report is the same on any number of threads.
+    let base_modules = SharedWorld::new(&stdlib).base_module_count();
 
     // A falsifier's MUTATED run only has to show the gate goes red: it stops at
     // the first divergence, which alone fails the gate. The baseline compares
     // every item.
     let stop_at_first_divergence = crate::harness::mutated_run();
-    for item in &items {
-        if stop_at_first_divergence && !diverged.is_empty() {
-            break;
-        }
-        // --- reference path: exactly what the gates do today ---
-        let mut db = hir::SourceDb::new();
-        for (n, p) in &stdlib {
-            db.add_module(n, p.clone());
-        }
-        if let Some(ffi) = ty::ffi_sig::surface_from_parses(&item.modules) {
-            db.set_ffi_surface(ffi);
-        }
-        let mut ids = Vec::new();
-        for (n, p) in &item.modules {
-            let id = db.add_module(n, p.clone());
-            if item.to_check.iter().any(|t| t == n) {
-                ids.push(id);
-            }
-        }
-        let reference = Verdict::of(&ty::check_modules(&db, &ids));
+    let results = crate::par::run_indexed(
+        items.len(),
+        || SharedWorld::new(&stdlib),
+        |shared, i| check_item(&stdlib, shared, &items[i], inject),
+        |r: &ItemResult| stop_at_first_divergence && r.divergence.is_some(),
+    );
 
-        // --- shared-world path ---
-        let case = if inject {
-            shared.check_case_injected_divergence(&item.modules, &item.to_check)
-        } else {
-            shared.check_case(&item.modules, &item.to_check)
-        };
-        let candidate = Verdict::of(&case.out);
-
-        match case.source {
+    let mut compared = 0usize;
+    let mut diverged: Vec<String> = Vec::new();
+    let mut n_shared = 0usize;
+    let mut fallbacks: Vec<(String, Fallback)> = Vec::new();
+    for (i, r) in results {
+        match r.source {
             WorldSource::Shared => n_shared += 1,
-            WorldSource::Rebuilt(r) => fallbacks.push((item.name.clone(), r)),
+            WorldSource::Rebuilt(f) => fallbacks.push((items[i].name.clone(), f)),
         }
-
         compared += 1;
-        if reference != candidate {
-            diverged.push(format!(
-                "{}/{}: {}",
-                item.corpus,
-                item.name,
-                reference.explain(&candidate)
-            ));
+        if let Some(d) = r.divergence {
+            diverged.push(d);
         }
     }
 
@@ -206,6 +184,58 @@ pub fn compare(root: &Path, inject: bool) -> Result<Report, String> {
         fallbacks,
         base_modules,
     })
+}
+
+/// One item's outcome: how its shared world was obtained, and the
+/// divergence, if the two paths disagree.
+struct ItemResult {
+    source: WorldSource,
+    divergence: Option<String>,
+}
+
+/// Check one item on both paths and compare the verdicts.
+fn check_item(
+    stdlib: &[(String, syntax::Parse)],
+    shared: &SharedWorld,
+    item: &Item,
+    inject: bool,
+) -> ItemResult {
+    // --- reference path: exactly what the gates do today ---
+    let mut db = hir::SourceDb::new();
+    for (n, p) in stdlib {
+        db.add_module(n, p.clone());
+    }
+    if let Some(ffi) = ty::ffi_sig::surface_from_parses(&item.modules) {
+        db.set_ffi_surface(ffi);
+    }
+    let mut ids = Vec::new();
+    for (n, p) in &item.modules {
+        let id = db.add_module(n, p.clone());
+        if item.to_check.iter().any(|t| t == n) {
+            ids.push(id);
+        }
+    }
+    let reference = Verdict::of(&ty::check_modules(&db, &ids));
+
+    // --- shared-world path ---
+    let case = if inject {
+        shared.check_case_injected_divergence(&item.modules, &item.to_check)
+    } else {
+        shared.check_case(&item.modules, &item.to_check)
+    };
+    let candidate = Verdict::of(&case.out);
+    let divergence = (reference != candidate).then(|| {
+        format!(
+            "{}/{}: {}",
+            item.corpus,
+            item.name,
+            reference.explain(&candidate)
+        )
+    });
+    ItemResult {
+        source: case.source,
+        divergence,
+    }
 }
 
 pub fn run(args: &[String], root: &Path) -> i32 {

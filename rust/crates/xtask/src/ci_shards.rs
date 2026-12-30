@@ -66,6 +66,19 @@ pub const NEEDS_LISTS: &[(&str, &str)] = &[
 /// at. 840 s packs the gates into 19 jobs of about 20 min.
 pub const CAP_S: u64 = 840;
 
+/// The setup minutes of a generated job's `timeout-minutes` (#545): from
+/// the job's start to its falsifier step (checkout, gate-setup, the reuse
+/// wait, the plan step's release xtask build, `build.sh`). Measured over the
+/// 114 generated jobs of release runs 52350558425, 52419461466, 52452056837,
+/// 52649288727, 52660617188 and 52667207572 (the runs that proved every
+/// gate): p50 242 s, p95 412 s, max 484 s (the v0.35.3 tag run, 194 s of it
+/// a reuse wait that a tag no longer runs). 9 minutes is the p95 plus 128 s,
+/// and holds the max with 56 s to spare. Without the wait, that job's setup
+/// was 290 s (the plan step's release xtask build 141 s, `build.sh` 108 s),
+/// so a tag run has about 250 s of margin. It was 6 minutes, below the p95: the v0.35.3 tag run's
+/// gate-falsifiers-16 spent 484 s in setup and was cancelled at 27 minutes.
+pub const SETUP_MIN: u64 = 9;
+
 /// The cost a gate with no measurement is planned at (seconds). A new gate is
 /// planned at this until a measured release run gives it a cost.
 pub const UNMEASURED_S: u64 = 300;
@@ -135,11 +148,11 @@ impl Job {
     fn has(&self, list: &[&str]) -> bool {
         self.gates.iter().any(|(g, _)| list.contains(&g.as_str()))
     }
-    /// `timeout-minutes`: 1.5x the planned work plus 6 minutes of setup,
-    /// rounded up, at least 25. A job that runs this far over its plan is a
-    /// regression to look at, and it still ends with a verdict.
+    /// `timeout-minutes`: 1.5x the planned work plus [`SETUP_MIN`] minutes
+    /// of setup, rounded up, at least 25. A job that runs this far over its
+    /// plan is a regression to look at, and it still ends with a verdict.
     pub fn timeout_minutes(&self) -> u64 {
-        let m = (self.planned_s() * 3 / 2).div_ceil(60) + 6;
+        let m = (self.planned_s() * 3 / 2).div_ceil(60) + SETUP_MIN;
         m.max(25)
     }
 }
@@ -279,7 +292,7 @@ pub fn render(jobs: &[Job]) -> String {
         o.push_str(&format!("  {}:\n", j.name));
         o.push_str("    runs-on: ubuntu-latest\n");
         o.push_str(&format!(
-            "    # Planned {} s of proofs ({}); 1.5x plus 6 min of setup.\n",
+            "    # Planned {} s of proofs ({}); 1.5x plus {SETUP_MIN} min of setup.\n",
             j.planned_s(),
             j.gates
                 .iter()
@@ -321,6 +334,9 @@ pub fn render(jobs: &[Job]) -> String {
         o.push_str(&format!(
             "      - name: Wait for this run's reuse candidates (no `needs:`, so the job is queued at minute 0)\n\
              \x20       id: reuse-wait\n\
+             \x20       # `--all` (a tag, a cold dispatch) reuses no proof: no wait (#545).\n\
+             \x20       # A skipped wait has no `found` output, so the download below is skipped.\n\
+             \x20       if: env.FALSIFIER_MODE != '--all'\n\
              \x20       env:\n\
              \x20         GH_TOKEN: ${{{{ github.token }}}}\n\
              \x20       run: bash scripts/ci/await-run-artifact.sh --or-none \"reuse-proofs\"\n\
