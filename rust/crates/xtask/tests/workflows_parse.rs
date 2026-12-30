@@ -5890,6 +5890,111 @@ fn the_supply_chain_release_check_catches_a_dropped_gate() {
     );
 }
 
+/// The parts `scripts/ci/supply-chain.sh release` runs (`RELEASE_PARTS`).
+fn supply_chain_release_parts() -> Vec<String> {
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    let text = std::fs::read_to_string(root.join("scripts/ci/supply-chain.sh")).unwrap();
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix("RELEASE_PARTS=\""))
+        .expect("supply-chain.sh has no RELEASE_PARTS=\"…\" line");
+    line.trim_end_matches('"')
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// #543: gate-supply-chain (release.yml) and the nightly `supply-chain` job
+/// run `supply-chain.sh release <part>` as matrix legs. Every part the
+/// script's `release` runs is a leg, once, so no scan is dropped by the split;
+/// the scan step runs in every leg (no `if:`), the job cannot be soft
+/// (`continue-on-error`), and the falsifiers and the SBOMs run in the `deps`
+/// leg.
+fn supply_chain_parts_problems(job: &serde_json::Value, parts: &[String]) -> Vec<String> {
+    let mut bad = Vec::new();
+    let legs: Vec<String> = job["strategy"]["matrix"]["part"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_string))
+        .collect();
+    let mut sorted_legs = legs.clone();
+    sorted_legs.sort();
+    sorted_legs.dedup();
+    if sorted_legs.len() != legs.len() {
+        bad.push(format!("gate-supply-chain names a part twice: {legs:?}"));
+    }
+    let mut want = parts.to_vec();
+    want.sort();
+    if sorted_legs != want {
+        bad.push(format!(
+            "gate-supply-chain's matrix parts {legs:?} are not the parts supply-chain.sh \
+             release runs {parts:?}"
+        ));
+    }
+    let runs = job_runs(job);
+    let scan = "scripts/ci/supply-chain.sh release \"${{ matrix.part }}\"";
+    if !runs.contains(scan) {
+        bad.push("gate-supply-chain does not run `supply-chain.sh release <part>`".to_string());
+    }
+    if continue_on_error_is_set(job) {
+        bad.push("the supply-chain job is continue-on-error".to_string());
+    }
+    for step in job["steps"].as_array().into_iter().flatten() {
+        let run = step["run"].as_str().unwrap_or("");
+        if run.contains(scan) && (!step["if"].is_null() || continue_on_error_is_set(step)) {
+            bad.push("the supply-chain scan step does not run in every leg".to_string());
+        }
+        if run.contains("supply-chain-falsify.sh") || run.contains("scripts/ci/sbom.sh") {
+            if step["if"].as_str() != Some("matrix.part == 'deps'") {
+                bad.push(format!(
+                    "gate-supply-chain runs `{run}` outside the deps leg"
+                ));
+            }
+        }
+    }
+    if !parts.iter().any(|p| p == "deps") {
+        bad.push("supply-chain.sh has no `deps` part for the falsifiers and SBOMs".to_string());
+    }
+    bad
+}
+
+#[test]
+fn the_supply_chain_legs_cover_every_release_part() {
+    let parts = supply_chain_release_parts();
+    assert!(parts.len() >= 3, "{parts:?}");
+    for (file, job) in [
+        ("release.yml", "gate-supply-chain"),
+        ("nightly-sweep.yml", "supply-chain"),
+    ] {
+        let doc = read_workflow(file);
+        let bad = supply_chain_parts_problems(&doc["jobs"][job], &parts);
+        assert!(bad.is_empty(), "{file} {job}: {}", bad.join("\n"));
+        // Falsifiers: a dropped leg, and a scan step that a leg skips, are found.
+        let mut doc = read_workflow(file);
+        if let Some(a) = doc["jobs"][job]["strategy"]["matrix"]["part"].as_array_mut() {
+            a.retain(|p| p.as_str() != Some("go"));
+        }
+        assert!(
+            !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
+            "{file}: a dropped `go` leg went unnoticed"
+        );
+        let mut doc = read_workflow(file);
+        for st in doc["jobs"][job]["steps"].as_array_mut().unwrap() {
+            if st["run"]
+                .as_str()
+                .is_some_and(|r| r.contains("supply-chain.sh release"))
+            {
+                st["if"] = serde_json::json!("matrix.part != 'go'");
+            }
+        }
+        assert!(
+            !supply_chain_parts_problems(&doc["jobs"][job], &parts).is_empty(),
+            "{file}: a skipped scan step went unnoticed"
+        );
+    }
+}
+
 /// Is this job a security gate? It runs a supply-chain script or scanner.
 fn is_security_job(name: &str, job: &serde_json::Value) -> bool {
     let runs = job_runs(job);
@@ -7270,6 +7375,15 @@ fn late_queued_problems(doc: &serde_json::Value) -> (Vec<String>, usize) {
             let id = wait["id"].as_str().unwrap_or("");
             let run = wait["run"].as_str().unwrap_or("");
             let cond = s["if"].as_str().unwrap_or("");
+            // #545: `--all` (a tag, a cold dispatch) reuses no proof, so the
+            // wait (up to its 3-minute queued bound: 194 s on the v0.35.3 tag
+            // run) is skipped there.
+            if wait["if"].as_str() != Some("env.FALSIFIER_MODE != '--all'") {
+                p.push(format!(
+                    "{name}: the reuse wait must be `if: env.FALSIFIER_MODE != '--all'`: \
+                     an --all run reuses no proof and must not wait for candidates"
+                ));
+            }
             if id.is_empty()
                 || !run.contains("await-run-artifact.sh --or-none \"reuse-proofs\"")
                 || cond != format!("steps.{id}.outputs.found == 'true'")
@@ -7319,6 +7433,23 @@ fn proving_jobs_are_queued_at_minute_zero() {
             .iter()
             .any(|p| p.contains("gate-emit-diff") && p.contains("--or-none")),
         "an unconditional download of the reuse candidates is caught"
+    );
+    let mut bad = doc.clone();
+    for s in bad["jobs"]["gate-emit-diff"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+    {
+        if s["id"].as_str() == Some("reuse-wait") {
+            s.as_object_mut().unwrap().remove("if");
+        }
+    }
+    assert!(
+        late_queued_problems(&bad)
+            .0
+            .iter()
+            .any(|p| p.contains("gate-emit-diff") && p.contains("FALSIFIER_MODE")),
+        "a reuse wait that also runs on an --all run is caught"
     );
     // The on-device leg needs nothing at all and proves nothing.
     let od = &doc["jobs"]["gate-ai-device-ondevice"];

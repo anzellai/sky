@@ -29,6 +29,17 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   app module, is refused with the reason, as for a module without `main`
   (#534).
 
+### CI
+
+- **Time margins for slow runners (#543, #544, #545).** `gate-supply-chain`
+  runs as three parallel legs (`supply-chain.sh release history|go|deps`),
+  in the release check and the nightly, and each tool prints its time.
+  `shared-world` checks its 218 items on several threads (444 s to 133 s
+  locally, same verdicts). A tag run's falsifier jobs no longer wait for
+  reuse candidates they never use, the setup allowance is 9 minutes from the
+  measured p95, and the gate costs are measured again from eight release
+  runs (`docs/perf/ci-gate-costs.json`), so the plan packs 22 jobs.
+
 ## v0.35.3 — sky check --security, and a Secret in an SQL parameter is refused (2026-12-30)
 
 ### Added
