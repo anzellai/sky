@@ -17,6 +17,7 @@ import (
 // it beside the linear memory, so a regression names the part that grew. It
 // returns numbers only, never program data.
 func init() {
+	StackGuard()
 	js.Global().Set("__skyMemStats", js.FuncOf(func(this js.Value, args []js.Value) any {
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
