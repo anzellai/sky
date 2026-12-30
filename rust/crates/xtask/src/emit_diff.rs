@@ -1930,6 +1930,7 @@ pub const RULES: &[&str] = &[
     "kernel-return-reason",
     "field-getter",
     "closure-capture",
+    "typed-reverse",
 ];
 
 /// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
@@ -2448,6 +2449,52 @@ pub fn undo_closure_capture(text: &str) -> Option<String> {
     Some(out)
 }
 
+/// v0.35.5: `Std.Codec.buildObject` reverses its newest-first field lists
+/// with `List.reverse`, which this compiler lowers to the typed
+/// `rt.List_reverseT[T](xs)` where the base compiler, for an element type
+/// holding a function, wrote the erased `/* FFI return */
+/// rt.AsListT[T](rt.List_reverseAny(any(xs)))`. Read back as the base's form.
+pub fn undo_typed_reverse(line: &str) -> Option<String> {
+    const OPEN: &str = "rt.List_reverseT[";
+    if !line.contains(OPEN) {
+        return None;
+    }
+    // The index one past the bracket that closes the one opened before `from`.
+    fn close(s: &str, from: usize, open: char, shut: char) -> Option<usize> {
+        let mut depth = 1usize;
+        for (i, c) in s[from..].char_indices() {
+            if c == open {
+                depth += 1;
+            } else if c == shut {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(from + i + 1);
+                }
+            }
+        }
+        None
+    }
+    let mut out = String::with_capacity(line.len() + 64);
+    let mut rest = line;
+    while let Some(i) = rest.find(OPEN) {
+        out.push_str(&rest[..i]);
+        let ty_start = i + OPEN.len();
+        let ty_end = close(rest, ty_start, '[', ']')?;
+        let ty = &rest[ty_start..ty_end - 1];
+        if !rest[ty_end..].starts_with('(') {
+            return None;
+        }
+        let arg_end = close(rest, ty_end + 1, '(', ')')?;
+        let arg = &rest[ty_end + 1..arg_end - 1];
+        out.push_str(&format!(
+            "/* FFI return */ rt.AsListT[{ty}](rt.List_reverseAny(any({arg})))"
+        ));
+        rest = &rest[arg_end..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
     match rule {
@@ -2460,6 +2507,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "gob-boot-containers" => undo_gob_boot_containers(new).is_some_and(|u| u == old),
         "kernel-return-reason" => undo_kernel_return_reason(new).is_some_and(|u| u == old),
         "field-getter" => undo_field_getter(new).is_some_and(|u| u == old),
+        "typed-reverse" => undo_typed_reverse(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -2488,6 +2536,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "gob-boot-containers" => undo_gob_boot_containers(line),
         "kernel-return-reason" => undo_kernel_return_reason(line),
         "field-getter" => undo_field_getter(line),
+        "typed-reverse" => undo_typed_reverse(line),
         _ => None,
     }
 }
@@ -4082,6 +4131,19 @@ mod tests {
             .as_deref(),
             Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
         );
+    }
+
+    #[test]
+    fn the_typed_reverse_rule_reads_back_the_erased_reverse() {
+        let base = "\t\tzros_3 := /* FFI return */ rt.AsListT[rt.T2[string, func(struct{}) rt.SkyMaybe[any]]](rt.List_reverseAny(any(v_0.ZrosRev)))";
+        let tree = "\t\tzros_3 := rt.List_reverseT[rt.T2[string, func(struct{}) rt.SkyMaybe[any]]](v_0.ZrosRev)";
+        assert!(rule_accepts("typed-reverse", base, tree));
+        assert!(!rule_accepts(
+            "typed-reverse",
+            base,
+            "\t\tzros_3 := rt.List_reverseT[int](v_0.ZrosRev)"
+        ));
+        assert_eq!(undo_typed_reverse("x := 1"), None);
     }
 
     #[test]

@@ -16099,3 +16099,14 @@ project = "*"
 file = "*"
 rule = "closure-capture"
 reason = "v0.35.5 closure capture narrowing: lower capture::tests, rust/crates/sky/tests/closure_capture_memory_flow.rs; the rule itself: emit_diff::tests::the_closure_capture_rule_reads_back_the_hoisted_reads"
+
+# v0.35.5 (#547 round 2): Std.Codec.buildObject reverses its newest-first
+# field lists once with List.reverse. This compiler lowers it to the typed
+# rt.List_reverseT[T](xs); the base compiler, for an element type holding a
+# function (the zero thunks), wrote the erased reverse and a narrowing.
+[[accept]]
+base_tag = "v0.32.4"
+project = "*"
+file = "*"
+rule = "typed-reverse"
+reason = "v0.35.5 Std.Codec by cons: tests/conformance/tests/Codec*Test.sky, rust/crates/sky/tests/closure_capture_memory_flow.rs, coerce-floor (rows only tightened); the rule itself: emit_diff::tests::the_typed_reverse_rule_reads_back_the_erased_reverse"
