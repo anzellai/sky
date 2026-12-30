@@ -1,0 +1,5 @@
+[project]
+name = "spa-memory-counter"
+
+[app]
+target = "web:app"

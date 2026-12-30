@@ -1,0 +1,56 @@
+module Main exposing (main)
+
+-- Public synthetic fixture: the smallest Std.App client. Its wasm memory
+-- after hydration is the Sky.Spa runtime's own base (scripts/spa-memory-e2e.sh).
+
+import Sky.Core.Prelude exposing (..)
+import Std.App as App
+import Std.Ui as Ui exposing (Element)
+import Std.Ui.Input as Input
+
+
+type alias Model =
+    { count : Int }
+
+
+type Msg
+    = Increment
+    | Decrement
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0 }, Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Increment ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        Decrement ->
+            ( { model | count = model.count - 1 }, Cmd.none )
+
+
+view : Model -> Element Msg
+view model =
+    Ui.column []
+        [ Input.button [ Ui.htmlAttribute "id" "dec" ] { onPress = Just Decrement, label = Ui.text "-" }
+        , Ui.el [ Ui.htmlAttribute "id" "count" ] (Ui.text (String.fromInt model.count))
+        , Input.button [ Ui.htmlAttribute "id" "inc" ] { onPress = Just Increment, label = Ui.text "+" }
+        ]
+
+
+app =
+    App.app
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+        |> App.withNotFound (\_ -> Ui.text "Not found")
+
+
+main =
+    App.run app

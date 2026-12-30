@@ -1316,6 +1316,9 @@ fn lower_program_impl(
     // Last: a shape-only rewrite, after every pass that reads the IIFE
     // boundaries (tail-return coercion, TCO). See `shape.rs`.
     crate::shape::flatten_tail_blocks(&mut items);
+    // Then bound each function's size, so no Go function's stack frame and
+    // stack maps grow with the square of a large `case` (issue #547).
+    crate::shape::outline_large_branches(&mut items);
 
     LowerOutput {
         items,
