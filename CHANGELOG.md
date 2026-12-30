@@ -27,7 +27,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   module name gives and check it with what it imports, as `sky test` does. A
   file whose path does not match its module name, or that has the name of an
   app module, is refused with the reason, as for a module without `main`
-  (#534).
+  (#534). `sky build` and `sky run` of such a file write the
+  project's `sky-out/` binary, as for any entry.
 
 ### CI
 
