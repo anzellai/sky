@@ -740,7 +740,7 @@ function. In a body over `OUTLINE_FUNC_BUDGET` IR nodes:
 - a run of `if` arms over `OUTLINE_CHUNK` nodes becomes chunks,
   `_oN := rt.OutlineStep(func() rt.Step[T] { … })`, then `if _oN.K == 1 {
   return _oN.V }` and `if _oN.K == 2 { continue }`; inside, `return e` is
-  `rt.StepReturn[T](e)`, `continue` is `rt.StepJump[T]()`, and the end is
+  `rt.StepReturn[T]` of `e`, `continue` is `rt.StepJump[T]()`, and the end is
   `rt.StepNext[T]()`.
 
 Before these, a long `else if` chain is rewritten `if c { A }; rest` (when
