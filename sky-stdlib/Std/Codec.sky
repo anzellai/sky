@@ -1933,6 +1933,32 @@ namedChecksOnto name checks acc =
             namedChecksOnto name rest (( name, chk ) :: acc)
 
 
+-- Each zero consed in order onto `acc` (`zerosOnto xs []` is `xs` reversed).
+-- Typed: the generic `List.reverse` of this list is erased (a function
+-- element), and the encoder's pair list is passed where `any` is expected.
+zerosOnto : List ( String, () -> Maybe Value ) -> List ( String, () -> Maybe Value ) -> List ( String, () -> Maybe Value )
+zerosOnto zs acc =
+    case zs of
+
+        [] ->
+            acc
+
+        z :: rest ->
+            zerosOnto rest (z :: acc)
+
+
+-- Each encoded pair consed in order onto `acc`, as `zerosOnto`.
+fieldsOnto : List ( String, Value ) -> List ( String, Value ) -> List ( String, Value )
+fieldsOnto fs acc =
+    case fs of
+
+        [] ->
+            acc
+
+        f :: rest ->
+            fieldsOnto rest (f :: acc)
+
+
 -- Each problem consed in order onto `acc`, as `namedChecksOnto`.
 problemsOnto : List String -> List String -> List String
 problemsOnto problems acc =
@@ -2056,13 +2082,13 @@ buildObject (ObjectCodec o) =
     let
         encStep = o.encStep
         cols = List.reverse o.colsRev
-        zros = List.reverse o.zrosRev
+        zros = zerosOnto o.zrosRev []
         fcks = List.reverse o.fcksRev
         vcks = List.reverse o.vcksRev
         dec = objectDecoder cols o.decValue
     in
         Codec
-            { enc = \rec -> E.object (List.reverse (encStep rec []))
+            { enc = \rec -> E.object (fieldsOnto (encStep rec []) [])
             , dec = dec
             , shp = SRecord cols
             , sch = SnObject (List.reverse o.schsRev)
