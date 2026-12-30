@@ -1259,4 +1259,35 @@ mod tests {
             list.last()
         );
     }
+
+    #[test]
+    fn an_arm_holding_a_loop_is_not_chunked_and_comments_join_a_run() {
+        let mut list: Vec<GoStmt> = Vec::new();
+        for i in 0..300 {
+            list.push(GoStmt::If(cond(), vec![ret_x()], vec![]));
+            if i % 50 == 0 {
+                list.push(GoStmt::Comment("coverage".into()));
+            }
+        }
+        // An `if` whose body holds a loop stays in place, between two runs.
+        list.insert(
+            150,
+            GoStmt::If(cond(), vec![GoStmt::Loop(vec![ret_x()])], vec![]),
+        );
+        list.push(ret_x());
+        chunk_runs(&mut list, &int(), &mut 0);
+        assert!(list
+            .iter()
+            .any(|s| matches!(s, GoStmt::If(_, t, _) if matches!(t[..], [GoStmt::Loop(_)]))));
+        // Comments did not split the runs into pieces too small to chunk.
+        let chunks = list
+            .iter()
+            .filter(|s| matches!(s, GoStmt::Short(n, _) if n.starts_with("_o")))
+            .count();
+        assert!(chunks >= 4, "{chunks}");
+        assert!(
+            !list.iter().any(|s| matches!(s, GoStmt::Comment(_))),
+            "comments moved into chunks"
+        );
+    }
 }
