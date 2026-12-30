@@ -743,10 +743,15 @@ function. In a body over `OUTLINE_FUNC_BUDGET` IR nodes:
   `rt.StepReturn[T](e)`, `continue` is `rt.StepJump[T]()`, and the end is
   `rt.StepNext[T]()`.
 
-Closures capture by reference, so every read and assignment keeps its
-meaning; `rt.Outline` / `rt.OutlineStep` are `//go:noinline`
+Before these, a long `else if` chain is rewritten `if c { A }; rest` (when
+`A` terminates), so it is a flat run the chunking cuts, and an outlined body
+still over the budget gets the same steps inside. A list that terminated
+before chunking ends with `panic(rt.Unreachable("chunk"))`. Closures capture
+by reference, so every read and assignment keeps its meaning; `rt.Outline` / `rt.OutlineStep` are `//go:noinline`
 (`runtime-go/rt/outline.go`), so the inliner cannot copy a body back. The pass
-changes no `rt.Coerce` and no runtime contract. The large client went from 350
+changes no `rt.Coerce` and no runtime contract. The new closures get no
+`rt.StackGuard` (`guard_stack` runs before the pass); the guarded functions
+around them still measure the stack. The large client went from 350
 MB to 50 MB. The unit tests are in `shape.rs`; `scripts/spa-memory-e2e.sh`
 measures the wasm memory of a counter and two generated large clients in
 Chromium and WebKit.

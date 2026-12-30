@@ -252,10 +252,79 @@ fn outline_body(body: &mut Vec<GoStmt>, ret: Option<&GoTy>) {
         }
         if let Some(ret) = ret {
             if body_size(body) > OUTLINE_FUNC_BUDGET {
-                outline_branches(body, ret);
-                chunk_runs(body, ret, &mut 0);
+                outline_large(body, ret);
             }
         }
+    })
+}
+
+/// The steps for one body over the budget: an `else if` chain becomes a run
+/// of `if`s, large branches move out, then long runs of arms are chunked.
+fn outline_large(body: &mut Vec<GoStmt>, ret: &GoTy) {
+    unchain_else_if(body);
+    outline_branches(body, ret);
+    chunk_runs(body, ret, &mut 0);
+}
+
+/// `if c { A } else { rest }` where `A` terminates is `if c { A }; rest`
+/// (Go runs `rest` exactly when `c` is false). So a long `else if` chain,
+/// which the lowerer nests one `else` per arm, becomes a flat run of `if`s
+/// that `chunk_runs` can cut, not closures nested once per arm. `rest` keeps
+/// its own scope when it declares a name.
+fn unchain_else_if(body: &mut Vec<GoStmt>) {
+    base::ensure_stack(|| {
+        let mut out: Vec<GoStmt> = Vec::with_capacity(body.len());
+        let mut queue: std::collections::VecDeque<GoStmt> = std::mem::take(body).into();
+        while let Some(s) = queue.pop_front() {
+            match s {
+                GoStmt::If(c, mut t, e) if !e.is_empty() && terminates(&t) => {
+                    unchain_else_if(&mut t);
+                    out.push(GoStmt::If(c, t, vec![]));
+                    if declares(&e) {
+                        let mut e = e;
+                        unchain_else_if(&mut e);
+                        out.push(GoStmt::Scope(e));
+                    } else {
+                        // Splice the else list in front, so its own leading
+                        // `if … else` unchains in this loop (no recursion per arm).
+                        for x in e.into_iter().rev() {
+                            queue.push_front(x);
+                        }
+                    }
+                }
+                GoStmt::If(c, mut t, mut e) => {
+                    unchain_else_if(&mut t);
+                    unchain_else_if(&mut e);
+                    out.push(GoStmt::If(c, t, e));
+                }
+                GoStmt::IfTypeAssert {
+                    binder,
+                    ok,
+                    subj,
+                    ty,
+                    mut then,
+                } => {
+                    unchain_else_if(&mut then);
+                    out.push(GoStmt::IfTypeAssert {
+                        binder,
+                        ok,
+                        subj,
+                        ty,
+                        then,
+                    });
+                }
+                GoStmt::Scope(mut b) => {
+                    unchain_else_if(&mut b);
+                    out.push(GoStmt::Scope(b));
+                }
+                GoStmt::Loop(mut b) => {
+                    unchain_else_if(&mut b);
+                    out.push(GoStmt::Loop(b));
+                }
+                other => out.push(other),
+            }
+        }
+        *body = out;
     })
 }
 
@@ -287,14 +356,24 @@ fn chunk_runs(body: &mut Vec<GoStmt>, ret: &GoTy, n: &mut usize) {
     for s in body.iter_mut() {
         match s {
             GoStmt::Scope(b) | GoStmt::Loop(b) => chunk_runs(b, ret, n),
+            GoStmt::If(_, t, e) => {
+                chunk_runs(t, ret, n);
+                chunk_runs(e, ret, n);
+            }
+            GoStmt::IfTypeAssert { then, .. } => chunk_runs(then, ret, n),
             _ => {}
         }
     }
-    let chunkable = |s: &GoStmt| matches!(s, GoStmt::If(..) | GoStmt::IfTypeAssert { .. });
+    let ended = terminates(body);
+    // A loop's `continue` or a bare `return` cannot be rewritten into a step;
+    // the IR never puts one inside an arm, and such an `if` stays in place.
+    let chunkable = |s: &GoStmt| {
+        matches!(s, GoStmt::If(..) | GoStmt::IfTypeAssert { .. }) && !holds_loop_or_bare_return(s)
+    };
     let mut out: Vec<GoStmt> = Vec::with_capacity(body.len());
     let mut run: Vec<GoStmt> = Vec::new();
     let flush = |run: &mut Vec<GoStmt>, out: &mut Vec<GoStmt>, n: &mut usize| {
-        if body_size(run) <= OUTLINE_CHUNK {
+        if run.len() < 2 || body_size(run) <= OUTLINE_CHUNK {
             out.append(run);
             return;
         }
@@ -322,7 +401,28 @@ fn chunk_runs(body: &mut Vec<GoStmt>, ret: &GoTy, n: &mut usize) {
         }
     }
     flush(&mut run, &mut out, n);
+    // A list that ended in a terminating `if … else` is a chunk now, which Go
+    // does not count as terminating: the arms still return or jump in every
+    // case, so the end is unreachable.
+    if ended && !terminates(&out) {
+        out.push(GoStmt::Expr(GoExpr::new(
+            GoExprKind::Ident("panic(rt.Unreachable(\"chunk\"))".into()),
+            GoTy::Unit,
+        )));
+    }
     *body = out;
+}
+
+fn holds_loop_or_bare_return(s: &GoStmt) -> bool {
+    match s {
+        GoStmt::Loop(_) | GoStmt::Return(None) => true,
+        GoStmt::If(_, t, e) => {
+            t.iter().any(holds_loop_or_bare_return) || e.iter().any(holds_loop_or_bare_return)
+        }
+        GoStmt::IfTypeAssert { then, .. } => then.iter().any(holds_loop_or_bare_return),
+        GoStmt::Scope(b) => b.iter().any(holds_loop_or_bare_return),
+        _ => false,
+    }
 }
 
 fn emit_chunk(mut chunk: Vec<GoStmt>, ret: &GoTy, n: &mut usize, out: &mut Vec<GoStmt>) {
@@ -440,9 +540,11 @@ fn outline_branch(block: &mut Vec<GoStmt>, ret: &GoTy) {
     let size = body_size(block);
     if size >= OUTLINE_MIN_BLOCK && terminates(block) && !has_continue(block) {
         let mut inner = std::mem::take(block);
-        // The new closure is its own function: keep it under the budget too.
+        // The new closure is its own function: keep it under the budget too,
+        // with the same three steps as any large body (a nested `case` of a
+        // thousand arms, the usual `update (PageMsg sub) m = case sub of …`).
         if size > OUTLINE_FUNC_BUDGET {
-            outline_branches(&mut inner, ret);
+            outline_large(&mut inner, ret);
         }
         let lit = GoExpr::new(
             GoExprKind::FuncLit(vec![], ret.clone(), inner),
@@ -1049,5 +1151,79 @@ mod tests {
             matches!(b.last(), Some(GoStmt::Expr(_))),
             "the fall-through panic stays last"
         );
+    }
+
+    /// Count the chunk calls anywhere, closures included.
+    fn chunk_calls(items: &[GoItem]) -> usize {
+        format!("{items:?}").matches("rt.OutlineStep").count()
+    }
+
+    #[test]
+    fn a_nested_case_inside_one_arm_is_chunked_inside_its_closure() {
+        // `update (Page sub) m = case sub of <1000 arms>`: the inner case is one
+        // terminating branch of the outer, and its own arms must be chunked too.
+        let mut inner: Vec<GoStmt> = (0..1000).map(|_| arm(3, ret_x())).collect();
+        inner.push(GoStmt::Expr(id(
+            "panic(rt.Unreachable(\"case\"))",
+            GoTy::Unit,
+        )));
+        let outer = vec![
+            GoStmt::IfTypeAssert {
+                binder: "_v".into(),
+                ok: "_ok".into(),
+                subj: id("x", GoTy::Any),
+                ty: int(),
+                then: vec![GoStmt::Scope(inner)],
+            },
+            ret_x(),
+        ];
+        let mut items = vec![func(int(), outer)];
+        outline_large_branches(&mut items);
+        assert!(chunk_calls(&items) >= 4, "{}", chunk_calls(&items));
+    }
+
+    #[test]
+    fn a_list_ending_in_a_chunked_if_else_still_terminates() {
+        // A large function ending in one `if … else` whose condition alone is
+        // large, after a long run: the end must stay a terminating statement.
+        let mut big = id("x", int());
+        for _ in 0..300 {
+            big = GoExpr::new(
+                GoExprKind::Binary(GoBin::Eq, Box::new(big), Box::new(lit(0))),
+                GoTy::Bare(Prim::Bool),
+            );
+        }
+        let mut list: Vec<GoStmt> = (0..1000)
+            .map(|_| GoStmt::If(cond(), vec![ret_x()], vec![]))
+            .collect();
+        list.push(GoStmt::If(
+            big,
+            vec![ret_x()],
+            vec![GoStmt::Return(Some(lit(1)))],
+        ));
+        let mut items = vec![func(int(), list)];
+        outline_large_branches(&mut items);
+        assert!(chunk_calls(&items) >= 2);
+        assert!(terminates(body(&items[0])), "{:?}", body(&items[0]).last());
+    }
+
+    #[test]
+    fn a_long_else_if_chain_becomes_a_flat_run_not_a_nest_of_closures() {
+        let mut e: Vec<GoStmt> = vec![GoStmt::Return(Some(lit(-1)))];
+        for i in 0..800 {
+            e = vec![GoStmt::If(cond(), vec![GoStmt::Return(Some(lit(i)))], e)];
+        }
+        let mut items = vec![func(int(), e)];
+        outline_large_branches(&mut items);
+        let b = body(&items[0]);
+        // Flat: chunks at the top level, and no closure nests another chunk.
+        assert!(b.len() > 10, "{}", b.len());
+        assert!(terminates(b));
+        let s = format!("{b:?}");
+        assert!(
+            !s.contains("rt.Outline\""),
+            "an arm this short is not outlined"
+        );
+        assert!(chunk_calls(&items) >= 4);
     }
 }

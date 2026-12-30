@@ -83,11 +83,24 @@ unit tests.
    Inside, `return e` is `rt.StepReturn[T](e)`, `continue` is
    `rt.StepJump[T]()`, the end is `rt.StepNext[T]()`. This moves the arms'
    variant binders out of the dispatch function.
-4. **No GC builder.** Measured: no GC percent or memory limit lowers the
+4. **Nested and chained shapes** (design review round 1). An outlined
+   closure still over the budget gets the same three steps (so a nested `case`
+   of 1,000 arms inside one outer arm is chunked inside its closure);
+   `chunk_runs` also walks the branches of an `if`; a long `else if` chain is
+   first rewritten `if c { A } else { rest }` → `if c { A }; rest` when `A`
+   terminates, so it becomes a flat run of `if`s and not closures nested once
+   per arm; a list that terminated before chunking gets a trailing
+   `panic(rt.Unreachable("chunk"))` so Go still sees it terminate; a run of
+   one statement, or one holding a loop or a bare `return`, is not chunked.
+   Not covered, measured as not dominant (the large app's remaining
+   stack-map tables are 10.6 MB in all): a giant single expression (a content
+   table) and the pre-rendered `GoItem::Raw` functions. New closures get no
+   `rt.StackGuard` (the guarded frames around them still measure the stack).
+5. **No GC builder.** Measured: no GC percent or memory limit lowers the
    number, so the Spa boot sets none (zero config).
-5. **`__skyMemStats()`** in the wasm client returns runtime memory numbers
+6. **`__skyMemStats()`** in the wasm client returns runtime memory numbers
    (numbers only) so the gate can split Go heap, stacks and runtime.
-6. **Release gate** `scripts/spa-memory-e2e.sh`: builds the counter and two
+7. **Release gate** `scripts/spa-memory-e2e.sh`: builds the counter and two
    generated public large clients (`scripts/spa-memory-fixture.mjs`), measures
    each in Chromium and WebKit, fails over 12 / 32 / 40 MB, and drives the
    large clients (a record update, a TCO jump, a lookup) to check values.
@@ -109,6 +122,11 @@ unit tests.
   long dispatch outlined, a jump or fall-through arm stays inline, the outlined
   body keeps its statements and result type, a TCO jump's work is outlined,
   a long run becomes chunks with the right step returns.
+- `rust/crates/sky/tests/outline_shape_flow.rs`: one program with a nested
+  1,000-arm `case` and a TCO jump, a 240-arm `else if` chain, a generic
+  function, a `()` function and a non-tail `case`, all over the budget; it
+  must `go build`, contain `rt.Outline` and `rt.OutlineStep`, and print the
+  value the source computes.
 - `runtime-go/rt/outline_test.go`: `Outline` / `OutlineStep` keep the inline
   meaning; `spaMemStatsJSON` is numbers only.
 - `scripts/spa-memory-e2e.sh`: red on Sky 0.35.3 (the large client does not
