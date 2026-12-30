@@ -61,7 +61,7 @@
     ],
     "database.embedded": [
       "rust/crates/sky/src/db_cluster.rs:1657 (sky_toml_flag)",
-      "rust/crates/sky/src/main.rs:19646 (sky_toml_flag)",
+      "rust/crates/sky/src/main.rs:19652 (sky_toml_flag)",
       "rust/crates/sky/src/posture.rs:232 (sky_toml_flag)"
     ],
     "database.maxOpenConns": [
@@ -87,7 +87,7 @@
     "env.prefix": [
       "rust/crates/sky/src/db_cluster.rs:1666 (sky_toml_section_key)",
       "rust/crates/sky/src/db_pool_sizing.rs:161 (toml_value)",
-      "rust/crates/sky/src/main.rs:19521 (sky_toml_section_key)",
+      "rust/crates/sky/src/main.rs:19527 (sky_toml_section_key)",
       "rust/crates/sky/src/posture.rs:223 (sky_toml_section_key)"
     ],
     "go.dependencies": [
