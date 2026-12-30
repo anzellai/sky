@@ -18916,7 +18916,13 @@ fn watch_build_and_spawn(
     if is_spa_app_entry(file) && !is_generated_split_project(project_dir) {
         return watch_build_and_spawn_spa(repo_root, project_dir, file, no_run, app_envs);
     }
-    let report = build_example(&opts);
+    let report = match build_entry_file(&opts, file) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[watch] build failed: {e} (keeping previous binary)");
+            return None;
+        }
+    };
     for w in &report.warnings {
         eprintln!("[watch] warning: {w}");
     }

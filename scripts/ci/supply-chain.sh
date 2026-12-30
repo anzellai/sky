@@ -23,7 +23,8 @@
 #   supply-chain.sh gitleaks-diff <base>   gitleaks over the commits <base>..HEAD
 #   supply-chain.sh gitleaks-history       gitleaks over the whole history
 #   supply-chain.sh per-commit             the per-commit tier (see below)
-#   supply-chain.sh release                every scan, full history
+#   supply-chain.sh release [<part>...]    every scan, full history; a part
+#                                          (history, go, deps) runs one leg
 #
 # PER-COMMIT TIER. The fast path runs on every commit: gitleaks over the
 # commit range, govulncheck and gosec over runtime-go, the Go test-module ban
@@ -478,17 +479,55 @@ cmd_per_commit() {
   return "$rc"
 }
 
-cmd_release() {
+# The release tier in parts, so the release workflow runs them as parallel
+# legs of gate-supply-chain (#543): a slow runner ran gitleaks over the
+# history and gosec about six times slower than usual (release run
+# 52649288727: 4 min 44 s and 9 min 54 s), and the one job ran out of its
+# 20 minutes. `release` with no part runs every part, in this order.
+# tests/workflows_parse.rs checks that the workflow's matrix names each part
+# once.
+RELEASE_PARTS="history go deps"
+
+# timed <label> <cmd...>: run the command and print how long it took, so a
+# slow runner's log shows where the time went.
+timed() {
+  local label="$1" t0=$SECONDS rc=0
+  shift
+  "$@" || rc=$?
+  echo "── $label: $((SECONDS - t0)) s (exit $rc)"
+  return "$rc"
+}
+
+release_part() {
   local rc=0
-  cmd_gitleaks_history || rc=1
-  cmd_govulncheck "$ROOT/runtime-go" "$ROOT/tools/cldr-gen" "$ROOT/tools/gen-time-zones" \
-    "$ROOT/tools/sky-ffi-inspect" "$ROOT/tools/skyliveload" "$ROOT/tools/stackguard-lint" || rc=1
-  bash "$ROOT/scripts/ci/go-test-module-ban.sh" || rc=1
-  bash "$ROOT/scripts/ci/advisory-expiry-check.sh" || rc=1
-  cmd_gosec || rc=1
-  cmd_deny || rc=1
-  cmd_audit || rc=1
-  cmd_osv --bundles || rc=1
+  case "$1" in
+    history)
+      timed "gitleaks history" cmd_gitleaks_history || rc=1
+      ;;
+    go)
+      timed "govulncheck" cmd_govulncheck "$ROOT/runtime-go" "$ROOT/tools/cldr-gen" \
+        "$ROOT/tools/gen-time-zones" "$ROOT/tools/sky-ffi-inspect" "$ROOT/tools/skyliveload" \
+        "$ROOT/tools/stackguard-lint" || rc=1
+      timed "Go test-module ban" bash "$ROOT/scripts/ci/go-test-module-ban.sh" || rc=1
+      timed "ignore-list expiry" bash "$ROOT/scripts/ci/advisory-expiry-check.sh" || rc=1
+      timed "gosec" cmd_gosec || rc=1
+      ;;
+    deps)
+      timed "cargo-deny" cmd_deny || rc=1
+      timed "cargo-audit" cmd_audit || rc=1
+      timed "osv-scanner (with bundles)" cmd_osv --bundles || rc=1
+      ;;
+    *) die "release: unknown part '$1' (the parts are: $RELEASE_PARTS)" ;;
+  esac
+  return "$rc"
+}
+
+cmd_release() {
+  local rc=0 p
+  # shellcheck disable=SC2086 # the part list splits on spaces
+  for p in ${*:-$RELEASE_PARTS}; do
+    release_part "$p" || rc=1
+  done
   return "$rc"
 }
 
@@ -507,7 +546,7 @@ main() {
     gitleaks-diff) cmd_gitleaks_diff "$@" ;;
     gitleaks-history) cmd_gitleaks_history ;;
     per-commit) cmd_per_commit ;;
-    release) cmd_release ;;
+    release) cmd_release "$@" ;;
     *) echo "supply-chain.sh: unknown command $c" >&2; exit 2 ;;
   esac
 }
