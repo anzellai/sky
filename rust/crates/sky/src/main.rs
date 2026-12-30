@@ -20682,7 +20682,10 @@ fn check_module_verb(file: &Path, dir: &Path, repo_root: &Path) -> ExitCode {
         eprintln!("sky check: {} has no `module` declaration", file.display());
         return ExitCode::FAILURE;
     };
-    match check_modules_via_entry(repo_root, dir, std::slice::from_ref(&name)) {
+    let checked = module_check_root(file, dir, &name).and_then(|root| {
+        check_modules_via_entry_from(repo_root, dir, std::slice::from_ref(&name), root.as_deref())
+    });
+    match checked {
         Ok(()) => {
             println!(
                 "Checked module {name} (not a program entry, it has no `main`): it type-checks and builds."
@@ -20705,6 +20708,74 @@ fn check_module_verb(file: &Path, dir: &Path, repo_root: &Path) -> ExitCode {
 /// output directory (the project tree is not written), so they are
 /// type-checked, lowered and `go build`t as an application's modules are.
 fn check_modules_via_entry(repo_root: &Path, dir: &Path, modules: &[String]) -> Result<(), String> {
+    check_modules_via_entry_from(repo_root, dir, modules, None)
+}
+
+/// The extra source root `sky check <file>` loads `file` from (#534).
+///
+/// `None` when the file sits under the project's source root, where the build
+/// finds it. A module elsewhere (a helper under `tests/`) is loaded from the
+/// root its declared name gives (`tests/Support/Fixture.sky` declaring
+/// `Support.Fixture` → `tests/`). The synthesised entry imports the module BY
+/// NAME, and an import of a module the build does not load is taken as a Go
+/// package and never checked, so a file whose path does not match its
+/// declared name is refused here rather than reported green.
+fn module_check_root(file: &Path, dir: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let misplaced = || {
+        format!(
+            "{} declares `module {name}`, so it must be at `<root>/{}.sky` for some source root; rename the file or its module so the two agree",
+            file.display(),
+            name.replace('.', "/")
+        )
+    };
+    let root = project::source_root_for_declared(file, name).ok_or_else(misplaced)?;
+    let expected = root.join(format!("{}.sky", name.replace('.', "/")));
+    if canon(&expected) != canon(file) {
+        return Err(misplaced());
+    }
+    let source_root = canon(&dir.join(project::configured_source_root(dir)));
+    let root_c = canon(&root);
+    if root_c == source_root {
+        return Ok(None);
+    }
+    // A root inside the source root, or one that holds it, would load the
+    // same files under two module names.
+    if root_c.starts_with(&source_root) {
+        return Err(misplaced());
+    }
+    if source_root.starts_with(&root_c) {
+        return Err(format!(
+            "{} declares `module {name}`, so it is loaded from {}, which holds the \
+             source root; move it to a folder of its own (for example `tests/`)",
+            file.display(),
+            root.display()
+        ));
+    }
+    // The build registers a module name once: an app module of the same name
+    // would be checked in its place.
+    let shadow = source_root.join(format!("{}.sky", name.replace('.', "/")));
+    if shadow.is_file() {
+        return Err(format!(
+            "{} and {} both declare `module {name}`; rename one so the check \
+             can tell them apart",
+            file.display(),
+            shadow.display()
+        ));
+    }
+    Ok(Some(root))
+}
+
+/// [`check_modules_via_entry`], with `extra_root` (a directory outside the
+/// project's source root) loaded too. With an extra root only the entry and
+/// what it imports are checked, as `sky test <suite>` does, so a broken
+/// module elsewhere under that root does not fail the check.
+fn check_modules_via_entry_from(
+    repo_root: &Path,
+    dir: &Path,
+    modules: &[String],
+    extra_root: Option<&Path>,
+) -> Result<(), String> {
     let scratch = std::env::temp_dir().join(format!(
         "sky-verify-lib-{}-{}",
         std::process::id(),
@@ -20737,7 +20808,15 @@ fn check_modules_via_entry(repo_root: &Path, dir: &Path, modules: &[String]) -> 
         embed_bundle: None,
         wasm: false,
     };
-    let report = project::build_project(&opts, &[entry_dir], Some(LIBRARY_CHECK_ENTRY));
+    let report = match extra_root {
+        None => project::build_project(&opts, &[entry_dir], Some(LIBRARY_CHECK_ENTRY)),
+        Some(root) => project::build_project_scoped(
+            &opts,
+            &[entry_dir, root.to_path_buf()],
+            Some(LIBRARY_CHECK_ENTRY),
+            project::AppScope::EntryClosure,
+        ),
+    };
     let _ = std::fs::remove_dir_all(&scratch);
     if !report.emitted {
         return Err(report.note);

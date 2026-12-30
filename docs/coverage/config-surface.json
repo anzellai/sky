@@ -112,7 +112,7 @@
       "structural: rust/crates/sky/src/main.rs fn check_auth_secret — `sky doctor` tests for the `[live]` / `[auth]` section HEADERS inline, with no key read at all, to decide whether to check for an auth secret. Neither section is a key the scan can see."
     ],
     "name": [
-      "rust/crates/sky/src/audit.rs:1610 (sky_toml_project_key)",
+      "rust/crates/sky/src/audit.rs:1703 (sky_toml_project_key)",
       "rust/crates/sky/src/main.rs:15496 (sky_toml_project_key)",
       "rust/crates/sky/src/main.rs:15616 (sky_toml_project_key)",
       "rust/crates/sky/src/posture.rs:1138 (sky_toml_project_key)",
@@ -129,7 +129,7 @@
       "rust/crates/sky/src/main.rs:7401 (sky_toml_section_key)"
     ],
     "version": [
-      "rust/crates/sky/src/audit.rs:1611 (sky_toml_project_key)",
+      "rust/crates/sky/src/audit.rs:1704 (sky_toml_project_key)",
       "rust/crates/sky/src/main.rs:15503 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:308 (sky_toml_project_key)",
       "rust/crates/sky/src/sbom.rs:420 (sky_toml_project_key)"

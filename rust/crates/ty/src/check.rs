@@ -1421,6 +1421,8 @@ fn check_modules_with_world_reporting(
         // `[E2013]` state (per module, one diagnostic per offending argument).
         let mut ffi_ifaces = crate::ffi_iface::IfaceScan::default();
         let mut eq_scan = crate::eq_check::EqScan::default();
+        // `[E2022]` state (per module, one diagnostic per offending call).
+        let mut sql_scan = crate::sql_param_check::SqlScan::default();
 
         // `[E1011]` — `Sky.Ffi` is stdlib-only. `Ffi.call` / `Ffi.callPure` /
         // `Ffi.callTask` reach a registered Go binding by NAME and infer to a
@@ -1775,6 +1777,9 @@ fn check_modules_with_world_reporting(
             // ---- [E2018] `==` / `/=` on a function or a secret ----------
             crate::eq_check::scan_body(post, &expr_ty, &world, db, &dname, &mut eq_scan);
 
+            // ---- [E2022] a `Secret` as a SQL parameter -------------------
+            crate::sql_param_check::scan_body(post, &expr_ty, &world, db, &dname, &mut sql_scan);
+
             // ---- [E2011] literal pub/sub topic (collected; compared below,
             // across every module under check) --------------------------
             crate::pubsub_topic::scan_body(
@@ -1901,6 +1906,26 @@ fn check_modules_with_world_reporting(
                     })
                     .unwrap_or_default(),
                 suggestion: Some(crate::eq_check::suggestion()),
+            });
+        }
+
+        // One `[E2022]` per call that binds a secret as a SQL parameter.
+        for f in &sql_scan.found {
+            out.type_errors += 1;
+            out.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                code: Code("E2022".to_string()),
+                message: format!("[{}] {}", f.def_name, crate::sql_param_check::message(f)),
+                labels: f
+                    .span
+                    .map(|s| {
+                        vec![diagnostics::Label {
+                            span: trim_leading_ws(&module_src, s),
+                            message: "this SQL parameter".into(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                suggestion: Some(crate::sql_param_check::suggestion()),
             });
         }
 

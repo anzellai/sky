@@ -38,6 +38,7 @@ pub mod session_state;
 pub mod shared;
 mod sig;
 mod sigspine;
+mod sql_param_check;
 pub mod stdlib_bodies;
 pub mod tytable;
 mod unify;

@@ -180,7 +180,8 @@ text. Since v0.33.0 the stdlib takes every password and token as a `Secret`
 (`Std.Auth`, `Jwt.decode`, `Middleware.withBasicAuth`, `Std.Email`): a
 `Ui.form` field stays a `String`, so write
 `Auth.login db form.email (Secret.fromString form.password)` in the server arm.
-Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
+A `Secret` as a SQL parameter (`Db.exec db sql [ token ]`) is `[E2022]`: pass
+`Secret.reveal token` at that call. Hash passwords with `Std.Auth`, store a session token as its SHA-256, and seal
 other stored secrets with `Crypto.xchachaSeal`. Keep personal data out of logs.
 Record who did what with `Std.Audit` (`Audit.record log event` before the
 action counts as done), not with logs: an audit event is never sampled or

@@ -475,6 +475,61 @@ fn declared_go_deps(root: &Path) -> Vec<String> {
 
 // ── Verdicts (pure, unit-tested) ────────────────────────────────────────────
 
+/// The `bin` directory of the Go toolchain `go` runs in `dir`, after any
+/// `GOTOOLCHAIN` switch (`go env GOROOT` names the switched toolchain).
+/// `None` when `go` does not answer.
+fn toolchain_bin_dir(dir: &Path) -> Option<PathBuf> {
+    let mut c = Command::new("go");
+    c.args(["env", "GOROOT"])
+        .current_dir(dir)
+        .stdin(Stdio::null());
+    let o = run_output(c, Duration::from_secs(60)).ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let root = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    (!root.is_empty()).then(|| Path::new(&root).join("bin"))
+}
+
+/// `PATH` with `go_bin` first.
+fn path_with_first(go_bin: &Path, path: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
+    let mut dirs = vec![go_bin.to_path_buf()];
+    if let Some(p) = path {
+        dirs.extend(std::env::split_paths(p));
+    }
+    std::env::join_paths(dirs).unwrap_or_else(|_| go_bin.as_os_str().to_os_string())
+}
+
+/// The govulncheck run for the module in `dir`.
+///
+/// #537: govulncheck learns the language version of the standard library
+/// from `go list` run with `GO111MODULE=off` (x/tools `gocommand.GoVersion`),
+/// which does not follow a `GOTOOLCHAIN` switch. With Go 1.26 on `PATH` and
+/// `GOTOOLCHAIN=go1.27.5` it type-checked the Go 1.27 standard library as Go
+/// 1.26, failed to load (`generic method requires go1.27 or later`), and the
+/// audit reported NOT CHECKED. The `go` of the toolchain the build uses
+/// (`go_bin`, from [`toolchain_bin_dir`]) goes first on its `PATH`, so both
+/// `go` runs name the same release.
+fn govulncheck_command(bin: &Path, dir: &Path, wasm: bool, go_bin: Option<&Path>) -> Command {
+    let mut c = Command::new(bin);
+    c.args(["-format", "json", "."])
+        .current_dir(dir)
+        .env("GOFLAGS", project::go_cmd::goflags())
+        .stdin(Stdio::null());
+    if let Some(go_bin) = go_bin {
+        c.env(
+            "PATH",
+            path_with_first(go_bin, std::env::var_os("PATH").as_deref()),
+        );
+    }
+    if wasm {
+        c.env("GOOS", "js")
+            .env("GOARCH", "wasm")
+            .env("CGO_ENABLED", "0");
+    }
+    c
+}
+
 /// One govulncheck finding the audit fails on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoFinding {
@@ -609,6 +664,44 @@ pub struct OsvFinding {
     pub ids: Vec<String>,
     pub fixed: Option<String>,
     pub summary: String,
+}
+
+/// An OSV record that names a module version its own advisory says is not
+/// affected. Each entry is checked by hand against the advisory text, is
+/// scoped to one advisory, one module and the versions from `from`, and ends
+/// on `until` (UTC), after which the finding fails the audit again.
+pub struct RecordError {
+    pub id: &'static str,
+    pub module: &'static str,
+    /// The first version the advisory says is not affected.
+    pub from: &'static str,
+    pub until: &'static str,
+    pub reason: &'static str,
+}
+
+/// Known OSV record errors.
+pub const RECORD_ERRORS: &[RecordError] = &[RecordError {
+    // Published 2026-12-29. GitHub's advisory gives the root `otlptrace`
+    // module the range `>= 1.0.0-RC1, < 1.3.0` (the retry code left it in
+    // 1.3.0, and otlptracehttp 1.48.0 holds the fix). The OSV record lost the
+    // upper bound, so it names every otlptrace version, v1.48.0 included.
+    id: "GHSA-fjhj-hvgg-j937",
+    module: "go.opentelemetry.io/otel/exporters/otlp/otlptrace",
+    from: "v1.3.0",
+    until: "2027-01-31",
+    reason: "the OSV record has no upper bound for the root otlptrace module; GitHub's \
+             advisory says < 1.3.0, and the fix (otlptracehttp v1.48.0) is in this build",
+}];
+
+/// The record error that sets `f` aside on the UTC day `today`, if any.
+pub fn record_error_for(f: &OsvFinding, today: &str) -> Option<&'static RecordError> {
+    RECORD_ERRORS.iter().find(|e| {
+        f.ids.iter().any(|i| i == e.id)
+            && f.module == e.module
+            && version_key(f.version.trim_start_matches('v'))
+                >= version_key(e.from.trim_start_matches('v'))
+            && today <= e.until
+    })
 }
 
 /// Read osv-scanner's `--format json` result. The standard library is left
@@ -838,16 +931,8 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
         match &govulncheck {
             Err(e) => r.unchecked.push(format!("{label}: govulncheck: {e}")),
             Ok(bin) => {
-                let mut c = Command::new(bin);
-                c.args(["-format", "json", "."])
-                    .current_dir(&m.dir)
-                    .env("GOFLAGS", project::go_cmd::goflags())
-                    .stdin(Stdio::null());
-                if m.wasm {
-                    c.env("GOOS", "js")
-                        .env("GOARCH", "wasm")
-                        .env("CGO_ENABLED", "0");
-                }
+                let go_bin = toolchain_bin_dir(&m.dir);
+                let c = govulncheck_command(bin, &m.dir, m.wasm, go_bin.as_deref());
                 match run_output(c, SCAN_TIMEOUT) {
                     Err(e) => r
                         .unchecked
@@ -982,7 +1067,15 @@ pub fn audit_modules(root: &Path, modules: &[Module], offline: bool) -> Report {
                                     last_line(&o.stderr)
                                 ));
                             }
+                            let today = project::diagram::today_utc();
                             for f in fs {
+                                if let Some(e) = record_error_for(&f, &today) {
+                                    r.lines.push(format!(
+                                        "{label}: set aside until {}: {} {} has {}: {}",
+                                        e.until, f.module, f.version, e.id, e.reason
+                                    ));
+                                    continue;
+                                }
                                 r.facts.push(Fact {
                                     ids: f.ids.clone(),
                                     module: f.module.clone(),
@@ -1655,6 +1748,76 @@ pub fn cmd_audit(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A known OSV record error sets aside only its advisory, its module and
+    /// the versions its advisory clears, and only until its date.
+    #[test]
+    fn a_record_error_sets_aside_only_what_it_names() {
+        let f = |id: &str, module: &str, version: &str| OsvFinding {
+            module: module.into(),
+            version: version.into(),
+            ids: vec![id.into()],
+            fixed: None,
+            summary: String::new(),
+        };
+        let root = "go.opentelemetry.io/otel/exporters/otlp/otlptrace";
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.48.0"), "2026-12-30").is_some()
+        );
+        // An affected version, another module, another advisory, a past date.
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.2.0"), "2026-12-30").is_none()
+        );
+        assert!(record_error_for(
+            &f(
+                "GHSA-fjhj-hvgg-j937",
+                &format!("{root}/otlptracehttp"),
+                "v1.47.0"
+            ),
+            "2026-12-30"
+        )
+        .is_none());
+        assert!(
+            record_error_for(&f("GHSA-xxxx-xxxx-xxxx", root, "v1.48.0"), "2026-12-30").is_none()
+        );
+        assert!(
+            record_error_for(&f("GHSA-fjhj-hvgg-j937", root, "v1.48.0"), "2027-02-01").is_none()
+        );
+    }
+
+    /// #537: govulncheck runs with the switched toolchain's `go` first on
+    /// `PATH`, so its `GO111MODULE=off` version probe names the same release
+    /// as the build.
+    #[test]
+    fn govulncheck_runs_with_the_switched_toolchain_first_on_path() {
+        let go_bin = Path::new("/toolchains/go1.27.5/bin");
+        let c = govulncheck_command(
+            Path::new("/cache/govulncheck"),
+            Path::new("/app/sky-out"),
+            false,
+            Some(go_bin),
+        );
+        let path = c
+            .get_envs()
+            .find(|(k, _)| *k == "PATH")
+            .and_then(|(_, v)| v)
+            .expect("PATH is set for govulncheck");
+        let first = std::env::split_paths(path).next();
+        assert_eq!(first.as_deref(), Some(go_bin));
+        let joined = path_with_first(go_bin, Some(std::ffi::OsStr::new("/usr/bin:/bin")));
+        let dirs: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+        assert_eq!(
+            dirs,
+            vec![
+                go_bin.to_path_buf(),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin")
+            ]
+        );
+        // No toolchain answer: PATH is left as it is.
+        let c = govulncheck_command(Path::new("/g"), Path::new("/d"), true, None);
+        assert!(c.get_envs().all(|(k, _)| k != "PATH"));
+    }
 
     /// #498: `go mod download -json` writes its failure to stdout as the
     /// `Error` field and nothing to stderr. The message names that cause, not

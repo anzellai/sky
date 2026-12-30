@@ -220,7 +220,7 @@ static CROSS_CUTTING: &[CrossSurface] = &[
         category: "skylive",
         description: "shared session store, cross-instance pub/sub, sticky sessions",
         today: &[
-            ("go test -tags integration ./rt/ -run Postgres (CI-wired: Postgres session store)", 3),
+            ("go test -tags integration ./rt/ -run 'Postgres|^TestPg' (CI-wired: Postgres session store)", 3),
             ("scripts/verify-pubsub-multitab.sh (local-only)", 3),
         ],
     },
@@ -852,6 +852,8 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
     ("xtask:reject", &["compiler.reject"]),
     ("xtask:fmt", &["compiler.fmt"]),
     ("xtask:sky-fmt-check", &["compiler.fmt"]),
+    // Accounting: the exact case count of the conformance manifest (#533).
+    ("xtask:conformance-count", &[]),
     ("xtask:repro", &["compiler.codegen-determinism"]),
     ("xtask:coerce-floor", &["compiler.coerce-floor"]),
     // The collection performance gate (tests/perf): growth ratio and
@@ -941,7 +943,7 @@ static CI_SURFACES: &[(&str, &[&str])] = &[
         &["runtime.go-rt", "runtime.panic-classes"],
     ),
     (
-        "cmd:go test -tags integration ./rt/ -run Postgres",
+        "cmd:go test -tags integration ./rt/ -run 'Postgres|^TestPg'",
         &["skylive.multi-replica"],
     ),
 ];

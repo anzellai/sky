@@ -90,6 +90,7 @@ const GATES: &[(&str, GateFn)] = &[
     ("sky-fmt-check", |args| {
         sky_fmt_check::run(args, &repo_root())
     }),
+    ("conformance-count", harness::bodies::conformance_count),
     ("stdlib-bodies", |args| {
         stdlib_bodies_gate::run(args, &repo_root())
     }),

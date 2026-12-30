@@ -156,3 +156,75 @@ fn checking_a_non_entry_module_of_an_app_checks_that_module() {
     let _ = std::fs::remove_dir_all(&good);
     let _ = std::fs::remove_dir_all(&bad);
 }
+
+/// #534: `sky check` on a module outside the `[source]` root (a helper under
+/// `tests/`) checks that module. It used to import it by name from the source
+/// root, where it is not, so the build never loaded it and a type error
+/// passed as "type-checks and builds". It may import the app's own modules.
+#[test]
+fn checking_a_module_outside_the_source_root_checks_that_module() {
+    if !required(Need::Go, have_go()) {
+        return;
+    }
+    let dir = app_with_helper("outside", "x * Base.base");
+    std::fs::create_dir_all(dir.join("tests/Support")).unwrap();
+    std::fs::write(
+        dir.join("tests/ZzProbe.sky"),
+        "module ZzProbe exposing (x)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\n\n\
+         x : String\nx =\n    42\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tests/Support/Fixture.sky"),
+        "module Support.Fixture exposing (four)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\
+         import Lib.Helper as Helper\n\n\n\
+         four : Int\nfour =\n    Helper.double 2\n",
+    )
+    .unwrap();
+    let (code, out) = check(&dir, &["tests/ZzProbe.sky"]);
+    assert_eq!(
+        code, 1,
+        "a type error outside the source root fails:\n{out}"
+    );
+    assert!(
+        !out.contains("type-checks and builds"),
+        "it does not report success:\n{out}"
+    );
+    let (code, out) = check(&dir, &["tests/Support/Fixture.sky"]);
+    assert_eq!(
+        code, 0,
+        "a good module outside the source root that imports an app module checks green \
+         (the type error in tests/ZzProbe.sky is in another module):\n{out}"
+    );
+    assert!(out.contains("Support.Fixture"), "{out}");
+    // A file whose path does not match its declared module name is refused.
+    std::fs::write(
+        dir.join("tests/Wrong.sky"),
+        "module Deep.Wrong exposing (y)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\n\n\
+         y : Int\ny =\n    1\n",
+    )
+    .unwrap();
+    let (code, out) = check(&dir, &["tests/Wrong.sky"]);
+    assert_eq!(code, 1, "a misplaced module is refused:\n{out}");
+    assert!(out.contains("Deep.Wrong"), "{out}");
+    // A module under tests/ with the name of an app module is refused, not
+    // checked as the app module.
+    std::fs::create_dir_all(dir.join("tests/Lib")).unwrap();
+    std::fs::write(
+        dir.join("tests/Lib/Helper.sky"),
+        "module Lib.Helper exposing (double)\n\n\
+         import Sky.Core.Prelude exposing (..)\n\n\n\
+         double : Int -> String\ndouble x =\n    x\n",
+    )
+    .unwrap();
+    let (code, out) = check(&dir, &["tests/Lib/Helper.sky"]);
+    assert_eq!(
+        code, 1,
+        "a module that shadows an app module is refused:\n{out}"
+    );
+    assert!(out.contains("both declare"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
