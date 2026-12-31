@@ -88,8 +88,13 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 		}
 		// Strict mode (App.withOriginsOnly): a plain URL is refused. The text
 		// names the origin only, never the path or the query.
-		if ref, ok := egressStrictRefusalOf(egressPolicy{}, url).(*EgressRefusedError); ok && ref != nil {
-			return Err[string, HttpResponse]("http.get: " + ref.Error())
+		if err := egressStrictRefusalOf(egressPolicy{}, url); err != nil {
+			msg := "outbound request refused by strict mode (App.withOriginsOnly)"
+			var ref *EgressRefusedError
+			if errors.As(err, &ref) {
+				msg = ref.Error()
+			}
+			return Err[string, HttpResponse]("http.get: " + msg)
 		}
 		ctx, cancel := httpOutboundContext()
 		defer cancel()
