@@ -90,12 +90,14 @@ pub const RULES: &[Rule] = &[
         level: "error",
         precision: "high",
         short: "Untrusted URL in an outbound request",
-        full: "Data from an HTTP request or from the page is the URL of an outbound \
-               Sky.Core.Http request, and private addresses are allowed. The sender can make \
-               the server call a service on its own network.",
-        help: "Refuse private addresses for the request with `Http.publicOnly`, or for every \
-               request with `App.withPublicEgress` (also `Live.withPublicEgress` and \
-               `Server.withPublicEgress`). Better still, choose the host from a fixed list.",
+        full: "Data from an HTTP request or from the page chooses where an outbound \
+               Sky.Core.Http request goes (its URL, or the variable that holds its origin), and \
+               private addresses are allowed. The sender can make the server call a service on \
+               its own network.",
+        help: "Build the request with `Http.atOrigin` from an `Origin` (config or literal: \
+               `Origin.fromEnv \"API_URL\"`, `Origin.fromString \"https://api.example.com\"`); \
+               for URLs that users supply, `Http.publicOnly` (or `App.withPublicEgress` for every \
+               request). Never let request data choose the variable of `Origin.fromEnv`.",
     },
     Rule {
         id: XSS,
@@ -188,7 +190,51 @@ pub enum When {
     /// Unless the argument starts with a literal path on this site
     /// (`"/notes?id=" ++ id`).
     NotLocalPath,
+    /// Whenever the argument carries untrusted data, even in a definition
+    /// that references `Http.publicOnly` or a program with
+    /// `App.withPublicEgress` (`Origin.fromEnv`: a public host in another
+    /// variable is still the wrong host).
+    EvenWhenPublicOnly,
 }
+
+/// A field of a record whose shape the analysis recognises: data in `field`
+/// of a record literal or a record update of that shape reaches the sink.
+/// `{ req | url = x }` and a hand-written `HttpRequest` record would
+/// otherwise step around the `Http.defaultRequest` / `withUrl` sinks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordSink {
+    pub rule: &'static str,
+    /// The fields the record must have (the shape of the stdlib alias).
+    pub shape: &'static [&'static str],
+    /// The type the shape belongs to, for the message.
+    pub type_name: &'static str,
+    pub field: &'static str,
+    pub what: &'static str,
+    /// Also a record of an open row type that has `field`
+    /// (`setUrl u r = { r | url = u }`): the helper may be given an
+    /// `HttpRequest`, and its own type cannot say so.
+    pub open_rows: bool,
+}
+
+/// The shipped record sinks.
+pub const RECORD_SINKS: &[RecordSink] = &[
+    RecordSink {
+        rule: SSRF,
+        shape: &["method", "url", "headers", "egress", "followRedirects"],
+        type_name: "Http.HttpRequest",
+        field: "url",
+        what: "the `url` field",
+        open_rows: true,
+    },
+    RecordSink {
+        rule: SSRF,
+        shape: &["url", "headers", "timeout", "pingInterval"],
+        type_name: "WebSocket.WebSocketCfg",
+        field: "url",
+        what: "the `url` field",
+        open_rows: false,
+    },
+];
 
 /// A dangerous call: argument `arg` (0-based) of `module.name`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -599,6 +645,27 @@ pub const SINKS: &[Sink] = &[
     sink(SSRF, "Sky.Core.Http", "withUrl", 0, "the URL"),
     sink(SSRF, "Sky.Core.WebSocket", "defaultCfg", 0, "the URL"),
     sink(SSRF, "Sky.Core.WebSocket", "connect", 0, "the URL"),
+    // The positional constructors of the request records
+    // (`Http.HttpRequest "GET" url …`, `WebSocket.WebSocketCfg url …`).
+    sink(SSRF, "Sky.Core.Http", "HttpRequest", 1, "the URL"),
+    sink(SSRF, "Sky.Core.WebSocket", "WebSocketCfg", 0, "the URL"),
+    Sink {
+        rule: SSRF,
+        module: "Sky.Core.Http.Origin",
+        name: "fromEnvOr",
+        arg: 0,
+        when: When::EvenWhenPublicOnly,
+        what: "the name of the variable that holds the origin",
+    },
+    // The host of an `Http.atOrigin` request: data must not choose the variable.
+    Sink {
+        rule: SSRF,
+        module: "Sky.Core.Http.Origin",
+        name: "fromEnv",
+        arg: 0,
+        when: When::EvenWhenPublicOnly,
+        what: "the name of the variable that holds the origin",
+    },
     // Raw HTML.
     sink(XSS, "Std.Html", "raw", 0, "the raw HTML"),
     sink(XSS, "Sky.Http.Server", "html", 0, "the HTML body"),
@@ -691,6 +758,7 @@ pub const PAGE_MODULE_PREFIXES: &[&str] = &["Std.Ui", "Std.Html", "Std.Live", "S
 #[derive(Clone, Debug)]
 pub struct Catalogue {
     pub sinks: Vec<Sink>,
+    pub record_sinks: Vec<RecordSink>,
     pub sanitisers: Vec<(&'static str, &'static str)>,
     pub ffi_packages: Vec<&'static str>,
     /// Report hard-coded secrets.
@@ -701,6 +769,7 @@ impl Default for Catalogue {
     fn default() -> Self {
         Catalogue {
             sinks: SINKS.to_vec(),
+            record_sinks: RECORD_SINKS.to_vec(),
             sanitisers: SANITISERS.to_vec(),
             ffi_packages: FFI_PACKAGES.to_vec(),
             hardcoded_secrets: true,
@@ -713,6 +782,7 @@ impl Catalogue {
     /// test: the rule's true positives must then disappear.
     pub fn without(mut self, rule: &str) -> Self {
         self.sinks.retain(|s| s.rule != rule);
+        self.record_sinks.retain(|s| s.rule != rule);
         if rule == FFI_UNTRUSTED_INPUT {
             self.ffi_packages.clear();
         }

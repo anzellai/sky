@@ -133,15 +133,56 @@ Fix: `File.resolveWithin root name |> Task.andThen File.readFile`, or
 <a id="sky-ssrf"></a>
 #### `sky/ssrf`
 
-Untrusted data is the URL of `Http.get`, `Http.post`, `Http.defaultRequest`,
-`Http.withUrl` or `WebSocket.defaultCfg`. It does not fire when the same
-definition applies `Http.publicOnly`, or when the program references
-`App.withPublicEgress`, `Live.withPublicEgress` or `Server.withPublicEgress`
-(private addresses are then refused for every request). Metadata addresses
-are always refused by the runtime.
+Untrusted data chooses where an outbound request goes:
 
-Fix: `Http.publicOnly` for the request, or `App.withPublicEgress`, or choose
-the host from a fixed list.
+- the URL of `Http.get`, `Http.post`, `Http.defaultRequest`, `Http.withUrl`,
+  `WebSocket.defaultCfg` or `WebSocket.connect`;
+- the `url` field of a record literal or a record update of an
+  `HttpRequest` or a `WebSocketCfg` (`{ req | url = x }`), also in a helper
+  whose record type is open (`setUrl u r = { r | url = u }`);
+- the variable name of `Origin.fromEnv` / `Origin.fromEnvOr` (which
+  variable gives the host).
+
+It does not fire for the URL or the record when the same definition applies
+`Http.publicOnly`, or when the program references `App.withPublicEgress`,
+`Live.withPublicEgress` or `Server.withPublicEgress` (private addresses are
+then refused for every request). It always fires for the variable name of
+`Origin.fromEnv`: a public host in another variable is still the wrong
+host. Metadata addresses are always refused by the runtime.
+
+A request built with `Http.atOrigin origin segments` is not reported: the
+host comes from the `Origin` (`Sky.Core.Http.Origin`, made only from a
+variable or a string literal, `[E2023]`), and each path segment and query
+value is encoded. The runtime refuses such a request when its URL leaves
+the origin, when a path segment is `.`, `..` or empty, when it carries a
+routing header (`l5d-dst-override`, `X-Forwarded-Host`, `Forwarded`) and
+when a redirect goes to another origin.
+
+Fix: build the request with `Http.atOrigin` from an `Origin` (config or
+literal); for URLs that users supply, `Http.publicOnly`.
+
+```elm
+payments : Origin
+payments =
+    Origin.fromEnv "PAYMENTS_URL"
+
+refund : String -> Task Error HttpResponse
+refund paymentId =
+    Http.atOrigin payments [ "v1", "payments", paymentId, "refunds" ]
+        |> Http.withMethod "POST"
+        |> Http.request
+```
+
+WebSocket has no origin form yet: for a WebSocket URL from data, choose the
+host from a fixed list.
+
+What the origin does not bound: a service mesh route or an API gateway can
+route on any header or on the first path segment. The runtime refuses the
+known routing headers (`l5d-dst-override`, `X-Envoy-Original-Dst-Host`,
+`X-Forwarded-Host`, `Forwarded`, `Host` and others), but not a custom header
+that a route matches (`x-tenant`). Do not match a mesh route on a header that
+carries request data, and keep the leading segments of an `Http.atOrigin`
+call to a gateway literal (`Http.atOrigin gateway [ "payments", "v1", id ]`).
 
 <a id="sky-xss"></a>
 #### `sky/xss`
@@ -209,6 +250,9 @@ the history of the repository, and rotate it.
   deserialisation of code, so there is no deserialisation rule.
 - Go's `net/http` refuses a line break in a header, so a header value is not
   a sink.
+- `Http.atOrigin` and `Http.withQuery` encode each segment and query value,
+  and the runtime keeps the request on its origin, so data there is not a
+  sink.
 
 ## What it does not find
 
@@ -225,6 +269,21 @@ whole path. It does not follow:
   above (for example `Audit.verifyFile`);
 - implicit flows (a branch on untrusted data that picks a constant);
 - a URL in an attribute (`Attr.href`) with a `javascript:` scheme.
+
+For outbound requests, it does not follow:
+
+- a project's own record alias with the shape of `HttpRequest`, built with
+  its positional constructor: write requests with `Http.defaultRequest` or
+  `Http.atOrigin`;
+- a header value: a routing header (`l5d-dst-override`) from request data on
+  a request that is not built with `Http.atOrigin` is not reported (the
+  runtime refuses routing headers only on an `Http.atOrigin` request);
+- a record constructor applied inside a decoder pipeline
+  (`Decode.succeed Http.HttpRequest |> required "url" …`): decode the fields
+  you need and build the request with `Http.atOrigin` or
+  `Http.defaultRequest url |> Http.publicOnly`;
+- `System.setenv` with request data before the first read of a computed
+  `Origin.fromEnv` name (a literal name is read and kept at start-up).
 
 A check of the input before a sink (`if isSafe name then … else …`) does not
 clear a flow. Use a sanitiser, a `case` on fixed values, or a suppression

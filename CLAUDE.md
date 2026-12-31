@@ -38,6 +38,16 @@ doc sync) — which apply to every agent — and add the loop/session mechanics 
 are specific to Claude Code's tools (`/loop`, Judge/Architect agents, the
 `Workflow` tool, `ScheduleWakeup`, `Monitor`, the file-based memory).
 
+### Security checks in every change
+
+Follow AGENTS.md "Security in the development loop" for any Sky code in this
+repository (examples, apps, the stdlib, templates). Run `sky check` and
+`sky check --security` on what you touch before each commit; the
+`security_corpus` test (`rust/crates/project/tests/security_corpus.rs`)
+holds every example and app of the repository to zero findings. Write a new
+outbound request with `Http.atOrigin` from an `Origin`, never from request
+data. Never merge with an open finding.
+
 ### Private context — the `.private.md` convention (INVIOLABLE)
 
 **No private context ever enters a commit.** A private app name, a private

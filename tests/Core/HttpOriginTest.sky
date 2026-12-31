@@ -1,0 +1,83 @@
+module Core.HttpOriginTest exposing (tests)
+
+-- v0.35.6 — Sky.Test fixtures for Sky.Core.Http.Origin and Http.atOrigin.
+--
+-- The refusals (a URL that leaves its origin, a redirect to another origin,
+-- dot segments, routing headers, the start-up check) are runtime behaviour,
+-- covered by `runtime-go/rt/http_origin_test.go`. This module covers the
+-- pure shapes: the canonical text of a literal origin, the URL that
+-- `Http.atOrigin` builds and the query that `Http.withQuery` adds.
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Http as Http
+import Sky.Core.Http.Origin as Origin exposing (Origin)
+import Sky.Test as Test exposing (Test)
+
+
+api : Origin
+api =
+    Origin.fromString "HTTPS://API.Example.com:443/"
+
+
+local : Origin
+local =
+    Origin.fromString "http://127.0.0.1:8095"
+
+
+tests : List Test
+tests =
+    [ Test.suite
+          "Sky.Core.Http.Origin"
+          [ Test.test
+                "a literal origin is kept in its canonical form"
+                (\_ -> Test.equal "https://api.example.com" (Origin.toString api))
+          , Test.test
+                "a port that is not the default is kept"
+                (\_ -> Test.equal "http://127.0.0.1:8095" (Origin.toString local))
+          , Test.test
+                "atOrigin encodes each segment"
+                (\_ ->
+                    Test.equal
+                        "https://api.example.com/v1/a%2Fb/%2E%2E/c%3Fd%23e"
+                        (Http.atOrigin api [ "v1", "a/b", "..", "c?d#e" ]).url)
+          , Test.test
+                "atOrigin with no segment is the origin and /"
+                (\_ ->
+                    Test.equal
+                        "http://127.0.0.1:8095/"
+                        (Http.atOrigin local []).url)
+          , Test.test
+                "atOrigin keeps the origin in the egress policy"
+                (\_ ->
+                    Test.equal
+                        (Just "https://api.example.com")
+                        (Maybe.map
+                            Origin.toString
+                            (Http.atOrigin api [ "x" ]).egress.origin))
+          , Test.test
+                "a plain request has no origin"
+                (\_ ->
+                    Test.equal
+                        Nothing
+                        (Maybe.map
+                            Origin.toString
+                            (Http.defaultRequest "https://a.example").egress.origin))
+          , Test.test
+                "withQuery encodes each key and value, in order"
+                (\_ ->
+                    Test.equal
+                        "https://api.example.com/find?q=a%26b%3Dc&page=2"
+                        (Http.atOrigin api [ "find" ]
+                            |> Http.withQuery
+                                   [ ( "q", "a&b=c" ), ( "page", "2" ) ]
+                            |> .url))
+          , Test.test
+                "withQuery adds to a query that the URL has"
+                (\_ ->
+                    Test.equal
+                        "https://a.example/p?k=1&q=x+y"
+                        (Http.defaultRequest "https://a.example/p?k=1"
+                            |> Http.withQuery [ ( "q", "x y" ) ]
+                            |> .url))
+          ]
+    ]

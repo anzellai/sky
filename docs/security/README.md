@@ -37,7 +37,11 @@ default configuration of a web app is the safe one.
   cloud metadata service or a private address. Outbound clients refuse
   metadata and link-local addresses, `Http.publicOnly` (one request) or
   `App.withPublicEgress` (every request) refuses private ones,
-  and a redirect to another origin drops credentials.
+  and a redirect to another origin drops credentials. A request to your own
+  upstream is built with `Http.atOrigin` from an `Origin` that comes from a
+  variable (`Origin.fromEnv`) or a literal, never from data: the path
+  segments are encoded, and the runtime refuses the request when it leaves
+  that origin (a changed URL, a redirect, a routing header).
 - **Dependencies.** A Go module or crate with a known vulnerability. The
   release gate scans every lockfile, and `sky audit` scans your app.
 

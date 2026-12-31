@@ -1,0 +1,93 @@
+-- | Sky.Core.Http.Origin — where an outbound request may go: the scheme,
+-- host and port (an origin, RFC 6454), from configuration or a literal,
+-- never from the data of a request.
+--
+-- Build a request with `Http.atOrigin origin [ "v1", "users", id ]`. Each path
+-- segment is percent-encoded, so a segment cannot change the host or the
+-- shape of the path, and `sky check --security` does not report `sky/ssrf`
+-- for it. The request carries its origin: it is refused when its URL no
+-- longer has that origin, when a path segment is `.`, `..` or empty (before
+-- the last), and when a redirect goes to another origin. Cloud metadata
+-- addresses stay refused at connect time.
+--
+--     import Sky.Core.Http as Http
+--     import Sky.Core.Http.Origin as Origin exposing (Origin)
+--
+--     payments : Origin
+--     payments =
+--         Origin.fromEnv "PAYMENTS_URL"
+--
+--     getPayment : String -> Task Error HttpResponse
+--     getPayment id =
+--         Http.atOrigin payments [ "v1", "payments", id ] |> Http.request
+--
+-- An origin is `http://` or `https://`, a host (an ASCII name, an IPv4
+-- address or an IPv6 address in `[ ]`) and an optional port. One trailing
+-- `/` is allowed. User info (`@`), a path, a query, a fragment and any other
+-- scheme are refused, never dropped. The default port is dropped:
+-- `https://a.example:443` is `https://a.example`. For a URL that a user
+-- supplies (a webhook, a link preview), use `Http.defaultRequest url |>
+-- Http.publicOnly` instead.
+-- @stability stable
+module Sky.Core.Http.Origin exposing (Origin, fromEnv, fromEnvOr, fromString, toString)
+
+import Sky.Ffi as Ffi
+
+-- | An origin. Never constructed or matched directly: make one with
+-- [`fromEnv`] or [`fromString`].
+type Origin
+    = Origin_OPAQUE
+
+
+-- | Read an origin from an environment variable, once per process. Put the
+-- value for each environment (local, test, production) in the variable; the
+-- code stays the same.
+--
+-- When the name is a string literal (or a `String` constant), the program
+-- checks the variable when it starts: a missing or invalid value stops it
+-- (exit 1) before it serves anything, with a message that names the
+-- variable. Set it in `.env` for `sky run`. A name computed at run time is
+-- checked when it is first read; a request built from an invalid origin
+-- then fails with a `PermissionDenied` error (domain failure `"http"` /
+-- `"EgressRefused"`, reason `origin`) that names the variable. Data from a
+-- request must never choose the name (`sky check --security` reports it as
+-- `sky/ssrf`).
+--
+--     payments : Origin
+--     payments =
+--         Origin.fromEnv "PAYMENTS_URL"
+fromEnv : String -> Origin
+fromEnv =
+    Ffi.kernel "Origin_fromEnv"
+
+
+-- | Like [`fromEnv`], with a fallback for a variable that is not set or is
+-- empty: a local default for development. A value that is set must be a
+-- valid origin: with a literal name the program checks it when it starts.
+--
+--     psp : Origin
+--     psp =
+--         Origin.fromEnvOr "PSP_URL" (Origin.fromString "http://127.0.0.1:8095")
+fromEnvOr : String -> Origin -> Origin
+fromEnvOr =
+    Ffi.kernel "Origin_fromEnvOr"
+
+
+-- | An origin written in the source, as a string literal. The compiler
+-- checks the literal, and refuses any other argument and any use of
+-- `fromString` as a value (`[E2023]`). For a value that changes per
+-- environment, use [`fromEnv`].
+--
+--     github : Origin
+--     github =
+--         Origin.fromString "https://api.github.com"
+fromString : String -> Origin
+fromString =
+    Ffi.kernel "Origin_fromString"
+
+
+-- | The origin as text, for a log line or a cache key:
+-- `"https://api.example.com:8443"`. An invalid origin gives `""`.
+toString : Origin -> String
+toString =
+    Ffi.kernel "Origin_toString"

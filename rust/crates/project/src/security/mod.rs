@@ -20,7 +20,7 @@
 
 pub mod catalogue;
 pub mod effects;
-mod engine;
+pub(crate) mod engine;
 mod secrets;
 mod suppress;
 

@@ -553,6 +553,10 @@ func HttpStream_open(reqArg any) any {
 		if r := httpDeadlineRefusal("Http.Stream.open", minRemainingMs); r != nil {
 			return r
 		}
+		// An Http.atOrigin request: refused when its URL does not have its origin.
+		if err := egressOriginRefusalOf(egress, url); err != nil {
+			return egressRefusalErr("Http.Stream.open", err)
+		}
 		var bodyReader io.Reader
 		if body != "" {
 			bodyReader = strings.NewReader(body)
@@ -572,6 +576,10 @@ func HttpStream_open(reqArg any) any {
 			return Err[any, any](ErrNetwork("http.stream.open: " + redactURLError(err, url)))
 		}
 		applyHttpHeaders(req, headers)
+		if err := egressOriginHeaderRefusal(egress, req.URL, req.Header); err != nil {
+			cancel()
+			return egressRefusalErr("Http.Stream.open", err)
+		}
 		InjectTraceHeaders(req)
 
 		disarm := skyCancelAtDeadline(cancel)

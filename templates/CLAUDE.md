@@ -194,6 +194,11 @@ For a second factor after the password, use `Std.Auth.Totp` (an
 authenticator app) or `Std.Auth.Passkey` (WebAuthn): never write your own
 one-time codes.
 
+For a request to your own upstream, build it with `Http.atOrigin origin
+[ "v1", id ]` from an `Origin` (`Origin.fromEnv "PAYMENTS_URL"`, or a literal
+`Origin.fromString "https://api.example.com"`), never from request data. Each
+environment sets the variable; a missing one stops the program at start-up,
+so put it in `.env` for `sky run`.
 For data from outside, use the safe path: `Http.publicOnly` (or
 `App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,
@@ -205,6 +210,18 @@ reports request and page data that reaches SQL text, a command, a file path,
 an outbound URL, raw HTML or a redirect, and secrets in the source. Fix what
 it names. Hide a finding only with `-- sky-security: ignore[<rule-id>] <reason>`.
 A `case` must cover nested shapes: `[E3001]` shows the missing value.
+
+### Security checks are part of every change
+
+Run `sky check` and `sky check --security` while you develop and before
+every commit or pull request, then `sky verify`. Fix every finding, or hide
+one reviewed false positive on its line with
+`-- sky-security: ignore[<rule-id>] <reason>`. Do not merge with an open
+finding. If the project has no CI job for it, add
+`.github/workflows/sky-security.yml` from the "GitHub code scanning" part of
+https://github.com/anzellai/sky/blob/main/docs/security/check-security.md
+(it uploads the SARIF report to code scanning). See AGENTS.md "Security in
+the development loop".
 
 ### A slow build in CI is usually a cold cache
 

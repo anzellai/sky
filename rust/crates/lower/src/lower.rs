@@ -362,6 +362,13 @@ pub struct LowerConfig {
     /// finds its server slot, even when nothing else references the binding.
     /// Empty for every program without one, which is then byte-identical.
     pub device_slots: Vec<(String, String, String)>,
+    /// Every `Origin.fromEnv "<literal>"` / `fromEnvOr` of the program:
+    /// `(module, top-level definition, variable, required)`
+    /// (`project::origin_env::startup_names`). `main` checks the variables of
+    /// the definitions that dead-code removal keeps, before it serves
+    /// anything (`rt.OriginCheckEnv`). Empty for every program without one,
+    /// which is then byte-identical.
+    pub origin_envs: Vec<(String, String, String, bool)>,
     /// `sky test --coverage`: record a coverage point per top-level definition
     /// and per `case` arm, each with a marker in the Go-IR that codegen renders
     /// as nothing (`crate::coverage`). False for every other build, whose
@@ -1204,6 +1211,67 @@ fn lower_program_impl(
                 function: name,
                 span: def_spans.get(&d).copied(),
             });
+        }
+    }
+
+    // ---- the start-up check of `Origin.fromEnv` (LowerConfig.origin_envs) ----
+    // The variables of the definitions dead-code removal kept, so a module
+    // shared by several programs asks each program only for what it calls.
+    // `main` checks them after the run-once modes and before its own work.
+    if !cfg.origin_envs.is_empty() {
+        let kept: HashSet<(&str, &str)> = seen
+            .iter()
+            .filter_map(|d| defs.get(d))
+            .map(|e| (e.module_name.as_str(), e.name.as_str()))
+            .collect();
+        let mut required: BTreeSet<&str> = BTreeSet::new();
+        let mut optional: BTreeSet<&str> = BTreeSet::new();
+        for (m, n, var, req) in &cfg.origin_envs {
+            if kept.contains(&(m.as_str(), n.as_str())) {
+                if *req {
+                    required.insert(var);
+                } else {
+                    optional.insert(var);
+                }
+            }
+        }
+        let optional: Vec<&str> = optional.difference(&required).copied().collect();
+        if !required.is_empty() || !optional.is_empty() {
+            let list = |names: &[&str]| {
+                if names.is_empty() {
+                    "nil".to_string()
+                } else {
+                    let items: Vec<String> =
+                        names.iter().map(|n| base::go_string_literal(n)).collect();
+                    format!("[]string{{{}}}", items.join(", "))
+                }
+            };
+            let required: Vec<&str> = required.into_iter().collect();
+            let call = format!(
+                "rt.OriginCheckEnv({}, {})",
+                list(&required),
+                list(&optional)
+            );
+            for item in funcs.iter_mut() {
+                if let GoItem::Func(f) = item {
+                    if f.name != "main" {
+                        continue;
+                    }
+                    let at = f
+                        .body
+                        .iter()
+                        .position(|st| {
+                            matches!(st, GoStmt::Expr(GoExpr { kind: GoExprKind::Ident(t), .. })
+                                if t == "rt.MaybeApplyEmbeddedMigrationsAndExit()")
+                        })
+                        .map(|i| i + 1)
+                        .unwrap_or(0);
+                    f.body.insert(
+                        at,
+                        GoStmt::Expr(GoExpr::new(GoExprKind::Ident(call.clone()), GoTy::Unit)),
+                    );
+                }
+            }
         }
     }
 
