@@ -2328,9 +2328,9 @@ type argon2Params struct {
 
 var argon2Defaults = argon2Params{argon2DefaultMemoryKiB, argon2DefaultTime, argon2DefaultThreads}
 
-// argon2Key is the KDF seam (tests swap it to observe concurrency). It runs
+// argon2KDF is the KDF seam (tests swap it to observe concurrency). It runs
 // in memory outside the Go heap (auth_argon2_memory.go, #558).
-var argon2Key = argon2IDKeyOffHeap
+var argon2KDF = argon2IDKeyOffHeap
 
 // argon2Gate is a weighted semaphore over KiB.
 var argon2Gate = &kibGate{capacity: argon2GateCapacityKiB(runtime.GOMAXPROCS(0))}
@@ -2472,7 +2472,7 @@ func argon2DeriveLen(pw, salt []byte, p argon2Params, keyLen uint32) []byte {
 	StackGuard()
 	held := argon2Gate.acquire(int(p.memoryKiB))
 	defer argon2Gate.release(held)
-	return argon2Key(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
+	return argon2KDF(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
 }
 
 // authPasswordVerify is the verify seam Auth.login calls (tests count it).

@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 // Package argon2mem is golang.org/x/crypto/argon2 (v0.62.0, BSD licence,
-// LICENSE in this directory) with one change: Argon2id runs in memory the
+// LICENSE.txt in this directory) with one change: Argon2id runs in memory the
 // caller gives (IDKeyInto), not in a slice it allocates on the Go heap.
 //
 // Why (Sky #558): each Std.Auth password hash needs 19 MiB. On the Go heap

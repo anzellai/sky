@@ -200,3 +200,9 @@ description = "a falsifier-proof ledger field `reuse_key` holding a hash of the 
 condition = "AND"
 paths = ['''^docs/coverage/falsifier-proofs\.json$''']
 commits = ["921acf033e200758d63dbb9faf992d4edd9cc947"]
+
+[[allowlists]]
+description = "a Go variable name (`var argon2Key = argon2IDKeyOffHeap`, the KDF seam), not a credential; renamed argon2KDF in a later commit"
+condition = "AND"
+paths = ['''^runtime-go/rt/db_auth\.go$''']
+commits = ["f5aaa05c3c8d1a5fc4b7662fd3a17efaee0c87d8"]
