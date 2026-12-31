@@ -88,6 +88,7 @@ func (o Origin) problem() string {
 // parseOrigin reads an origin. It refuses (never strips) anything other than
 // scheme://host[:port] with at most one trailing "/".
 func parseOrigin(s string) Origin {
+	StackGuard()
 	bad := func(why string) Origin { return Origin{err: why} }
 	if s == "" {
 		return bad("it is empty (want scheme://host[:port], for example https://api.example.com)")
@@ -391,6 +392,7 @@ func originPair(p any) (string, string, bool) {
 // client and a `sky test` run (SKY_TEST_MODE) skip it: a request built from
 // such an origin is still refused when it is sent.
 func OriginCheckEnv(required []string, optional []string) {
+	StackGuard()
 	if runtime.GOOS == "js" || testModeValueOn(procenv.Getenv("SKY_TEST_MODE")) {
 		return
 	}

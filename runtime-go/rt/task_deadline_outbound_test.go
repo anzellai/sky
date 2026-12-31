@@ -240,12 +240,17 @@ func TestWebSocket_ConnectStopsAtTheDeadline(t *testing.T) {
 	closed := make(chan struct{}, 1)
 	var accepted atomic.Int32
 	url := silentListener(t, &accepted, closed)
+	before := accepted.Load()
 	r := within(t, "WebSocket.connect", 150, 2*time.Second, WebSocket_connect(url))
 	f := deadlineFailure(t, r)
 	if v, _ := f.Attr("op"); v != "WebSocket.connect" {
 		t.Fatalf("op attribute = %q", v)
 	}
-	waitCancelled(t, "WebSocket.connect", closed)
+	// On a loaded host (the stress job: x40 under -race, GOMAXPROCS=2) the
+	// 150 ms deadline can pass before the connection is even accepted
+	// (release run 52983488427): a connection the server never accepted
+	// cannot run on, so that outcome passes too.
+	waitCancelledIfSent(t, "WebSocket.connect", closed, &accepted, before)
 
 	cfg := map[string]any{"url": url, "headers": []any{}, "timeout": 30000, "pingInterval": 0}
 	r = within(t, "WebSocket.connectWith", 150, 2*time.Second, WebSocket_connectWith(cfg))

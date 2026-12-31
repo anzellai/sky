@@ -643,6 +643,7 @@ func httpEgressFromRecord(rec any) egressPolicy {
 // the policy has no origin, or when u has the policy's origin and no "." or
 // ".." path segment.
 func egressOriginRefusal(p egressPolicy, u *url.URL) error {
+	StackGuard()
 	if p.origin == nil {
 		return nil
 	}

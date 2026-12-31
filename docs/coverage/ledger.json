@@ -644,7 +644,7 @@
       "tier": "T2"
     },
     "coverage-ledger": {
-      "expected_assertions": 220,
+      "expected_assertions": 221,
       "falsifier_mutation": "coverage-ledger.drop-a-sole-owner-import",
       "falsifier_proven": true,
       "summary": "the coverage ledger is current, and no surface got weaker unaccounted",
@@ -735,7 +735,7 @@
       "tier": "T1"
     },
     "kernel-shape": {
-      "expected_assertions": 419,
+      "expected_assertions": 421,
       "falsifier_mutation": "kernel-shape.flip-string-length",
       "falsifier_proven": true,
       "summary": "every stdlib kernel returns the shape its Sky annotation says, and each typed twin's Go result is the annotation's Go type",

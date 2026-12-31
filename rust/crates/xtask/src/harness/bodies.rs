@@ -4205,7 +4205,9 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// 2026-12-04 (`surfaces_total` 212 -> 213): `stdlib.Std.Session`.
 /// 217 -> 220 in v0.34.0 (`surfaces_total` 213 -> 216): `stdlib.Std.Audit`,
 /// `stdlib.Std.Auth.Totp` and `stdlib.Std.Auth.Passkey` (#410, #411).
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 220;
+/// 220 -> 221 in v0.35.6 (`surfaces_total` 216 -> 217):
+/// `stdlib.Sky.Core.Http.Origin`.
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 221;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4296,8 +4298,10 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// typed twins. 419 since 2026-12-26 (v0.34.5, measured by the gate: 171
 /// kernels, 342 cases, 77 twins): `Crypto.ecdsaP256Sign` and
 /// `Crypto.ecdsaP256Verify` (#376) are pure first-order kernels the gate
-/// calls (+2 cases each).
-pub const KERNEL_SHAPE_EXPECTED: u64 = 419;
+/// calls (+2 cases each). 421 since v0.35.6 (measured by the gate: 172
+/// kernels, 344 cases, 77 twins): a pure `Sky.Core.Http.Origin` kernel the
+/// gate calls (+2 cases).
+pub const KERNEL_SHAPE_EXPECTED: u64 = 421;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {
