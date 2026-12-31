@@ -118,6 +118,11 @@ func tuiUninstallState() {
 	tuiStateMu.Lock()
 	tuiActive = nil
 	tuiStateMu.Unlock()
+	// The screen is the shell's again: say where the runtime's own audit
+	// events went while the loop ran (#556).
+	if line := auditTerminalReport(); line != "" {
+		fmt.Fprintln(os.Stderr, line)
+	}
 }
 
 // tuiTeardown is idempotent. It restores the terminal to a usable

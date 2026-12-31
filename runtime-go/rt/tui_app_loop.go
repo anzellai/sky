@@ -89,6 +89,8 @@ func tuiAppLoop(cfg any, fd int, canvas tuiCanvas, initFn, updateFn, viewFn, sub
 	defer close(quitCh)
 
 	loop := newTeaLoop(msgCh, updateFn, guardFn, durableCtxOf(fieldOrNil(cfg, "Durable")))
+	// A Task-shaped PubSub.publish reaches this loop's subscribers (#555).
+	defer loop.attach()()
 	loop.suspendable = tuiCanSuspend
 
 	initRes := SkyCall(initFn, struct{}{})

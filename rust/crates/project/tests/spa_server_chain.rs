@@ -595,3 +595,181 @@ main =
         clip.reason
     );
 }
+
+/// A pure helper that RETURNS `Cmd.perform (run x) SignedIn` for a
+/// server-internal `SignedIn` is server-only code: the server arms that call it
+/// become RPC calls in the frontend, and `SignedIn` is pruned from the client
+/// `Msg` union. Before the fix the helper (its task is a parameter, so it
+/// reaches no server effect itself and was never tainted) was copied into the
+/// frontend verbatim and the generated client failed with `[E1001] Undefined
+/// name: SignedIn`. The helper, a pure caller of it, and the same shape in a
+/// sibling module must all leave the frontend and stay in the backend.
+#[test]
+fn a_pure_helper_building_a_server_internal_msg_stays_on_the_server() {
+    let fixture = std::env::temp_dir().join(format!("sky-spa-chain-helper-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&fixture);
+    std::fs::create_dir_all(fixture.join("src")).unwrap();
+    std::fs::copy(fixture_dir().join("sky.toml"), fixture.join("sky.toml")).unwrap();
+    let types = r#"module Types exposing (Model, Msg(..))
+
+import Sky.Core.Prelude exposing (..)
+
+type alias Model =
+    { note : String }
+
+type Msg
+    = SignIn String
+    | SignedIn (Result Error String)
+    | Relay String
+    | Relayed (Result Error String)
+"#;
+    let flow = r#"module Flow exposing (relay, label)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Cmd as Cmd
+import Types exposing (Model, Msg(..))
+
+relay : (String -> Task Error String) -> String -> Model -> ( Model, Cmd Msg )
+relay run path model =
+    ( model, Cmd.perform (run path) Relayed )
+
+
+label : String
+label =
+    "Relay"
+"#;
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.String as String
+import Sky.Core.File as File
+import Std.Log as Log
+import Std.Spa as Spa
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+import Std.Html exposing (Html)
+import Types exposing (Model, Msg(..))
+import Flow
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { note = "" }, Cmd.none )
+
+
+fetch : String -> Task Error String
+fetch path =
+    File.readFile path
+
+
+authenticate : (String -> Task Error String) -> String -> Model -> ( Model, Cmd Msg )
+authenticate run path model =
+    ( model, Cmd.perform (run path) SignedIn )
+
+
+signInWith : (String -> Task Error String) -> String -> Model -> ( Model, Cmd Msg )
+signInWith run path model =
+    authenticate run (String.trim path) model
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        SignIn path ->
+            signInWith fetch path model
+
+        SignedIn (Ok raw) ->
+            let
+                _ = Log.println ("[signed in] " ++ raw)
+            in
+                ( { model | note = raw }, Cmd.none )
+
+        SignedIn (Err _) ->
+            ( { model | note = "failed" }, Cmd.none )
+
+        Relay path ->
+            Flow.relay fetch path model
+
+        Relayed (Ok raw) ->
+            let
+                _ = Log.println ("[relayed] " ++ raw)
+            in
+                ( { model | note = raw }, Cmd.none )
+
+        Relayed (Err _) ->
+            ( { model | note = "failed" }, Cmd.none )
+
+
+view : Model -> Html Msg
+view model =
+    Ui.layout
+        []
+        (Ui.column
+            []
+            [ Ui.text model.note
+            , Ui.el [ Ui.onClick (SignIn "data/note.txt") ] (Ui.text "Sign in")
+            , Ui.el [ Ui.onClick (Relay "data/note.txt") ] (Ui.text Flow.label)
+            ])
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+main : Task Error ()
+main =
+    Spa.app
+        (Spa.config
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            })
+"#;
+    std::fs::write(fixture.join("src/Types.sky"), types).unwrap();
+    std::fs::write(fixture.join("src/Flow.sky"), flow).unwrap();
+    std::fs::write(fixture.join("src/Main.sky"), main).unwrap();
+    let out = std::env::temp_dir().join(format!("sky-spa-chain-helper-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let generated = spa_split::generate(&repo_root(), &fixture, None, &out, None, None);
+    let _ = std::fs::remove_dir_all(&fixture);
+    let report = generated.unwrap_or_else(|e| panic!("generate failed: {e}"));
+    let rd = |p: &str| std::fs::read_to_string(out.join(p)).unwrap_or_default();
+    let front = rd("frontend/src/Main.sky");
+    let front_flow = rd("frontend/src/Flow.sky");
+    let back = rd("backend/src/Main.sky");
+    let back_flow = rd("backend/src/Flow.sky");
+    let _ = std::fs::remove_dir_all(&out);
+    for m in ["SignedIn", "Relayed"] {
+        assert!(
+            report.server_branches.iter().all(|b| b != m) && !front.contains(&format!("| {m} ")),
+            "`{m}` must be server-internal and pruned from the client Msg union:\n{front}"
+        );
+    }
+    for helper in ["authenticate", "signInWith"] {
+        assert!(
+            !front.contains(&format!("{helper} ")),
+            "the frontend must not keep the server-only helper `{helper}` (it builds the \
+             pruned `SignedIn`):\n{front}"
+        );
+        assert!(
+            back.contains(&format!("{helper} run")),
+            "the backend must keep the helper `{helper}`:\n{back}"
+        );
+    }
+    assert!(
+        !front_flow.contains("relay ") && !front_flow.contains("Relayed"),
+        "the client copy of `Flow` must drop `relay` (it builds the pruned `Relayed`):\n{front_flow}"
+    );
+    assert!(
+        front.contains("Flow.label") || front_flow.contains("label"),
+        "the client keeps `Flow.label`, which the view uses:\nMain:\n{front}\nFlow:\n{front_flow}"
+    );
+    assert!(
+        back_flow.contains("relay run path model") || back.contains("relay run path model"),
+        "the backend must keep `Flow.relay`:\n{back_flow}"
+    );
+}

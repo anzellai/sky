@@ -513,3 +513,63 @@ leak token =
     assert!(!w.iter().any(|m| m.contains("resetToken")), "{w:#?}");
     assert!(!w.iter().any(|m| m.contains("linkToken")), "{w:#?}");
 }
+
+/// #557: a codec the program only encodes (a JSON response body that hands
+/// a bearer token to the client) is not a stored row. A `Secret` has no
+/// place in it either, so the warning has no fix there and does not fire.
+/// A codec that is also decoded or stored still warns, and its message no
+/// longer claims the value is "a stored row or session state".
+#[test]
+fn a_codec_that_is_only_encoded_does_not_warn() {
+    let w = credential_warnings(
+        "sent",
+        r#"type alias Grant =
+    { accessToken : String }
+
+
+tokenCodec : Codec { token : String }
+tokenCodec =
+    Codec.object (\t -> { token = t })
+        |> Codec.field "token" .token Codec.string
+        |> Codec.buildObject
+
+
+grantCodec : Codec Grant
+grantCodec =
+    Codec.auto { accessToken = "" }
+
+
+respond : String -> String
+respond t =
+    Codec.toJson tokenCodec { token = t }
+
+
+grantBody : Grant -> String
+grantBody g =
+    g |> Codec.toJson grantCodec
+
+
+readCodec : Codec { apiKey : String }
+readCodec =
+    Codec.auto { apiKey = "" }
+
+
+readKey : String -> Result Error { apiKey : String }
+readKey s =
+    Codec.fromJson readCodec s"#,
+    );
+    assert!(
+        !w.iter().any(|m| m.contains("`token : String`")),
+        "an encode-only inline codec must not warn: {w:#?}"
+    );
+    assert!(
+        !w.iter().any(|m| m.contains("accessToken")),
+        "an alias only an encode-only codec describes must not warn: {w:#?}"
+    );
+    let read = w
+        .iter()
+        .find(|m| m.contains("`apiKey : String`"))
+        .expect("a decoded codec still warns");
+    assert!(!read.contains("stored row or session state"), "{read}");
+    assert!(read.contains("a type a Codec describes"), "{read}");
+}

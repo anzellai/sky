@@ -89,16 +89,31 @@ for a value that must not be written out. There the warning does not ask for a
 
   ```text
   warning: src/Main.sky:12:7: [E2021] `token : String` holds a credential as a
-  String in a type a Codec describes (a stored row or session state). A Codec
-  refuses a `Secret`, so do not store the credential itself: store its digest
-  (a field such as `tokenDigest`, from Crypto.sha256 (Secret.reveal token), and
-  look the row up by the digest), or seal it with Crypto.xchachaSeal (a field
-  such as `tokenSealed`) when the program must read it back. See
+  String in a type a Codec describes, and the program decodes, stores or
+  composes that codec. A Codec refuses a `Secret`, so do not store the
+  credential itself: store its digest (a field such as `tokenDigest`, from
+  Crypto.sha256 (Secret.reveal token), and look the row up by the digest), or
+  seal it with Crypto.xchachaSeal (a field such as `tokenSealed`) when the
+  program must read it back. A codec used only with Codec.toJson / toValue /
+  toXml (a response body) does not warn. See
   docs/errors/E2021-credential-as-string.md
   ```
 
   A field named for the digest or the sealed value (`tokenDigest`,
   `tokenSealed`) is not a credential name, so the warning goes away.
+
+- **A codec the program only sends** (v0.35.6). A top-level `name : Codec T`
+  whose every use is the codec argument of `Codec.toJson`, `Codec.toValue` or
+  `Codec.toXml` (a JSON response that hands a bearer token to the client)
+  does not warn, and nor does a type only such codecs describe. A Codec
+  refuses a `Secret`, so there is nothing to change in the codec. The check
+  does not follow the JSON text: if you store it (`Db.exec` with
+  `Codec.toJson c v` as a parameter), store a digest or a sealed value
+  instead, as for a codec row. A codec that is also decoded, stored, composed
+  into another codec or passed to a helper still warns. The exemption means
+  the checker no longer points at a credential your API hands out as a JSON
+  String: send such a value only over TLS, to the client it belongs to, and
+  keep it out of logs.
 
 - **The model.** A field of the `Model` alias (also as named by `update`'s
   annotation), or of a type the model holds (a `Page`). On Sky.Live the model

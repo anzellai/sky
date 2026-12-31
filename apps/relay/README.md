@@ -73,7 +73,7 @@ JSON, then YAML, so `RELAY_CONFIG_TOML` accepts a JSON body too.
 | `GET /api/fetch[?url=]` | outbound `Http.request`; 502 + `Error.toString` on failure. A `?url=` refuses private, loopback and reserved addresses (`Http.publicOnly`) |
 | `GET /upstream` | loopback target for `/api/fetch` |
 | `POST /api/import[?delim=&file=]` | CSV bulk import (`Std.Csv`). A `?file=` is read only from `imports/` (`File.resolveWithin`) |
-| `POST /api/broadcast` | `Std.PubSub`; 503 + reason in a non-Live process |
+| `POST /api/broadcast` | `Std.PubSub`; delivered 0 in a non-Live process, 503 + reason with a broker URL and no Live app |
 | `GET /events` | bounded SSE — `stream.ticks` ticks then `done`, then EOF |
 | `GET /ws` | WebSocket echo (`echo: <msg>`) |
 | `GET /api/csrf` | `Middleware.withCsrf` probe |
