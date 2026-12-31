@@ -132,7 +132,11 @@ type alias HttpEgress =
 -- `SKY_HTTP_EGRESS=public`), no secret headers, no origin.
 defaultEgress : HttpEgress
 defaultEgress =
-    { publicOnly = False, allowPrivate = False, secretHeaders = [], origin = Nothing }
+    { publicOnly = False
+    , allowPrivate = False
+    , secretHeaders = []
+    , origin = Nothing
+    }
 
 
 -- | `request req` — issue an HTTP request with full control over
