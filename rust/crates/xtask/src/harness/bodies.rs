@@ -970,7 +970,9 @@ fn sh(root: &Path, script: &str, args: &[String]) -> Result<Sh, String> {
 /// **1075 since the v0.34.4 `let_tail_loop` stratum** (+16, Family L:
 /// 4 `ltl_site` x 2 `ltl_capture` x 2 `ltl_annot`). A `let`-bound tail loop
 /// of 10000000 steps ended in RecursionLimit; see `corpus/lang_shapes.rs`.
-pub const CORPUS_EXPECTED: u64 = 1075;
+/// **1077 since v0.35.6** (+2, Family S: the `origin` surface, its
+/// `nominal` and `empty` edges; `corpus/stdlib.rs` `origin_battery`).
+pub const CORPUS_EXPECTED: u64 = 1077;
 /// The subset that is BUILT AND RUN. Split from [`CORPUS_EXPECTED`] when R and E
 /// landed: the `corpus` gate runs only the behavioural cases (an ill-typed
 /// family-R program has no binary to run, and a family-E verdict is a property of
@@ -1089,7 +1091,9 @@ pub const CORPUS_EXPECTED: u64 = 1075;
 ///
 /// **857 since the v0.34.4 `let_tail_loop` stratum** (+16, every one built
 /// and run; the same +16 as `CORPUS_EXPECTED`).
-pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 857;
+/// **859 since v0.35.6** (+2, the `origin` surface of Family S, built and
+/// run; the same +2 as `CORPUS_EXPECTED`).
+pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 859;
 /// Family R: 135 cases × 2 checks (the rejection carries its declared code; the
 /// twin compiles). Both are counted because both can fail independently — a
 /// rejection for the wrong reason and a broken twin are different defects.
