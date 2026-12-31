@@ -42,6 +42,19 @@ func Test_PubSubPublishTask_BrokerUrlWithNoLiveApp(t *testing.T) {
 	if !isResultErr(result) {
 		t.Fatalf("expected Err with a broker URL and no Live.app, got: %v", result)
 	}
+	// The Err delivers nothing, so a retry cannot deliver twice.
+	msgCh := make(chan any, 4)
+	loop := newTeaLoop(msgCh, nil, nil, nil)
+	loop.subs.update(func(_ any) any { return Sub_subscribeTopic("any-topic", func(p any) any { return p }) }, nil)
+	defer loop.attach()()
+	if r := PubSub_publish("any-topic", "payload").(func() any)(); !isResultErr(r) {
+		t.Fatalf("expected Err, got: %v", r)
+	}
+	select {
+	case m := <-msgCh:
+		t.Fatalf("an Err publish must deliver nothing, the loop got %v", m)
+	case <-time.After(200 * time.Millisecond):
+	}
 }
 
 // #555: a Task-shaped publish reaches a terminal / desktop TEA loop's

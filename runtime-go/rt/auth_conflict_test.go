@@ -9,8 +9,11 @@ package rt
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -40,17 +43,30 @@ func TestAuthRegisterTakenEmailIsConflictSqlite(t *testing.T) {
 
 func TestAuthRegisterTakenEmailIsConflictPostgres(t *testing.T) {
 	dsn := requirePostgresDSN(t)
-	conn, err := sql.Open("pgx", dsn)
+	admin, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	if err := admin.Ping(); err != nil {
+		t.Fatalf("postgres unreachable at SKY_TEST_POSTGRES_DSN: %v", err)
+	}
+	// A schema of its own, so a `users` table of another test on the same
+	// database is never touched.
+	schema := fmt.Sprintf("sky_t554_%d_%d", os.Getpid(), time.Now().UnixNano())
+	if _, err := admin.Exec(`CREATE SCHEMA ` + schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP SCHEMA ` + schema + ` CASCADE`) })
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	conn, err := sql.Open("pgx", dsn+sep+"search_path="+schema)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	if err := conn.Ping(); err != nil {
-		t.Fatalf("postgres unreachable at SKY_TEST_POSTGRES_DSN: %v", err)
-	}
-	drop := func() { _, _ = conn.Exec(`DROP TABLE IF EXISTS users, sky_auth_attempts CASCADE`) }
-	drop()
-	t.Cleanup(drop)
 	assertRegisterConflict(t, &SkyDb{conn: conn, driver: "pgx"}, "taken@example.com")
 }
 

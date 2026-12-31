@@ -53,8 +53,11 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
 - #555: Task-shaped publish also reaches attached TEA loops (each of the
   four loops attaches itself for its run) and the brokers of Sky.Spa
   backends (`Spa_newBroker` registers its broker). With no target it is
-  `Ok 0`. It stays `Err Unavailable` when `SKY_LIVE_BROKER_URL` names a
-  cross-instance broker and nothing in the process can publish through it.
+  `Ok 0`. It stays `Err Unavailable`, delivering nothing (so a retry
+  cannot deliver twice), when `SKY_LIVE_BROKER_URL` names a cross-instance
+  broker and no Sky.Live app or Sky.Spa backend runs in the process. A
+  Sky.Spa backend built with a baked `--broker` URL registers its own
+  broker, so it publishes through it.
 - #556: while a terminal loop owns the screen, the default sink writes to
   stderr when stderr is not a terminal, else to a rotated file of the run
   under `<SKY_HOME or ~/.sky>/audit/terminal/` (newest 16 runs). A write
@@ -68,7 +71,11 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   with `IDKeyInto`, which runs in caller memory. `rt` maps that memory
   outside the Go heap (anonymous mmap on unix, heap elsewhere), unmaps a
   finished region at once beyond one, and the last after 2 s idle. The
-  gate allows one default hash per CPU, within the existing 128 MiB.
+  gate allows one default hash per CPU, within the existing 128 MiB. The
+  derived `GOMEMLIMIT` holds that much back (`gcMemoryLimitFor`), since the
+  soft limit does not see memory outside the heap. A test fails when the
+  x/crypto version in `runtime-go/go.mod` differs from the one the copy
+  states, so a bump makes someone diff the argon2 package.
 - Split: a top-level def that builds a server-internal constructor (matched
   by identity), and its callers, are tainted, so the client copy drops them
   and the backend keeps them. If `init` or `subscriptions` calls one, the
@@ -82,9 +89,17 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
 - mmap failure falls back to the heap, so a hash never fails for want of a
   mapping.
 - `PubSub.publish` returning `Ok 0` instead of `Err` changes a program that
-  matched the error; the broker-URL case still errs, so a cross-instance
-  publish is never silently dropped.
-- Rollback: revert the commit of the fix; each fix is its own commit.
+  matched the error. The broker-URL case still errs when nothing in the
+  process can publish through the broker. Not covered: a broker URL that
+  does not dial makes the app fall back to in-process (an existing,
+  logged behaviour of `maybeOverrideBroker`), and a publish there is `Ok`.
+- The off-heap regions are outside `GOMEMLIMIT`; the derived limit holds
+  back the gate's capacity. An operator-set `GOMEMLIMIT` does not.
+- An x/crypto bump that fixes argon2 without changing its output: the
+  version test above fails until the copy is updated.
+- Rollback: the PR is squash-merged, so a revert of the squash commit
+  removes all of it. To pull out one fix, revert its files (each fix has
+  its own files and tests, listed under Tests) in a new patch.
 
 ## Tests
 
@@ -102,17 +117,35 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
 
 ## Done criteria
 
-- `go test ./rt/...` in `runtime-go` passes with `SKY_TEST_POSTGRES_DSN` set.
-- `cargo test -p project` passes.
+- `go test ./rt/...` in `runtime-go` passes with `SKY_TEST_POSTGRES_DSN` set
+  (in CI: the release workflow's Go runtime jobs). It holds the in-repo
+  gates of each fix: `TestAuthRegisterTakenEmailIsConflict*`,
+  `Test_PubSubPublishTask_*`, `TestAuditTerminal*`,
+  `TestArgon2BurstDoesNotGrowTheGoHeap`, `TestLiveSessionHeapStaysUnderLimit`,
+  `TestTheLimitHoldsBackTheArgon2Memory`, `TestForkMatchesTheXCryptoInGoMod`
+  and `TestIDKeyIntoEqualsXCrypto`.
+- `cargo test -p project` passes (`credential_string_lint`,
+  `spa_server_chain` with
+  `a_pure_helper_building_a_server_internal_msg_stays_on_the_server`).
 - `cargo test -p sky --test spa_split_flow` passes.
-- `sky build --target web:app src/Main.sky` of the task board succeeds.
-- `measure-sky.sh` (median of 3) after the change: web after-load RSS under
-  150 MB, web:app 0 failed requests and all 20 tabs see the write
-  (`after2-*.summary.json`).
 - rust-ci, piv/validate and a dispatched `release.yml` on the branch are
   green on the final head.
+
+The RSS table in `docs/perf/runs/signin-memory-20261231/README.md` is
+evidence for the release notes, not a criterion: it needs the comparison
+checkout outside this tree and macOS `ps` RSS is noisy.
 
 ## Progress log
 
 - 2026-12-31: fixes and tests written; local gates green (see the PR).
   Measured before and after with `measure-sky.sh` and `diag-tabs.sh`.
+- 2026-12-31: design review round 1 CHANGES. Taken: done criteria are
+  in-repo gates (B1); `GOMEMLIMIT` holds back the Argon2id memory (M1); a
+  version gate for the copy (M2); rollback restated for a squash merge
+  (M3); a broker-URL Err delivers nothing and the claim is narrowed (M4);
+  the PostgreSQL test uses its own schema (m1); the comment on
+  password-derived data is narrowed (m2); the E2021 doc says what the
+  exemption no longer points at (m3). Found on the way: an intermittent
+  `TestAdmission_HookSeesTheLegacySpaSession` (the "damaged" token kept
+  its signature about once in 256 seconds, because base64 padding bits do
+  not carry data); the test now changes a signature character.

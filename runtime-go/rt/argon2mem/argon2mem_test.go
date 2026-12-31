@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/hex"
 	"math/rand"
+	"os"
+	"regexp"
 	"testing"
 
 	"golang.org/x/crypto/argon2"
@@ -58,4 +60,24 @@ func TestIDKeyIntoRefusesSmallMemory(t *testing.T) {
 		}
 	}()
 	IDKeyInto(make([]byte, 1024), []byte("p"), []byte("saltsalt"), 1, 64, 1, 32)
+}
+
+// forkedFrom is the golang.org/x/crypto version this package is a copy of.
+const forkedFrom = "v0.62.0"
+
+// A bump of x/crypto in go.mod must come with a look at its argon2 package
+// (a security fix that keeps the output would pass the equality test): this
+// fails until the copy is updated and forkedFrom with it.
+func TestForkMatchesTheXCryptoInGoMod(t *testing.T) {
+	b, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*golang\.org/x/crypto\s+(v\S+)`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("go.mod requires no golang.org/x/crypto")
+	}
+	if got := string(m[1]); got != forkedFrom {
+		t.Fatalf("go.mod has golang.org/x/crypto %s, and rt/argon2mem is a copy of %s's argon2: diff its argon2 package, copy the change, and set forkedFrom", got, forkedFrom)
+	}
 }

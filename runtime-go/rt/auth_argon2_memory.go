@@ -16,8 +16,9 @@ package rt
 // unix, auth_argon2_memory_unix.go). The GC never counts it, so it adds no
 // heap goal. A finished hash's region is unmapped at once, except one that
 // waits for the next hash (argon2FreeKeep), and that one is unmapped once no
-// hash has started for argon2IdleRelease: the memory goes back to the OS and
-// no password-derived data stays in the process. argon2Gate still
+// hash has started for argon2IdleRelease: the memory goes back to the OS,
+// and with it the password-derived data (on unix; the heap fallback of other
+// platforms leaves it to the GC). argon2Gate still
 // bounds how many regions exist at once. The Argon2id parameters are
 // unchanged (argon2mem is x/crypto's code, checked against its output).
 

@@ -155,12 +155,14 @@ func publishToLoops(topic string, ev SessionEvent) int {
 // never see the event. With no app and no loop the count is 0, as for a topic nobody
 // subscribes to.
 func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
-	delivered := publishToLoops(topic, ev)
 	apps := processBrokerApps()
 	brokers := processTopicBrokerList()
+	// Refuse before delivering anything, so a caller that retries the Err
+	// does not deliver twice to this process's own subscribers.
 	if len(apps) == 0 && len(brokers) == 0 && effectiveBrokerUrl("") != "" {
-		return delivered, false
+		return 0, false
 	}
+	delivered := publishToLoops(topic, ev)
 	seen := map[Broker]bool{}
 	for _, b := range brokers {
 		if seen[b] {

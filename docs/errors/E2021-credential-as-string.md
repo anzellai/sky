@@ -108,7 +108,10 @@ for a value that must not be written out. There the warning does not ask for a
   does not warn, and nor does a type only such codecs describe. The value is
   written out, never stored or read back, and a Codec refuses a `Secret`, so
   there is nothing to change. A codec that is also decoded, stored, composed
-  into another codec or passed to a helper still warns.
+  into another codec or passed to a helper still warns. The exemption means
+  the checker no longer points at a credential your API hands out as a JSON
+  String: send such a value only over TLS, to the client it belongs to, and
+  keep it out of logs.
 
 - **The model.** A field of the `Model` alias (also as named by `update`'s
   annotation), or of a type the model holds (a `Page`). On Sky.Live the model
