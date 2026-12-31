@@ -94,3 +94,16 @@ fn let_destructure_binding_a_name_twice_is_e1003_only() {
     assert_eq!(codes(&r, "E1003"), 1, "{:?}", r.diagnostics);
     assert_eq!(codes(&r, "E1002"), 0, "{:?}", r.diagnostics);
 }
+
+/// A later bind line may rebind a name (`n <- m` then `n <- Just (n + 1)`):
+/// its pattern is visible only below it, so it reads the way it runs. A later
+/// `=` line after a bind line of the same name is still refused.
+#[test]
+fn let_rebind_by_a_later_bind_line_is_accepted() {
+    let ok = resolve_main(&with_body(
+        "        y <- Just n\n        y <- Just (y + 1)\n",
+    ));
+    assert_eq!(codes(&ok, "E1002"), 0, "{:?}", ok.diagnostics);
+    let bad = resolve_main(&with_body("        y <- Just n\n        y = 5\n"));
+    assert_eq!(codes(&bad, "E1002"), 1, "{:?}", bad.diagnostics);
+}

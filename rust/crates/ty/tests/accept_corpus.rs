@@ -20,7 +20,7 @@ use ty::reject_corpus::{evaluate_modules, load_stdlib};
 /// **8 since v0.33.0** (the four exhaustive `case_*.sky` matches of Maranget
 /// usefulness: `Step`, a user `Order`, `Just _` and lists, literals with a
 /// default and a `case` in a lambda in a `let`).
-const EXPECTED_ACCEPT_FILES: usize = 10;
+const EXPECTED_ACCEPT_FILES: usize = 11;
 
 fn root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

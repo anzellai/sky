@@ -190,11 +190,13 @@ pub const CORPUS_REL_DIR: &str = "rust/crates/ty/tests/reject/corpus";
 /// **144 since v0.35.0**: an `Int` comparator passed to `List.sortWith`
 /// (`order_int_comparator.sky`, `[E2001]`) and a type variable with type
 /// arguments (`higher_kinded_annotation.sky`, `[E1019]`).
-/// **150 since v0.35.7**: a name defined twice in one `let` block, in every
-/// let form (the five `let_duplicate_name*.sky` files, `[E1002]`, issue #563)
+/// **149 since v0.35.7**: a name defined twice in one `let` block by `=`
+/// lines, a bind line then an `=` line, local functions or a destructure (the
+/// four `let_duplicate_name*.sky` files, `[E1002]`, issue #563; rebinding by a
+/// later bind line is legal, `accept/let_rebind_with_bind_lines.sky`)
 /// and one let pattern that binds a name twice
 /// (`let_destructure_binds_a_name_twice.sky`, `[E1003]`).
-pub const EXPECTED_CORPUS_FILES: usize = 150;
+pub const EXPECTED_CORPUS_FILES: usize = 149;
 
 /// The EXACT number of corpus files tagged `-- gate: known-leniency` — programs
 /// the ORACLE rejects that the Rust checker deliberately accepts for a
@@ -239,9 +241,9 @@ pub const EXPECTED_HARD_GATE_FILES: usize = EXPECTED_CORPUS_FILES - EXPECTED_KNO
 /// `ord_secret_sort.sky`).
 /// **95 since v0.33.0** (the three value-reference `eq_secret_*.sky` files).
 /// **97 since v0.35.0** (`order_int_comparator.sky`, `higher_kinded_annotation.sky`).
-/// **103 since v0.35.7** (the six `let_duplicate_name*.sky` and
+/// **102 since v0.35.7** (the four `let_duplicate_name*.sky` and
 /// `let_destructure_binds_a_name_twice.sky` files, issue #563).
-pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 103;
+pub const EXPECTED_FILES_WITH_RUST_CODE: usize = 102;
 
 /// The EXACT number of corpus files whose expectation is DERIVED from the
 /// `-- oracle: reject [CODE…]` header, on the assumption that Rust and the

@@ -68,10 +68,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   only what the checker proves.
 - **A `let` block that defines one name twice is refused (#563).** It was
   accepted, and an earlier line silently read the later value (`x = n + 1`,
-  `y = x * 10`, `x = 100` gave `y = 1000`). Now it is `[E1002]`, naming both
-  lines, for `=` lines, bind lines, local functions and destructured names,
-  and a `let` pattern that binds one name twice is `[E1003]`. Shadowing a
-  name in an inner `let`, lambda or `case` arm is unchanged.
+  `y = x * 10`, `x = 100` gave `y = 1000`). Now a later `=` line, local
+  function or destructure that repeats a name is `[E1002]`, naming both
+  lines, and a `let` pattern that binds one name twice is `[E1003]`. A later
+  bind line may still rebind a name (`n <- m` then `n <- Just (n + 1)`),
+  since it is visible only below it, and an inner `let`, lambda or `case`
+  arm may still shadow.
 - **A Sky.Spa client no longer keeps a helper that builds a server-internal
   Msg.** A pure top-level helper that returned `Cmd.perform task SignedIn`,
   where `SignedIn` settles on the server, stayed in the generated client
@@ -81,10 +83,12 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 ### Migration
 
-- A `let` block that defines the same name twice no longer compiles
-  (`[E1002]`, #563). Such code read the later value on an earlier line, so
-  it was already wrong; rename the second binding. No example, stdlib
-  module or template in this repository had one.
+- A `let` block whose later `=` line, local function or destructure
+  repeats a name no longer compiles (`[E1002]`, #563), and a `let` pattern
+  that binds one name twice (`( y, y ) = …`) is `[E1003]`. Every line of
+  that segment read the later value, so such code was already wrong; rename
+  the second binding. Rebinding with a bind line still compiles. No example,
+  stdlib module, template or app in this repository had one.
 
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
 

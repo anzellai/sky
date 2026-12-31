@@ -3438,6 +3438,11 @@ impl<'a> Resolver<'a> {
         }
         let mut seen: HashMap<String, syntax::TextRange> = HashMap::new();
         for child in l.syntax().children() {
+            // A bind line's pattern is visible only below it, and its `e` sees
+            // only the lines above, so rebinding a name with `<-` reads the way
+            // it runs (`n <- m` then `n <- Just (n + 1)`): never a duplicate.
+            // It still counts as the definition a later `=` line repeats.
+            let is_bind = child.kind() == SyntaxKind::BindBinding;
             let defined: Vec<(String, syntax::TextRange)> = match child.kind() {
                 SyntaxKind::LetBinding => match ast::LetBinding::cast(child) {
                     Some(b) if b.body().is_some() => b
@@ -3460,6 +3465,10 @@ impl<'a> Resolver<'a> {
                 _ => Vec::new(),
             };
             for (name, range) in defined {
+                if is_bind {
+                    seen.insert(name, range);
+                    continue;
+                }
                 match seen.get(&name) {
                     Some(first) => {
                         let first = *first;

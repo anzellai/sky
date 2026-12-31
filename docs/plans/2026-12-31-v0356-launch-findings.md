@@ -79,9 +79,12 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   (`auth_argon2_release.go`). The Argon2id parameters are unchanged.
 - #563: `check_let_duplicates` (`hir/src/resolve.rs`, at the start of
   `resolve_let`) walks the `=`, destructure and bind lines of one block in
-  source order; a name defined twice is `[E1002]` with both spans, an
-  annotation line does not count, and a destructure pattern that binds a
-  name twice is `[E1003]`. Inner scopes may still shadow.
+  source order; a later `=` line, local function or destructure that
+  repeats a name is `[E1002]` with both spans, a later bind line may rebind
+  (it is visible only below it, and a bind line's `e` sees only the lines
+  above, so it reads the way it runs), an annotation line does not count,
+  and a destructure pattern that binds a name twice is `[E1003]`. Inner
+  scopes may still shadow.
 - Split: a top-level def that builds a server-internal constructor (matched
   by identity), and its callers, are tainted, so the client copy drops them
   and the backend keeps them. If `init` calls one, the client dispatches
@@ -131,7 +134,8 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   `runtime-go/rt/live_session_memory_test.go` (gate: 160 KiB live heap per
   session of a 200-element page).
 - `rust/crates/ty/tests/reject/corpus/let_duplicate_name*.sky` and
-  `let_destructure_binds_a_name_twice.sky` (six reject-corpus files), and
+  `let_destructure_binds_a_name_twice.sky` (five reject-corpus files),
+  `rust/crates/ty/tests/accept/let_rebind_with_bind_lines.sky`, and
   `rust/crates/hir/tests/let_duplicate_name.rs`.
 - `rust/crates/project/tests/spa_server_chain.rs`
   (`a_pure_helper_building_a_server_internal_msg_stays_on_the_server`).
@@ -148,7 +152,7 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   `spa_server_chain` with
   `a_pure_helper_building_a_server_internal_msg_stays_on_the_server`).
 - `cargo test -p sky --test spa_split_flow` passes.
-- `cargo test -p ty --test reject` and `cargo test -p hir --test let_duplicate_name` pass.
+- `cargo test -p ty --test reject --test accept_corpus` and `cargo test -p hir --test let_duplicate_name` pass.
 - rust-ci, piv/validate and a dispatched `release.yml` on the branch are
   green on the final head.
 
@@ -207,3 +211,8 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   defined twice in one `let` block is `[E1002]`. A scan of every `.sky`
   file and doc block in the repository found no existing code that relies
   on it; the CHANGELOG has a Migration note.
+- 2026-12-31: design review round 5 CHANGES (blocker): rebinding a name
+  with a later bind line ran correctly on v0.35.6 and was refused, which a
+  patch must not do. Fixed: a later bind line never counts as a duplicate;
+  the case moved to the accept corpus. The Migration note now says exactly
+  what fails, `[E1003]` included.
