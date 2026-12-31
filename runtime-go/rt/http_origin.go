@@ -262,7 +262,7 @@ func Origin_fromEnvOr(name any, fallback any) any {
 	r := originReadEnv(AsString(name))
 	if r.unset {
 		fb := asOrigin(fallback)
-		if isProductionMode() {
+		if originIsProduction() {
 			if _, warned := originFallbackWarned.LoadOrStore(AsString(name), true); !warned {
 				fmt.Fprintf(os.Stderr, "[sky.http] the origin variable %s is not set in production; the code's fallback %s is used\n", AsString(name), fb.canonicalText())
 			}
@@ -377,10 +377,6 @@ func originPair(p any) (string, string, bool) {
 	}
 	return "", "", false
 }
-
-// originExit is ExitProcess (it stops an --embed database first), a variable
-// so a test can see the exit.
-var originExit = ExitProcess
 
 // OriginCheckEnv is the start-up check of the generated main: it reads every
 // variable that a literal Origin.fromEnv (required) or Origin.fromEnvOr
