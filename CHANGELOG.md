@@ -26,7 +26,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   and an idle process never reached the goal to give it back. Hashes now run
   in memory outside the Go heap (`rt/argon2mem` is x/crypto's Argon2id,
   checked against its output, with the same parameters), at most one per CPU
-  and 128 MiB at once, and the memory is unmapped as the hashes finish. On a
+  and 128 MiB at once, and the memory is unmapped as the hashes finish. The
+  `GOMEMLIMIT` the runtime derives holds that memory back. On a
   task-board app (Apple M1, 50 users signing up and making 20 calls each,
   median of 3): 664.5 MB after the load is now 109.9 MB (90.9 MB 15 s
   later), and 16.58 MB per signed-in tab is now 8.37 MB, of which 1.21 MB is
