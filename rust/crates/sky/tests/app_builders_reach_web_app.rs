@@ -126,6 +126,7 @@ main =
             |> App.withMaxSessions 1234
             |> App.withRecursionLimit 65
             |> App.withPublicEgress
+            |> App.withOriginsOnly
             |> App.withServerTimeouts { readHeader = 11001, read = 31001, write = 600001, idle = 121001 }
         )
 "#;
@@ -272,6 +273,7 @@ fn assert_every_builder(json: &str, target: &str) {
         r#""MaxSessions": 1234"#,
         r#""RecursionLimit": 65"#,
         r#""PublicEgress": true"#,
+        r#""OriginsOnly": true"#,
         r#""ServerReadHeaderTimeoutMs": 11001"#,
         r#""ServerReadTimeoutMs": 31001"#,
         r#""ServerWriteTimeoutMs": 600001"#,

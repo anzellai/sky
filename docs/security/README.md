@@ -42,6 +42,10 @@ default configuration of a web app is the safe one.
   variable (`Origin.fromEnv`) or a literal, never from data: the path
   segments are encoded, and the runtime refuses the request when it leaves
   that origin (a changed URL, a redirect, a routing header).
+  `App.withOriginsOnly` (strict mode, v0.35.8) refuses every request a
+  program builds any other way, a socket included
+  (`WebSocket.connectAtOrigin`); the stdlib's own calls and the targets the
+  operator sets pass. `SKY_HTTP_EGRESS=origins` may only turn it on.
 - **Dependencies.** A Go module or crate with a known vulnerability. The
   release gate scans every lockfile, and `sky audit` scans your app.
 
@@ -126,6 +130,7 @@ is ignored and logged).
 | Static mounts (`Server.static`, the Live static dir) | none | none | the real path stays inside the directory (symlinks followed), no dotfile except `/.well-known/`, no listing |
 | `Server.redirectLocal` | the target | none | a path on this site only, anything else goes to `/` |
 | Outbound metadata and link-local addresses | none (no opt-out) | none | always refused for every outbound client, at dial time on the resolved address |
+| Outbound requests not built with `Http.atOrigin` (v0.35.8) | `App.withOriginsOnly` refuses them for the whole process (`Live.` / `Server.` too); the stdlib's own calls pass | strengthen-only: `SKY_HTTP_EGRESS=origins` | allowed |
 | Outbound private addresses (loopback, RFC 1918, CGNAT, ULA, reserved) | `App.withPublicEgress` refuses them for the whole process (`Live.` / `Server.` too), `Http.publicOnly` for one request. `Http.allowPrivate` keeps them open for one request (code only) | strengthen-only: `SKY_HTTP_EGRESS=public` (never turns off what the builder set) | allowed |
 | TLS to PostgreSQL (`Db.connect`, session store, `Std.Jobs`, analytics, telemetry) | none: the connection URL decides (`sslmode=`, `sslrootcert=`) | none | never refused. Production, a host that is not loopback: a URL with no `sslmode` whose connection is not verified TLS gives a WARN and a start-up warning. A declared weaker `sslmode` gives an INFO note |
 | TLS to Redis (session store, broker) | none: the URL decides (`rediss://`, `sslrootcert=`, `skip_verify=true`) | none | never refused. `rediss://` checks the certificate and the host name. Production, a host that is not loopback: `redis://` or `skip_verify=true` gives an INFO note |

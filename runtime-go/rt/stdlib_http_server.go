@@ -86,6 +86,9 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 		if left, ok := skyRemaining(); ok && left <= 0 {
 			return Err[string, HttpResponse]("http.get: the deadline passed before the request was sent")
 		}
+		if err := egressStrictRefusalOf(egressPolicy{}, url); err != nil {
+			return Err[string, HttpResponse]("http.get: " + err.Error())
+		}
 		ctx, cancel := httpOutboundContext()
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -120,7 +123,7 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 //     — single Sky record argument. This is the documented form in
 //     templates/CLAUDE.md and matches Elm's `Http.request` API.
 func Http_request(firstArg any, rest ...any) any {
-	return httpRequestWith(false, firstArg, rest...)
+	return httpRequestWith(false, false, firstArg, rest...)
 }
 
 // Egress_requestMetadata is Http.request for the stdlib's own calls to a cloud
@@ -131,12 +134,25 @@ func Http_request(firstArg any, rest ...any) any {
 // request field that opens these addresses (v0.33.0).
 func Egress_requestMetadata(req any) any {
 	spaForgeKernel("Egress_requestMetadata")
-	return httpRequestWith(true, req)
+	return httpRequestWith(true, true, req)
+}
+
+// Egress_requestStdlib is Http.request for the stdlib's own calls
+// (Std.Ai.Provider, Std.Ai.Store, Std.Ai.Cloud.Google, Std.App), v0.35.8
+// (#552). Strict mode (App.withOriginsOnly, SKY_HTTP_EGRESS=origins) does not
+// refuse it; every other rule applies as for Http.request (metadata refused,
+// Http.publicOnly / allowPrivate, App.withPublicEgress). Like
+// Egress_requestMetadata it has no Sky name a program can call: the stdlib
+// binds it with `Ffi.kernel`, and `Sky.Ffi` is stdlib-only ([E1011]).
+func Egress_requestStdlib(req any) any {
+	spaForgeKernel("Egress_requestStdlib")
+	return httpRequestWith(false, true, req)
 }
 
 // httpRequestWith is Http.request; allowMetadata is set only by
-// Egress_requestMetadata, never from the request record.
-func httpRequestWith(allowMetadata bool, firstArg any, rest ...any) any {
+// Egress_requestMetadata and stdlib only by the two stdlib kernels, never
+// from the request record.
+func httpRequestWith(allowMetadata, stdlib bool, firstArg any, rest ...any) any {
 	var method, url, body string
 	var headers any
 	// v0.15.44: per-request timeout / redirect overrides.
@@ -184,6 +200,7 @@ func httpRequestWith(allowMetadata bool, firstArg any, rest ...any) any {
 		method = "GET"
 	}
 	egress.allowMetadata = allowMetadata
+	egress.stdlib = stdlib
 	return func() any {
 		// A Task.timeout deadline refuses the call before it is sent when
 		// the deadline has passed, or when less than `minRemaining` ms is
@@ -216,6 +233,12 @@ func httpRequestDo(method, url, body string, headers any, timeoutMs int, followR
 	// An Http.atOrigin request: refused before it is sent (and before a test-mode
 	// mock answers) when its URL does not have its origin.
 	if err := egressOriginRefusalOf(egress, url); err != nil {
+		return egressRefusalErr("Http.request", err)
+	}
+	// Strict mode (App.withOriginsOnly): a request not built with
+	// Http.atOrigin is refused before it is sent (and before a test-mode mock
+	// answers).
+	if err := egressStrictRefusalOf(egress, url); err != nil {
 		return egressRefusalErr("Http.request", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
@@ -262,9 +285,11 @@ func httpRequestDo(method, url, body string, headers any, timeoutMs int, followR
 func httpOutboundContext() (context.Context, context.CancelFunc) {
 	ctx := context.WithoutCancel(CurrentTraceContext())
 	if dl, ok := currentSkyDeadline(); ok {
-		return context.WithDeadline(ctx, dl)
+		// A latest-wins RPC (App.withLatestRpc) stops when a newer call
+		// supersedes it.
+		return spaWithSupersede(context.WithDeadline(ctx, dl))
 	}
-	return ctx, func() {}
+	return spaWithSupersede(ctx, func() {})
 }
 
 // The http domain's failure code for a call refused by Http.withMinRemaining.
@@ -275,6 +300,9 @@ const httpCodeDeadlineTooShort = "DeadlineTooShort"
 // and with a DeadlineTooShort error (kind Timeout, domain "http", not
 // retryable) when less than minMs milliseconds are left. nil means send it.
 func httpDeadlineRefusal(op string, minMs int) any {
+	if r := spaSupersededRefusal(op); r != nil {
+		return r
+	}
 	left, ok := skyRemaining()
 	if !ok {
 		return nil

@@ -127,7 +127,8 @@ frame the app, add the `Std.App` builder: `withMaxBody`, `withMaxUpload`,
 `withTrustedProxies` / `withTrustedProxyHops`, `withHsts` (`Std.Hsts`),
 `withCsp` (`Std.Csp`), `withFrameAncestors`, `withEventRate`,
 `withMaxSessions`, `withRecursionLimit`, `withPublicEgress` (refuse private
-addresses for every outbound request), `withServerTimeouts { readHeader,
+addresses for every outbound request), `withOriginsOnly` (refuse every
+outbound request not built with `Http.atOrigin`), `withServerTimeouts { readHeader,
 read, write, idle }` (milliseconds, for a handler that needs a longer
 timeout), and for a `web:app` server `withSession`. An env var may only make
 a setting stricter: `SKY_HTTP_*_TIMEOUT` may only shorten a timeout, and
@@ -198,7 +199,9 @@ For a request to your own upstream, build it with `Http.atOrigin origin
 [ "v1", id ]` from an `Origin` (`Origin.fromEnv "PAYMENTS_URL"`, or a literal
 `Origin.fromString "https://api.example.com"`), never from request data. Each
 environment sets the variable; a missing one stops the program at start-up,
-so put it in `.env` for `sky run`.
+so put it in `.env` for `sky run`. `App.withOriginsOnly` (strict mode) then
+refuses any request not built that way; a socket uses
+`WebSocket.connectAtOrigin origin [ "ws" ]`.
 For data from outside, use the safe path: `Http.publicOnly` (or
 `App.withPublicEgress` for every request) for a URL a user gives, `Xml.sourceOf` (after `Xml.parseWithSource`) for the bytes an XML
 signature covers, `Csv.encodeSafe` for a spreadsheet export,

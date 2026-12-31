@@ -145,7 +145,7 @@ func aiShortHash(s string) string {
 // Its connections come from skyDialer (http_egress.go): a remote slot URL on
 // a cloud metadata or link-local address is refused, and SKY_HTTP_EGRESS=public
 // applies to remote slots as to Http.
-var aiCallClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyEgressTransport(func(t *http.Transport) {
+var aiCallClient = newSkyClient(skyClientOptions{Transport: &testHttpTransport{base: newSkyRuntimeTransport(func(t *http.Transport) {
 	t.Proxy = http.ProxyFromEnvironment
 	t.MaxIdleConnsPerHost = 64
 	t.IdleConnTimeout = 90 * time.Second

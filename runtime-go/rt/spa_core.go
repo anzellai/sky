@@ -232,6 +232,12 @@ func Spa_withPersistExcludeFields(fields, cfg any) any {
 // it.
 func Spa_withHoldFree(pairs, cfg any) any { return spaCfgSet(cfg, "HoldFree", pairs) }
 
+// Spa_withLatestRpcNames stores the App.withLatestRpc list under "LatestRpc"
+// (v0.35.8, #561). The client reads it once at boot (spaSched.setLatest) and
+// drops the answer of an RPC a newer one of the same Msg replaced. The server
+// reads its own copy from App.applySecurity.
+func Spa_withLatestRpcNames(names, cfg any) any { return spaCfgSet(cfg, "LatestRpc", names) }
+
 // Spa_withGuard stores the `msg -> model -> Result Error ()` guard under
 // "Guard". The wasm client runs it before `update` for every Msg the app
 // dispatches (clicks, keystrokes, timer ticks, follow-ups), exactly as Sky.Live

@@ -159,7 +159,12 @@ routing header (`l5d-dst-override`, `X-Forwarded-Host`, `Forwarded`) and
 when a redirect goes to another origin.
 
 Fix: build the request with `Http.atOrigin` from an `Origin` (config or
-literal); for URLs that users supply, `Http.publicOnly`.
+literal); for URLs that users supply, `Http.publicOnly`. `App.withOriginsOnly`
+(strict mode, v0.35.8; also `Live.` and `Server.`) refuses every request not
+built with `Http.atOrigin`, so a program that references it gets no
+`sky/ssrf` finding for a plain URL (`App.withPublicEgress` clears it the same
+way). `Origin.fromEnv` with a variable name from request data is still a
+finding.
 
 ```elm
 payments : Origin

@@ -281,7 +281,7 @@ exchange uri jwt field =
                    ++ "&assertion="
                    ++ jwt)
         |> Http.withTimeout 15000
-        |> Http.request
+        |> requestStdlib_
         |> Task.andThen (tokenField "the Google token endpoint" field)
 
 
@@ -567,7 +567,7 @@ stsToken e scopes =
                                   ++ "&subject_token="
                                   ++ Encoding.urlEncode subject)
                        |> Http.withTimeout 15000
-                       |> Http.request
+                       |> requestStdlib_
                        |> Task.andThen
                               (tokenField
                                   "the Security Token Service"
@@ -597,7 +597,7 @@ federatedAccessToken e scopes =
                                           , ( "lifetime", JsonE.string "3600s" )
                                           ]))
                            |> Http.withTimeout 15000
-                           |> Http.request
+                           |> requestStdlib_
                            |> Task.andThen
                                   (tokenField
                                       "the IAM Credentials API"
@@ -634,7 +634,7 @@ federatedIdToken e audience =
                                           , ( "includeEmail", JsonE.bool True )
                                           ]))
                            |> Http.withTimeout 15000
-                           |> Http.request
+                           |> requestStdlib_
                            |> Task.andThen
                                   (tokenField "the IAM Credentials API" "token"))
 
@@ -675,7 +675,7 @@ attempt token method url body n =
                 base |> Http.withHeader "Content-Type" "application/json"
                     |> Http.withBody body
     in
-        Http.request req
+        requestStdlib_ req
             |> Task.andThen
                    (\resp ->
                        if (resp.status == 429 || resp.status == 503) && n < 4 then
@@ -902,7 +902,7 @@ manifestReachable ep project location repo path digest =
                                   "Accept"
                                   "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json"
                            |> Http.withTimeout 120000
-                           |> Http.request
+                           |> requestStdlib_
                            |> Task.map (\r -> r.status == 200))
 
 -- ── Vertex AI custom jobs ───────────────────────────────────────────
@@ -2271,3 +2271,11 @@ labelRe_ =
 requestMetadata_ : Http.HttpRequest -> Task Error Http.HttpResponse
 requestMetadata_ =
     Ffi.kernel "Egress_requestMetadata"
+
+
+-- The stdlib-only request path (`Http.request` that strict mode,
+-- `App.withOriginsOnly`, lets through; v0.35.8). A program cannot reach it:
+-- `Sky.Ffi` is stdlib-only. Private.
+requestStdlib_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestStdlib_ =
+    Ffi.kernel "Egress_requestStdlib"

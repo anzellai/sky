@@ -1245,7 +1245,7 @@ postBackend what url apiKey body =
         { req | method = "POST" } |> Http.withBearer apiKey
             |> Http.withHeader "Content-Type" "application/json"
             |> Http.withBody body
-            |> Http.request
+            |> requestStdlib_
             |> Task.andThen
                    (\resp ->
                        if resp.status >= 200 && resp.status < 300 then
@@ -1826,3 +1826,11 @@ per1k tokens rate =
                     Decimal.zero
     in
         Money.mul frac rate
+
+
+-- The stdlib-only request path (`Http.request` that strict mode,
+-- `App.withOriginsOnly`, lets through; v0.35.8). A program cannot reach it:
+-- `Sky.Ffi` is stdlib-only. Private.
+requestStdlib_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestStdlib_ =
+    Ffi.kernel "Egress_requestStdlib"

@@ -593,9 +593,10 @@ func emailDoJSON(method, url string, headers map[string]string, body any) (map[s
 }
 
 // emailHTTPClient carries the HTTP email providers' API calls. The call's
-// own context bounds it.
+// own context bounds it. A runtime transport: strict mode
+// (App.withOriginsOnly) does not refuse the providers' own API calls.
 var emailHTTPClient = sync.OnceValue(func() *http.Client {
-	return newSkyClient(skyClientOptions{})
+	return newSkyClient(skyClientOptions{Transport: newSkyRuntimeTransport(nil)})
 })
 
 func emailDoJSONRaw(method, url string, headers map[string]string, payload []byte) (map[string]any, error) {

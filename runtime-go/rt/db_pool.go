@@ -59,6 +59,7 @@
 package rt
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"runtime"
@@ -709,6 +710,23 @@ func (e txExecutor) Query(query string, args ...any) (*sql.Rows, error) {
 
 func (e txExecutor) QueryRow(query string, args ...any) *sql.Row {
 	return e.tx.QueryRow(query, args...)
+}
+
+// The context forms, for a latest-wins RPC (dbWithSupersede).
+func (e txExecutor) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	res, err := e.tx.ExecContext(ctx, query, args...)
+	e.note(err)
+	return res, err
+}
+
+func (e txExecutor) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := e.tx.QueryContext(ctx, query, args...)
+	e.note(err)
+	return rows, err
+}
+
+func (e txExecutor) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return e.tx.QueryRowContext(ctx, query, args...)
 }
 
 // ── env helpers ────────────────────────────────────────────────

@@ -10516,7 +10516,65 @@ func Main_apiGet(v_0 string, v_1 string, v_2 any) rt.SkyTask[Sky_Core_Error_Erro
 		return any(func(v_3 Sky_Core_Http_HttpResponse_R) rt.SkyResult[Sky_Core_Error_Error, any] {
 			return Main_decodeApiResponse(v_1, v_2, v_3)
 		}( /* FFI return */ rt.Coerce[Sky_Core_Http_HttpResponse_R](_w0)))
-	}), rt.Http_request(any(Sky_Core_Http_withTimeout(5000, Sky_Core_Http_withFollowRedirects(false, Sky_Core_Http_withBearer(rt.Secret_fromEnv(any("SKY_CONSOLE_INTERNAL_TOKEN")), Sky_Core_Http_defaultRequest((v_0+v_1)))))))))
+	}), rt.Http_request(any(Sky_Core_Http_withTimeout(5000, Sky_Core_Http_withFollowRedirects(false, Sky_Core_Http_withBearer(rt.Secret_fromEnv(any("SKY_CONSOLE_INTERNAL_TOKEN")), Main_apiRequest(v_0, v_1))))))))
+}
+
+func Main_apiRequest(v_0 string, v_1 string) Sky_Core_Http_HttpRequest_R {
+	if v_0 == "" {
+		return Sky_Core_Http_defaultRequest(v_1)
+	} else {
+		return Main_apiRequestAt(v_1)
+	}
+}
+
+func Main_apiRequestAt(v_0 string) Sky_Core_Http_HttpRequest_R {
+	rt.StackGuard()
+	{
+		parts_1 := rt.String_splitT("?", v_0)
+		_ = parts_1
+		pathPart_2 := /* FFI return */ rt.AsString(Sky_Core_Maybe_withDefault("", Sky_Core_List_head( /* primitive join */ rt.AsListT[any](parts_1))))
+		_ = pathPart_2
+		query_3 := rt.String_joinT("?", rt.List_dropT[string](1, parts_1))
+		_ = query_3
+		segments_4 := rt.List_filterT[string](func(v_6 string) bool { return (v_6 != "") }, rt.String_splitT("/", pathPart_2))
+		_ = segments_4
+		req_5 := Sky_Core_Http_atOrigin(Main_parentOrigin(), segments_4)
+		_ = req_5
+		if query_3 == "" {
+			return req_5
+		} else {
+			{
+				_u := req_5
+				_u.Url = (req_5.Url + ("?" + query_3))
+				return _u
+			}
+		}
+	}
+}
+
+var Main_parentOrigin__caf rt.LazyCaf[any]
+
+func Main_parentOrigin__cafInit() any {
+	return rt.Origin_fromEnvOr(any("SKY_PARENT_URL"), rt.Origin_fromString(any("http://127.0.0.1:8000")))
+}
+
+func Main_parentOrigin() any {
+	rt.StackGuard()
+	return Main_parentOrigin__caf.Get(Main_parentOrigin__cafInit)
+}
+
+func Sky_Core_Http_atOrigin(v_0 any, v_1 []string) Sky_Core_Http_HttpRequest_R {
+	{
+		req_2 := Sky_Core_Http_defaultRequest( /* kernel return */ rt.AsString(rt.Origin_url(v_0, any(v_1))))
+		_ = req_2
+		e_3 := req_2.Egress
+		_ = e_3
+		{
+			_u := req_2
+			_u.Egress = func() Sky_Core_Http_HttpEgress_R { _u := e_3; _u.Origin = rt.Just[any](v_0); return _u }()
+			return _u
+		}
+	}
 }
 
 func Sky_Core_Http_defaultRequest(v_0 string) Sky_Core_Http_HttpRequest_R {

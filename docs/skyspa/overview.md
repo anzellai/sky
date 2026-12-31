@@ -386,6 +386,18 @@ beside it. An arm that writes a server value into the model holds the client
 for its whole round trip. Read the build's `holds later Msgs` notes: each names
 an arm that holds and the change that makes it async.
 
+**Latest-wins server calls (v0.35.8).** A Msg sent often, whose older answers
+are useless (a search box that calls the server on each keystroke), can be
+listed in `App.withLatestRpc [ "SearchChanged" ]`. A newer call of that Msg
+from the same page then cancels the older one. The client drops the older
+answer (or its error), and releases its hold as for any answer. On the server
+the older call's outbound HTTP stops, a call it has not sent yet is refused
+(`rpc` / `Superseded`), and its database statement stops; its answer is `409`
+with `X-Sky-Rpc-Superseded: 1`. A cancelled arm stops at its next outbound
+call or statement, so list only a Msg whose arm may stop part way: a read or a
+search, never a write. A Msg not listed runs every call to the end, as
+before.
+
 **A failed task is a result, not a console error.** A client-local
 `Cmd.perform` whose task fails (`Task.fail`, a `Std.Native` call in a browser
 with no native shell, a client `Http` call) delivers its `Err` to the Msg you

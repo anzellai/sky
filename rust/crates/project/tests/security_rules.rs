@@ -600,6 +600,25 @@ settings =
     check("egress", &src);
 }
 
+/// `withOriginsOnly` (strict mode, v0.35.8) anywhere in the program turns
+/// `sky/ssrf` off: a request whose URL is not built with `Http.atOrigin` is
+/// refused at run time, so request data cannot choose the host.
+#[test]
+fn origins_only_clears_ssrf() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    Http.get req.body
+        |> Task.map (\r -> Server.text "fetched")
+
+
+settings : Server.Settings
+settings =
+    Server.settings |> Server.withOriginsOnly"#,
+    );
+    check("origins-only", &src);
+}
+
 /// A Live app: `Ui.onInput SetPath` makes the payload page input; a message
 /// the server builds (`Saved`) is not.
 #[test]
@@ -836,6 +855,17 @@ const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
         "Sky.Core.Http.Origin",
         &["fromString"],
         "a string literal only: any other argument is the compile error [E2023]",
+    ),
+    (
+        "Sky.Core.WebSocket",
+        &[
+            "connectAtOrigin",
+            "connectAtOriginRaw",
+            "connectAtOriginWith",
+            "connectAtOriginWithRaw",
+        ],
+        "a path segment of a fixed Origin, each encoded, as Http.atOrigin; the runtime \
+         refuses a socket whose URL leaves its origin",
     ),
     (
         "Std.Db",

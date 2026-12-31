@@ -100,6 +100,18 @@ type AppSecurity struct {
 	// does (http_egress.go). The env var may only turn it on as well.
 	PublicEgress bool
 
+	// OriginsOnly: App.withOriginsOnly / Live.withOriginsOnly /
+	// Server.withOriginsOnly (v0.35.8). Strict mode: outbound HTTP refuses
+	// every request a program builds that is not built with Http.atOrigin,
+	// as SKY_HTTP_EGRESS=origins does (http_egress.go). The env var may only
+	// turn it on as well.
+	OriginsOnly bool
+
+	// LatestRpc: App.withLatestRpc (v0.35.8, #561). The Msg constructors whose
+	// server RPC is latest-wins: a newer call of the same Msg from the same
+	// page cancels the older one (spa_rpc_latest.go).
+	LatestRpc []string
+
 	// ServerTimeouts: App.withServerTimeouts / Live.withServerTimeouts /
 	// Server.withServerTimeouts, in milliseconds, each 1000 or more. The
 	// SKY_HTTP_*_TIMEOUT env may only shorten them (server_timeouts.go).
@@ -123,6 +135,7 @@ func (s AppSecurity) clone() AppSecurity {
 	c.PublicRpc = append([]string(nil), s.PublicRpc...)
 	c.ClientInput = append([]string(nil), s.ClientInput...)
 	c.ConsoleOperators = append([]string(nil), s.ConsoleOperators...)
+	c.LatestRpc = append([]string(nil), s.LatestRpc...)
 	return c
 }
 
@@ -136,6 +149,8 @@ var (
 	// egressPublicOn mirrors AppSecurity.PublicEgress for the outbound
 	// dialer (http_egress.go), which reads it on every request.
 	egressPublicOn atomic.Bool
+	// egressOriginsOnlyOn mirrors AppSecurity.OriginsOnly (strict mode).
+	egressOriginsOnlyOn atomic.Bool
 )
 
 // AppSecurityConfig returns the process-wide settings (a copy).
@@ -152,6 +167,8 @@ func setAppSecurity(s AppSecurity) {
 	appSecurity = s.clone()
 	sessionStateOn.Store(s.SessionState)
 	egressPublicOn.Store(s.PublicEgress)
+	egressOriginsOnlyOn.Store(s.OriginsOnly)
+	spaLatestRpcSet(s.LatestRpc)
 	hook := appSecurityInstalled
 	appSecurityMu.Unlock()
 	// App.withRecursionLimit raises the stack byte budget (stack_guard.go).
@@ -196,6 +213,8 @@ var securityBuilder = map[string]string{
 	"recursionLimit":     "withRecursionLimit",
 	"sessionState":       "withSessionState",
 	"publicEgress":       "withPublicEgress",
+	"originsOnly":        "withOriginsOnly",
+	"latestRpc":          "withLatestRpc",
 	"serverTimeouts":     "withServerTimeouts",
 }
 
@@ -304,6 +323,19 @@ func parseAppSecurity(pairs []securityPair) (AppSecurity, error) {
 				return AppSecurity{}, fail("not a public egress setting: " + strconv.Quote(p.value))
 			}
 			s.PublicEgress = true
+		case "latestRpc":
+			list := securityList(p.value)
+			for _, n := range list {
+				if !validSkyName(n) || n[0] < 'A' || n[0] > 'Z' {
+					return AppSecurity{}, fail("not a Msg constructor name: " + strconv.Quote(n))
+				}
+			}
+			s.LatestRpc = list
+		case "originsOnly":
+			if p.value != "on" {
+				return AppSecurity{}, fail("not an origins-only setting: " + strconv.Quote(p.value))
+			}
+			s.OriginsOnly = true
 		case "serverTimeouts":
 			parts := strings.Fields(p.value)
 			if len(parts) != 4 {

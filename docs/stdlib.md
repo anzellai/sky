@@ -1193,7 +1193,12 @@ app has `App.withPublicEgress` (every request of the process; also
 `Live.withPublicEgress` and `Server.withPublicEgress`), or the operator set
 `SKY_HTTP_EGRESS=public` (which can only turn the check on).
 `Http.allowPrivate` keeps them open for one request under the builder or the
-variable. A refusal is `PermissionDenied` with the domain failure
+variable. Strict mode (v0.35.8): `App.withOriginsOnly` (also
+`Live.withOriginsOnly`, `Server.withOriginsOnly`), or the operator's
+`SKY_HTTP_EGRESS=origins`, refuses every request that is not built with
+`Http.atOrigin` from an `Origin`, before it is sent. A socket uses
+`WebSocket.connectAtOrigin origin segments` (or `connectAtOriginWith`, with a
+`WebSocketCfg`). The stdlib's own calls pass. A refusal is `PermissionDenied` with the domain failure
 `"http"` / `"EgressRefused"`. A redirect to another origin drops
 `Authorization`, `Cookie`, `Proxy-Authorization` and the headers `withBearer`
 and `withApiKey` set. Use `publicOnly` for a URL a user gives you:

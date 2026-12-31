@@ -20,6 +20,9 @@ module Main exposing (main)
 import Sky.Core.Prelude exposing (..)
 import Sky.Core.System as System
 import Sky.Core.Http as Http
+import Sky.Core.Http.Origin as Origin
+import Sky.Core.List as List
+import Sky.Core.String as String
 import Sky.Core.Json.Decode as Decode
 import Sky.Core.Json.Decode.Pipeline as Pipeline
 import Sky.Core.Task as Task
@@ -851,14 +854,56 @@ tabFetches model tab =
 -- failed, the error landed in lastError (which nothing rendered), and the
 -- console showed its empty start model for ever. A non-200 answer is now a
 -- named error, and View renders lastError.
+--
+-- The request is built from the host app's origin (Http.atOrigin), so it
+-- passes strict mode (App.withOriginsOnly) in the host process.
 apiGet : String -> String -> Decode.Decoder a -> Task Error a
 apiGet parent path decoder =
-    Http.defaultRequest (parent ++ path)
+    apiRequest parent path
         |> Http.withBearer (Secret.fromEnv "SKY_CONSOLE_INTERNAL_TOKEN")
         |> Http.withFollowRedirects False
         |> Http.withTimeout 5000
         |> Http.request
         |> Task.andThenResult (\resp -> decodeApiResponse path decoder resp)
+
+
+-- `apiRequest parent "/_sky/console/api/logs?limit=200"`: the host's origin,
+-- the path segments, then the query as the caller encoded it. The query
+-- leaves the origin as it is, which the runtime checks. The origin is
+-- SKY_PARENT_URL, the variable `parent` was read from (the host sets it to
+-- its own loopback address before the console runs). A standalone run has
+-- no parent, and its request fails as before.
+apiRequest : String -> String -> Http.HttpRequest
+apiRequest parent path =
+    if parent == "" then
+        Http.defaultRequest path
+
+    else
+        apiRequestAt path
+
+
+parentOrigin : Origin.Origin
+parentOrigin =
+    Origin.fromEnvOr
+        "SKY_PARENT_URL"
+        (Origin.fromString "http://127.0.0.1:8000")
+
+
+apiRequestAt : String -> Http.HttpRequest
+apiRequestAt path =
+    let
+        parts = String.split "?" path
+        pathPart = List.head parts |> Maybe.withDefault ""
+        query = String.join "?" (List.drop 1 parts)
+        segments =
+            String.split "/" pathPart |> List.filter (\seg -> seg /= "")
+        req = Http.atOrigin parentOrigin segments
+    in
+        if query == "" then
+            req
+
+        else
+            { req | url = req.url ++ "?" ++ query }
 
 
 decodeApiResponse : String -> Decode.Decoder a -> Http.HttpResponse -> Result Error a

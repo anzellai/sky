@@ -718,6 +718,9 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     // v0.33.0: the stdlib-only metadata path (Std.Ai.Cloud.Google,
     // Std.Ai.Store). No `Sky.Core.Http` name exposes it.
     ("Egress", "requestMetadata", "rt.Egress_requestMetadata"),
+    // v0.35.8 (#552): the stdlib-only path that strict mode
+    // (App.withOriginsOnly) lets through.
+    ("Egress", "requestStdlib", "rt.Egress_requestStdlib"),
     ("Http", "parseQuery", "rt.Http_parseQuery"),
     ("Path", "join", "rt.Path_join"),
     ("Path", "dir", "rt.Path_dir"),
@@ -792,6 +795,8 @@ static KERNEL_TABLE: &[(&str, &str, &str)] = &[
     ("ServerStream", "withContentType", "rt.ServerStream_withContentType"),
     ("WebSocket", "connect", "rt.WebSocket_connect"),
     ("WebSocket", "connectWith", "rt.WebSocket_connectWith"),
+    ("WebSocket", "connectAtOrigin", "rt.WebSocket_connectAtOrigin"),
+    ("WebSocket", "connectAtOriginWith", "rt.WebSocket_connectAtOriginWith"),
     ("WebSocket", "send", "rt.WebSocket_send"),
     ("WebSocket", "sendBinary", "rt.WebSocket_sendBinary"),
     ("WebSocket", "close", "rt.WebSocket_close"),

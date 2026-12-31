@@ -93,6 +93,7 @@ module Std.Spa exposing
     , withPersistSeedFields
     , withPersistExcludeFields
     , withHoldFree
+    , withLatestRpcNames
     , getJson
     , postJson
     , rpc
@@ -351,6 +352,15 @@ withPersistExcludeFields =
 withHoldFree : List String -> AppConfig model msg -> AppConfig model msg
 withHoldFree =
     Ffi.kernel "Spa_withHoldFree"
+
+
+-- | The client half of `App.withLatestRpc` (v0.35.8): the Msgs whose older
+-- server RPC answer the client drops when a newer one of the same Msg has
+-- started. The auto-split writes this from `App.withLatestRpc`; write that
+-- builder, not this one.
+withLatestRpcNames : List String -> AppConfig model msg -> AppConfig model msg
+withLatestRpcNames =
+    Ffi.kernel "Spa_withLatestRpcNames"
 
 
 -- | `getJson codec url toMsg` — GET `url` from the stateless backend and decode

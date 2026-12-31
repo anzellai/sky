@@ -66,6 +66,7 @@ import (
 
 	"io"
 	"net/http"
+	neturl "net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -449,7 +450,7 @@ func (sh *wsHandle) runReader() {
 func WebSocket_connect(urlArg any) any {
 	url := fmt.Sprintf("%v", stackShallow(urlArg))
 	return func() any {
-		return doWebSocketConnect(url, nil, nil, wsDefaultDialTimeout, wsDefaultPingInterval)
+		return wsConnectChecked(url, nil, egressPolicy{}, wsDefaultDialTimeout, wsDefaultPingInterval)
 	}
 }
 
@@ -475,8 +476,65 @@ func WebSocket_connectWith(cfgArg any) any {
 	}
 	headers := wsHeaderListToHttp(headersV)
 	return func() any {
-		return doWebSocketConnect(url, headers, nil, timeout, ping)
+		return wsConnectChecked(url, headers, egressPolicy{}, timeout, ping)
 	}
+}
+
+// WebSocket_connectAtOrigin implements (v0.35.8, #552):
+//
+//	Sky.Core.WebSocket.connectAtOrigin : Origin -> List String -> Task Error Int
+//
+// The socket's URL is the origin and the path segments, each percent-encoded,
+// as Http.atOrigin builds it. An https origin dials wss, an http origin ws.
+// The origin is checked as for an Http.atOrigin request (no "." or ".."
+// segment, no redirect to another origin), and strict mode
+// (App.withOriginsOnly) lets it through.
+func WebSocket_connectAtOrigin(originArg, segmentsArg any) any {
+	o := asOrigin(originArg)
+	url := AsString(Origin_url(o, segmentsArg))
+	return func() any {
+		return wsConnectChecked(url, nil, egressPolicy{origin: &o}, wsDefaultDialTimeout, wsDefaultPingInterval)
+	}
+}
+
+// WebSocket_connectAtOriginWith is connectAtOrigin with the headers, timeout
+// and ping interval of a WebSocketCfg; the cfg's url is not used.
+func WebSocket_connectAtOriginWith(originArg, segmentsArg, cfgArg any) any {
+	o := asOrigin(originArg)
+	url := AsString(Origin_url(o, segmentsArg))
+	timeout := wsDefaultDialTimeout
+	if t := AsInt(recordField(cfgArg, "Timeout", "timeout")); t > 0 {
+		timeout = time.Duration(t) * time.Millisecond
+	}
+	ping := wsDefaultPingInterval
+	if p := AsInt(recordField(cfgArg, "PingInterval", "pingInterval")); p > 0 {
+		ping = time.Duration(p) * time.Millisecond
+	}
+	headers := wsHeaderListToHttp(recordField(cfgArg, "Headers", "headers"))
+	return func() any {
+		return wsConnectChecked(url, headers, egressPolicy{origin: &o}, timeout, ping)
+	}
+}
+
+// wsConnectChecked applies the origin check of a WebSocket.connectAtOrigin
+// socket and the strict-mode check (App.withOriginsOnly) before the dial.
+// An invalid origin builds an empty URL; the origin check names the reason.
+func wsConnectChecked(url string, headers http.Header, p egressPolicy, dialTimeout, ping time.Duration) any {
+	StackGuard()
+	if err := egressOriginRefusalOf(p, url); err != nil {
+		return egressRefusalErr("WebSocket.connect", err)
+	}
+	if err := egressStrictRefusalOf(p, url); err != nil {
+		return egressRefusalErr("WebSocket.connect", err)
+	}
+	if p.origin != nil {
+		if u, err := neturl.Parse(url); err == nil {
+			if err := egressOriginHeaderRefusal(p, u, headers); err != nil {
+				return egressRefusalErr("WebSocket.connect", err)
+			}
+		}
+	}
+	return doWebSocketConnectPolicy(url, headers, nil, dialTimeout, ping, p)
 }
 
 // wsEgressClient is the shared WebSocket handshake client.
@@ -492,12 +550,20 @@ var wsEgressClient = sync.OnceValue(func() *http.Client {
 // outlives the deadline: each Task read stops at its own reader's deadline
 // (websocket_task.go).
 func doWebSocketConnect(url string, headers http.Header, tlsCfg *tls.Config, dialTimeout, pingInterval time.Duration) any {
+	return doWebSocketConnectPolicy(url, headers, tlsCfg, dialTimeout, pingInterval, egressPolicy{})
+}
+
+// doWebSocketConnectPolicy is doWebSocketConnect with the request's egress
+// policy in the dial context: the transport and the redirect check read it
+// (an Http.atOrigin-style origin, strict mode).
+func doWebSocketConnectPolicy(url string, headers http.Header, tlsCfg *tls.Config, dialTimeout, pingInterval time.Duration, pol egressPolicy) any {
 	StackGuard()
 	if r := skyDeadlineRefusal("WebSocket.connect"); r != nil {
 		return r
 	}
 	dialCtx, cancelDial := skyCallContext(dialTimeout)
 	defer cancelDial()
+	dialCtx = withEgressPolicy(dialCtx, pol)
 	// The handshake dials through skyDialer and follows redirects through
 	// skyCheckRedirect (http_egress.go): a metadata address is refused, and
 	// SKY_HTTP_EGRESS=public applies, as for Http. coder/websocket needs a

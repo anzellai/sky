@@ -128,6 +128,12 @@ type spaSched struct {
 	// writes no model field that the hold's result, the hold's follow-up arms
 	// or `subscriptions` read or write. Empty: every Msg waits (the default).
 	holdFree map[string]map[string]bool
+	// latest names the Msgs whose server RPC is latest-wins
+	// (App.withLatestRpc, spa_rpc_latest.go); latestRid is the newest rid of
+	// each. An older RPC of the same Msg is superseded: its answer is
+	// dropped. Empty: every answer is applied (the default).
+	latest    map[string]bool
+	latestRid map[string]string
 	// drainWaits is true while a drain waits in the client's serializer
 	// (spaDispatchThrough, spa_after_idle.go) for the entry that runs now.
 	drainWaits bool
@@ -200,6 +206,42 @@ func (s *spaSched) holdFreeNow(msg any) bool {
 // entry (an empty side, a second "|", a pair without exactly two names) is
 // ignored, which only keeps that Msg waiting. spa_partition::hold_free_allowed
 // is the same reading in the compiler's tests.
+// setLatest installs the App.withLatestRpc list (cfg "LatestRpc").
+func (s *spaSched) setLatest(names []string) {
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if s.latest == nil {
+			s.latest = map[string]bool{}
+			s.latestRid = map[string]string{}
+		}
+		s.latest[n] = true
+	}
+}
+
+// superseded reports whether a newer RPC of j's latest-wins Msg was issued.
+func (s *spaSched) superseded(j *spaRpcJob) bool {
+	return j.name != "" && s.latest[j.name] && s.latestRid[j.name] != j.rid
+}
+
+// drop settles a superseded RPC without its answer: the in-flight, tick,
+// scroll and hold bookkeeping runs as in settleWithDOM, and no Msg is queued.
+func (s *spaSched) drop(j *spaRpcJob, run func(any)) {
+	if _, live := s.inflight[j.rid]; live && j.tick > 0 {
+		s.tickNetEnd(j.tick)
+	}
+	delete(s.inflight, j.rid)
+	delete(s.scrollNetworkHolds, j.rid)
+	if len(s.scrollNetworkHolds) == 0 {
+		s.scrollNetworkHolds = nil
+	}
+	if s.hold == j {
+		s.hold = nil
+	}
+	s.drain(run)
+}
+
 func (s *spaSched) setHoldFree(entries []string) {
 	for _, e := range entries {
 		var holds, inputs []string
@@ -348,6 +390,9 @@ func (s *spaSched) issue(mk, toMsg any, hold bool) *spaRpcJob {
 		s.tickNetBegin(j.tick)
 	}
 	s.inflight[j.rid] = j
+	if j.name != "" && s.latest[j.name] {
+		s.latestRid[j.name] = j.rid
+	}
 	if hold && s.hold == nil {
 		s.hold = j
 	}
@@ -407,6 +452,13 @@ func (s *spaSched) settle(j *spaRpcJob, resultMsg any, run func(any)) {
 // Only successful RPC results may await a returned scroll. Failed RPCs release
 // their hold normally, including errors with an application-level handler.
 func (s *spaSched) settleWithDOM(j *spaRpcJob, resultMsg any, run func(any), success bool) {
+	if s.superseded(j) {
+		s.drop(j, run)
+		return
+	}
+	if j.name != "" && s.latestRid[j.name] == j.rid {
+		delete(s.latestRid, j.name)
+	}
 	if _, live := s.inflight[j.rid]; live && j.tick > 0 {
 		s.tickNetEnd(j.tick)
 	}
@@ -438,6 +490,10 @@ func (s *spaSched) settleWithDOM(j *spaRpcJob, resultMsg any, run func(any), suc
 // network failure the Retry overlay will re-send). A hold RPC's report runs
 // ahead of the Msgs it holds, so the app can show the failure; the hold stays.
 func (s *spaSched) report(j *spaRpcJob, errMsg any, run func(any)) {
+	if s.superseded(j) {
+		s.drop(j, run)
+		return
+	}
 	if s.hold == j || j.domHold {
 		// Retry is not terminal: preserve the original hold until this same rid
 		// succeeds or settles terminally, rather than letting Next overtake it.

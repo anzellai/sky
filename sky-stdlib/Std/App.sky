@@ -110,6 +110,8 @@ module Std.App exposing
     , withMaxSessions
     , withRecursionLimit
     , withPublicEgress
+    , withOriginsOnly
+    , withLatestRpc
     , withServerTimeouts
     , DurableWiring
     , baseDefaults
@@ -1860,6 +1862,48 @@ withPublicEgress appVal =
     withSecurity_ "publicEgress" "on" appVal
 
 
+-- | Strict mode (v0.35.8): refuse every outbound request the program builds
+-- that is not built with `Http.atOrigin` from an `Origin` (a socket:
+-- `WebSocket.connectAtOrigin`). A plain `Http.get url`, `Http.request` of a
+-- `defaultRequest`, `Http.Stream.open` or `WebSocket.connect` fails with the
+-- `"http"` / `"EgressRefused"` failure (`PermissionDenied`) and is never
+-- sent. Use it so every host the app calls comes from configuration
+-- (`Origin.fromEnv`), never from a string built in code or from user data.
+--
+--     app |> App.withOriginsOnly
+--
+-- The stdlib's own calls (remote `Std.Ai` slots, `Std.Ai.Store`,
+-- `Std.Ai.Cloud.Google`, `Std.Email`'s providers) and the targets the
+-- operator configures (a telemetry collector, the console hub) are not
+-- affected. It does not turn on `App.withPublicEgress`: an origin on your
+-- own network still works, and the two combine. The operator's
+-- `SKY_HTTP_EGRESS=origins` turns the same check on, and never turns off
+-- what this builder set. A Sky.Spa client's requests run in the browser,
+-- where the page's `connect-src` decides.
+withOriginsOnly : App fallback seed page model msg key -> App fallback seed page model msg key
+withOriginsOnly appVal =
+    withSecurity_ "originsOnly" "on" appVal
+
+
+-- | Latest-wins server calls for the listed Msgs of a Sky.Spa app (v0.35.8).
+-- When a newer server RPC of a listed Msg starts from the same page, the
+-- older one is cancelled: the client drops its answer, and on the server its
+-- outbound HTTP stops, a call it has not sent yet is refused, and its database
+-- statement stops. Use it for a Msg sent often whose older answers are
+-- useless, such as a search box that sends one call per keystroke.
+--
+--     app |> App.withLatestRpc [ "SearchChanged" ]
+--
+-- Name only a Msg whose server arm may stop part way: a read or a search. A
+-- cancelled arm stops at its next outbound call or statement, so a write it
+-- already made stays made. A Msg not listed runs every call to the end (the
+-- default). Sky.Live runs the events of a session one at a time and ignores
+-- the list.
+withLatestRpc : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
+withLatestRpc names appVal =
+    withSecurity_ "latestRpc" (String.join "\n" names) appVal
+
+
 -- | The server's timeouts, in milliseconds: `readHeader` (the time a client
 -- has to send the request headers: the slow-header, or Slowloris, guard),
 -- `read` (the whole request), `write` (the whole response) and `idle` (how
@@ -3068,7 +3112,9 @@ waitForServer_ port attempts =
             -- the retry chain (the final give-up) must propagate, not re-enter
             -- the retry.
         in
-            Http.get ("http://localhost:" ++ String.fromInt port ++ "/")
+            requestStdlib_
+                (Http.defaultRequest
+                    ("http://localhost:" ++ String.fromInt port ++ "/"))
                 |> Task.map (\resp -> resp.status >= 200 && resp.status < 400)
                 |> Task.onError (\_ -> Task.succeed False)
                 |> Task.andThen
@@ -3109,3 +3155,11 @@ joinChildren children =
     String.join
         "\n"
         (List.filter (\line -> line /= "") (List.map elementToText children))
+
+
+-- The stdlib-only request path (`Http.request` that strict mode,
+-- `App.withOriginsOnly`, lets through; v0.35.8). A program cannot reach it:
+-- `Sky.Ffi` is stdlib-only. Private.
+requestStdlib_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestStdlib_ =
+    Ffi.kernel "Egress_requestStdlib"

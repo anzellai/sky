@@ -606,6 +606,13 @@ func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler
 					return
 				}
 				defer ticket.release()
+				// App.withLatestRpc: a newer call of the same Msg from the
+				// same page cancels this one (spa_rpc_latest_server.go).
+				if call := spaLatestBegin(req, rpcRoute); call != nil {
+					defer call.end()
+					defer call.enter()()
+					w = call.writer(w)
+				}
 				dispatchSkyHandlerAdmitted(w, req, handler, paramNames, ticket, routeRef{method: rpcMethod, pattern: rpcRoute, kind: kindRpc})
 			})
 			continue

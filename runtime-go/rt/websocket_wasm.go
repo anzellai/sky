@@ -83,6 +83,42 @@ func WebSocket_connectWith(cfgArg any) any {
 	}
 }
 
+// WebSocket_connectAtOrigin (v0.35.8): the browser form. The URL is the
+// origin and the segments; the page's Content-Security-Policy (connect-src)
+// decides where a browser socket may go.
+func WebSocket_connectAtOrigin(originArg, segmentsArg any) any {
+	o := asOrigin(originArg)
+	u := AsString(Origin_url(o, segmentsArg))
+	return func() any {
+		if u == "" {
+			return Err[any, any](ErrInvalidInput("websocket.connectAtOrigin: the origin is not valid: " + o.problem()))
+		}
+		return wsJsConnect(u, 30*time.Second)
+	}
+}
+
+// WebSocket_connectAtOriginWith is the browser form with a cfg: request
+// headers are refused, as for connectWith.
+func WebSocket_connectAtOriginWith(originArg, segmentsArg, cfgArg any) any {
+	o := asOrigin(originArg)
+	u := AsString(Origin_url(o, segmentsArg))
+	timeout := 30 * time.Second
+	if t := AsInt(recordField(cfgArg, "Timeout", "timeout")); t > 0 {
+		timeout = time.Duration(t) * time.Millisecond
+	}
+	headers := AsList(recordField(cfgArg, "Headers", "headers"))
+	return func() any {
+		if u == "" {
+			return Err[any, any](ErrInvalidInput("websocket.connectAtOrigin: the origin is not valid: " + o.problem()))
+		}
+		if len(headers) > 0 {
+			return Err[any, any](ErrInvalidInput("websocket.connectAtOriginWith: a browser WebSocket cannot send request headers; " +
+				"authenticate with the session cookie (the browser sends it) or a query parameter"))
+		}
+		return wsJsConnect(u, timeout)
+	}
+}
+
 // wsJsConnect opens the socket and waits for the handshake (or its failure,
 // or the timeout). It runs on the Task's goroutine, so the wait yields to the
 // browser event loop that delivers the socket's events.

@@ -1187,6 +1187,7 @@ fn assemble_and_emit_loaded(
                     "withPersistSeedFields",
                     "withPersistExcludeFields",
                     "withHoldFree",
+                    "withLatestRpcNames",
                     "withGuard",
                 ][..],
             ),

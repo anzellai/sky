@@ -97,7 +97,8 @@ pub const RULES: &[Rule] = &[
         help: "Build the request with `Http.atOrigin` from an `Origin` (config or literal: \
                `Origin.fromEnv \"API_URL\"`, `Origin.fromString \"https://api.example.com\"`); \
                for URLs that users supply, `Http.publicOnly` (or `App.withPublicEgress` for every \
-               request). Never let request data choose the variable of `Origin.fromEnv`.",
+               request). `App.withOriginsOnly` refuses every request not built with \
+               `Http.atOrigin`. Never let request data choose the variable of `Origin.fromEnv`.",
     },
     Rule {
         id: XSS,
@@ -718,12 +719,17 @@ pub const SANITISERS: &[(&str, &str)] = &[
     ("Std.Html", "escapeAttr"),
 ];
 
-/// Builders that refuse private addresses for every outbound request. When
-/// the program references one, `sky/ssrf` does not fire.
+/// Builders that close `sky/ssrf` for every outbound request: the public-only
+/// check (`withPublicEgress`) and strict mode (`withOriginsOnly`, v0.35.8,
+/// which refuses every request not built with `Http.atOrigin`). When the
+/// program references one, `sky/ssrf` does not fire.
 pub const PUBLIC_EGRESS: &[(&str, &str)] = &[
     ("Std.App", "withPublicEgress"),
     ("Std.Live", "withPublicEgress"),
     ("Sky.Http.Server", "withPublicEgress"),
+    ("Std.App", "withOriginsOnly"),
+    ("Std.Live", "withOriginsOnly"),
+    ("Sky.Http.Server", "withOriginsOnly"),
 ];
 
 /// `Http.publicOnly`: in the same definition as the sink, `sky/ssrf` does not

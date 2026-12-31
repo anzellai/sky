@@ -575,3 +575,63 @@ func TestSpaGuardedUpdate_RejectsLikeLive(t *testing.T) {
 		t.Fatalf("allowed Msg lost its Cmd: %+v", pair.V1)
 	}
 }
+
+// App.withLatestRpc (#561): a newer RPC of the same Msg supersedes the older
+// one, whose answer (or error) is dropped, in either answer order. A Msg not
+// in the list keeps every answer (the default).
+func TestSpaSched_LatestRpcDropsTheOlderAnswer(t *testing.T) {
+	issueAs := func(s *spaSched, name string, hold bool) *spaRpcJob {
+		s.curMsg = SkyADT{SkyName: name}
+		defer func() { s.curMsg = nil }()
+		return s.issue(nil, nil, hold)
+	}
+	for _, order := range []string{"old-first", "new-first"} {
+		s := newSpaSched("l")
+		s.setLatest([]string{"Search"})
+		var got []string
+		run := func(m any) { got = append(got, m.(string)) }
+		j1 := issueAs(s, "Search", false)
+		j2 := issueAs(s, "Search", false)
+		other := issueAs(s, "Save", false)
+		if order == "old-first" {
+			s.settle(j1, "r1", run)
+			s.settle(j2, "r2", run)
+		} else {
+			s.settle(j2, "r2", run)
+			s.settle(j1, "r1", run)
+		}
+		s.settle(other, "saved", run)
+		if want := []string{"r2", "saved"}; !reflect.DeepEqual(got, want) || s.pending() {
+			t.Fatalf("%s: delivered %v, want %v (pending=%v)", order, got, want, s.pending())
+		}
+	}
+
+	// A superseded RPC's network error is dropped too, and nothing stays in
+	// flight for a retry. A superseded hold releases its hold.
+	s := newSpaSched("l")
+	s.setLatest([]string{"Search"})
+	var got []string
+	run := func(m any) { got = append(got, m.(string)) }
+	j1 := issueAs(s, "Search", true)
+	s.holdFree = map[string]map[string]bool{"Search": {"Search": true}}
+	j2 := issueAs(s, "Search", false)
+	s.report(j1, "net-error", run)
+	if s.held() || len(got) != 0 {
+		t.Fatalf("a superseded hold: held=%v delivered=%v", s.held(), got)
+	}
+	s.settle(j2, "r2", run)
+	if !reflect.DeepEqual(got, []string{"r2"}) || s.pending() {
+		t.Fatalf("delivered %v pending=%v", got, s.pending())
+	}
+
+	// The default: both answers are applied.
+	d := newSpaSched("d")
+	got = nil
+	a := issueAs(d, "Search", false)
+	b := issueAs(d, "Search", false)
+	d.settle(a, "r1", run)
+	d.settle(b, "r2", run)
+	if !reflect.DeepEqual(got, []string{"r1", "r2"}) {
+		t.Fatalf("default: delivered %v", got)
+	}
+}

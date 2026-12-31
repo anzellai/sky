@@ -2870,6 +2870,11 @@ struct AppFields {
     /// binding, the body limit of every `/_rpc/<Msg>` route whose Msg a
     /// `Ui.onFile` / `Ui.onImage` fills (spa_split.rs).
     max_upload: Option<String>,
+    /// `App.withLatestRpc [ … ]` (v0.35.8, #561): also carried into a
+    /// `spaLatestRpc_` binding the client config chain passes to
+    /// `Spa.withLatestRpcNames`, so the client drops an older answer of a
+    /// latest-wins Msg. The backend gets it as a security step.
+    latest_rpc: Option<String>,
     /// `App.withClientCrypto` — the typed opt-in that keeps end-to-end key
     /// material (Std.Crypto.Noise / Cpace / Kx / Sign / Kdf) in the wasm client.
     /// It takes no argument; the synthesis carries it as
@@ -2932,6 +2937,8 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
     "withMaxSessions",
     "withRecursionLimit",
     "withPublicEgress",
+    "withOriginsOnly",
+    "withLatestRpc",
     "withServerTimeouts",
     // #374: Std.Session state. The backend boot step and the request scope
     // come from the split (gen_backend); the builder itself sets the switch.
@@ -2940,7 +2947,7 @@ const SPA_CARRIED_BUILDERS: &[&str] = &[
 
 /// The `Std.App` security builders (v0.33.0). Each is carried verbatim into
 /// the backend's `App.applySecurity` boot step ([`AppFields::security_steps`]).
-/// `withRpcErrorDetail` and `withPublicEgress` take no argument besides the
+/// `withRpcErrorDetail`, `withPublicEgress` and `withOriginsOnly` take no argument besides the
 /// app; the others take one.
 const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withMaxBody",
@@ -2961,6 +2968,8 @@ const SPA_SECURITY_BUILDERS: &[&str] = &[
     "withMaxSessions",
     "withRecursionLimit",
     "withPublicEgress",
+    "withOriginsOnly",
+    "withLatestRpc",
     "withServerTimeouts",
     "withSessionState",
 ];
@@ -3052,6 +3061,7 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
     let mut persist_exclude: Option<String> = None;
     let mut security_steps: Vec<String> = Vec::new();
     let mut max_upload: Option<String> = None;
+    let mut latest_rpc: Option<String> = None;
     let mut client_crypto = false;
     let mut dropped_builders: Vec<String> = Vec::new();
     for step in &value.steps {
@@ -3076,7 +3086,7 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
             client_crypto = true;
             continue;
         }
-        if name == "withRpcErrorDetail" || name == "withPublicEgress" {
+        if name == "withRpcErrorDetail" || name == "withPublicEgress" || name == "withOriginsOnly" {
             // The security builders that take no argument besides the app.
             if step.arity != 0 {
                 return Err(format!(
@@ -3141,6 +3151,9 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
                 if n == "withMaxUpload" {
                     max_upload = Some(placed.clone());
                 }
+                if n == "withLatestRpc" {
+                    latest_rpc = Some(placed.clone());
+                }
                 security_steps.push(format!("{q}.{n} {placed}"));
             }
             _ => unreachable!("carried builder list and match disagree: {name}"),
@@ -3167,6 +3180,7 @@ fn extract_app_fields(src: &str) -> Result<AppFields, String> {
         persist_exclude,
         security_steps,
         max_upload,
+        latest_rpc,
         client_crypto,
         dropped_builders,
         hoisted,
@@ -4072,13 +4086,21 @@ fn synthesize_spa_source(src: &str, quiet: bool) -> Result<String, String> {
         b.push_str("\n\n\n");
         b
     };
-    let (persist_exclude_binding, persist_exclude_line) = match &fields.persist_exclude {
+    let (mut persist_exclude_binding, mut persist_exclude_line) = match &fields.persist_exclude {
         Some(f) => (
             format!("spaPersistExclude_ =\n    {f}\n\n\n"),
             "\n            |> Spa.withPersistExcludeFields spaPersistExclude_".to_string(),
         ),
         None => (String::new(), String::new()),
     };
+    // `App.withLatestRpc`: the client half (spa_rpcqueue.go drops an older
+    // answer of a listed Msg).
+    if let Some(l) = &fields.latest_rpc {
+        persist_exclude_binding.push_str(&format!(
+            "spaLatestRpc_ : List String\nspaLatestRpc_ =\n    {l}\n\n\n"
+        ));
+        persist_exclude_line.push_str("\n            |> Spa.withLatestRpcNames spaLatestRpc_");
+    }
     // `App.withMaxUpload`: the body limit of each upload Msg's `/_rpc` route
     // (spa_split.rs reads the binding by name).
     let max_upload_binding = match &fields.max_upload {
@@ -22221,6 +22243,25 @@ mod tests {
     // `App.withPersistExclude` reaches the client config as
     // `Spa.withPersistExcludeFields`. Before, both builders failed the client
     // build as unknown.
+    // v0.35.8 (#561): `App.withLatestRpc` reaches the backend (a security
+    // step) and the client config (`Spa.withLatestRpcNames`).
+    #[test]
+    fn std_app_latest_rpc_reaches_backend_and_client() {
+        let out = synth_ok(&sa_src(
+            "appDef =\n    App.app { init = init, update = update, view = view, subscriptions = subs }\n        |> App.withNotFound ()\n        |> App.withLatestRpc [ \"Search\" ]\n        |> App.withOriginsOnly\n\n\n\
+             main =\n    App.run appDef\n",
+        ));
+        assert!(
+            out.contains("App.withLatestRpc") && out.contains("App.withOriginsOnly"),
+            "the builders must reach the backend's applySecurity:\n{out}"
+        );
+        assert!(
+            out.contains("spaLatestRpc_ : List String\nspaLatestRpc_ =")
+                && out.contains("|> Spa.withLatestRpcNames spaLatestRpc_"),
+            "withLatestRpc must reach the client config:\n{out}"
+        );
+    }
+
     #[test]
     fn std_app_session_lifetime_and_persist_exclude_are_carried() {
         let out = synth_ok(&sa_src(
