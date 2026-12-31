@@ -970,7 +970,9 @@ fn sh(root: &Path, script: &str, args: &[String]) -> Result<Sh, String> {
 /// **1075 since the v0.34.4 `let_tail_loop` stratum** (+16, Family L:
 /// 4 `ltl_site` x 2 `ltl_capture` x 2 `ltl_annot`). A `let`-bound tail loop
 /// of 10000000 steps ended in RecursionLimit; see `corpus/lang_shapes.rs`.
-pub const CORPUS_EXPECTED: u64 = 1075;
+/// **1077 since v0.35.6** (+2, Family S: the `origin` surface, its
+/// `nominal` and `empty` edges; `corpus/stdlib.rs` `origin_battery`).
+pub const CORPUS_EXPECTED: u64 = 1077;
 /// The subset that is BUILT AND RUN. Split from [`CORPUS_EXPECTED`] when R and E
 /// landed: the `corpus` gate runs only the behavioural cases (an ill-typed
 /// family-R program has no binary to run, and a family-E verdict is a property of
@@ -1089,7 +1091,9 @@ pub const CORPUS_EXPECTED: u64 = 1075;
 ///
 /// **857 since the v0.34.4 `let_tail_loop` stratum** (+16, every one built
 /// and run; the same +16 as `CORPUS_EXPECTED`).
-pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 857;
+/// **859 since v0.35.6** (+2, the `origin` surface of Family S, built and
+/// run; the same +2 as `CORPUS_EXPECTED`).
+pub const CORPUS_BEHAVIOURAL_EXPECTED: u64 = 859;
 /// Family R: 135 cases × 2 checks (the rejection carries its declared code; the
 /// twin compiles). Both are counted because both can fail independently — a
 /// rejection for the wrong reason and a broken twin are different defects.
@@ -3614,7 +3618,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// RFC 7515 A.3 vector, a round trip, alg confusion, wrong shapes).
 /// 1552 + 4 = 1556: v0.34.5 `tests/Sky/Core/SystemExecutableTest`
 /// (`System.executable`: a path, absolute, an existing file, stable).
-pub const SKY_SUITES_EXPECTED: u64 = 1556;
+/// 1556 + 8 = 1564: v0.35.6 `tests/Core/Http/OriginTest` (the canonical
+/// text of a literal origin, the `Http.atOrigin` URL, `Http.withQuery`).
+pub const SKY_SUITES_EXPECTED: u64 = 1564;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.
@@ -4199,7 +4205,9 @@ pub fn lsp(ctx: &GateCtx) -> GateOutcome {
 /// 2026-12-04 (`surfaces_total` 212 -> 213): `stdlib.Std.Session`.
 /// 217 -> 220 in v0.34.0 (`surfaces_total` 213 -> 216): `stdlib.Std.Audit`,
 /// `stdlib.Std.Auth.Totp` and `stdlib.Std.Auth.Passkey` (#410, #411).
-pub const COVERAGE_LEDGER_EXPECTED: u64 = 220;
+/// 220 -> 221 in v0.35.6 (`surfaces_total` 216 -> 217):
+/// `stdlib.Sky.Core.Http.Origin`.
+pub const COVERAGE_LEDGER_EXPECTED: u64 = 221;
 
 /// `xtask coverage-ledger --check`, run in-process.
 ///
@@ -4266,7 +4274,7 @@ pub const KERNEL_MEMBERS_EXPECTED: u64 = 116;
 /// `sky-stdlib/Std/Office/Xlsx.sky` and `Std/Office/Docx.sky`. 402 -> 403:
 /// `sky-stdlib/Std/Image/Canvas.sky`. 403 -> 401: `examples/simple` and
 /// `examples/test_pkg` removed in the v0.29.0 repo tidy.
-pub const FMT_CLEAN_EXPECTED: u64 = 418; // 415 -> 418 in v0.34.0 (measured 2026-12-11): sky-stdlib/Std/Audit.sky, Std/Auth/Totp.sky, Std/Auth/Passkey.sky; 414 -> 415 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.33.0 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
+pub const FMT_CLEAN_EXPECTED: u64 = 419; // 418 -> 419 in v0.35.6: sky-stdlib/Sky/Core/Http/Origin.sky; 415 -> 418 in v0.34.0 (measured 2026-12-11): sky-stdlib/Std/Audit.sky, Std/Auth/Totp.sky, Std/Auth/Passkey.sky; 414 -> 415 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Session.sky; 413 -> 414 in v0.33.0 (measured 2026-12-04): sky-stdlib/Std/Crypto/Kx/Hybrid.sky; 411 -> 413 in v0.33.0 (measured 2026-12-03): sky-stdlib/Std/Csp.sky, Std/Hsts.sky; 407 -> 411 in v0.31.0: sky-stdlib/Std/I18n.sky, Std/I18n/Format.sky, Std/Html/Document.sky, examples/78-i18n-booking/src/Main.sky; 405 -> 407 in v0.30.0, measured by the `fmt-clean` gate: sky-stdlib/Std/Admission.sky and Std/Breaker.sky; 401 -> 405: examples/77-demo-expenses (three src modules, one tests suite)
 
 /// Every tracked `.sky` file in scope is already `sky fmt`-clean.
 pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
@@ -4290,8 +4298,10 @@ pub fn fmt_clean(ctx: &GateCtx) -> GateOutcome {
 /// typed twins. 419 since 2026-12-26 (v0.34.5, measured by the gate: 171
 /// kernels, 342 cases, 77 twins): `Crypto.ecdsaP256Sign` and
 /// `Crypto.ecdsaP256Verify` (#376) are pure first-order kernels the gate
-/// calls (+2 cases each).
-pub const KERNEL_SHAPE_EXPECTED: u64 = 419;
+/// calls (+2 cases each). 421 since v0.35.6 (measured by the gate: 172
+/// kernels, 344 cases, 77 twins): a pure `Sky.Core.Http.Origin` kernel the
+/// gate calls (+2 cases).
+pub const KERNEL_SHAPE_EXPECTED: u64 = 421;
 
 /// Every stdlib kernel returns what its annotation says.
 pub fn kernel_shape(ctx: &GateCtx) -> GateOutcome {

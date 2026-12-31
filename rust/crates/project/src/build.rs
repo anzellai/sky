@@ -1109,6 +1109,28 @@ fn assemble_and_emit_loaded(
                 .collect();
         }
     }
+    // The `Origin.fromEnv "<literal>"` variables `main` checks at start-up
+    // (origin_env.rs), in the modules the entry reaches. Never in a client
+    // half of a Sky.Spa split or a wasm build: a browser has no environment.
+    {
+        let generated = is_spa_generated_project(example_dir);
+        if !generated || spa_role(example_dir).as_deref() == Some("backend") {
+            let reached: std::collections::BTreeSet<String> = crate::ai_slots::reached_sources(
+                example_dir,
+                extra_dirs,
+                entry_module.unwrap_or("Main"),
+            )
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .collect();
+            let modules: Vec<base::ModuleId> = check_ids
+                .iter()
+                .copied()
+                .filter(|m| reached.contains(hir::SkyDb::module_name(&db, *m)))
+                .collect();
+            cfg.origin_envs = crate::origin_env::startup_names(&db, &check_ids, &modules);
+        }
+    }
     // The checked program, for a caller that does not build it (a Sky.Spa
     // split). Every gate above has run; the lowering below has not.
     if until == Until::Checked {

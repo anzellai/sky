@@ -666,6 +666,13 @@ const REGEX_LITERAL_TIP: &str = "write the pattern in RE2 syntax \
      is kept as it is (`\"\"\"\\d+\"\"\"`) and a literal `{{` is written `\\{{`; in a \
      plain string write each backslash twice (`\"\\\\d+\"`).";
 
+/// The `Try:` line of an `[E2023]`.
+const ORIGIN_LITERAL_TIP: &str = "write the origin as a string literal, \
+     `Origin.fromString \"https://api.example.com\"` (scheme, host and an optional port, \
+     no path), or read it from the environment with `Origin.fromEnv \"API_URL\"`. Give the \
+     path to `Http.atOrigin origin [ \"v1\", id ]`. For a URL that a user supplies, use \
+     `Http.defaultRequest url |> Http.publicOnly`.";
+
 /// Is `e` a reference to `Sky.Core.Regex.fromString` (through the kernel
 /// qualifier `Regex`, an import alias, or `exposing (fromString)`)?
 fn is_regex_from_string(e: &Expr, sky: &dyn hir::SkyDb) -> bool {
@@ -1626,6 +1633,28 @@ fn check_modules_with_world_reporting(
                         })
                         .unwrap_or_default(),
                     suggestion: Some(REGEX_LITERAL_TIP.to_string()),
+                });
+            }
+            // `[E2023]` — `Origin.fromString` takes a valid origin literal only
+            // (origin_literal.rs): an invalid literal, a computed argument or a
+            // reference passed as a value is refused, so the host of a request
+            // never comes from data. One walk of the bodies with `[E2014]`.
+            for r in crate::origin_literal::refused(body, sky) {
+                out.type_errors += 1;
+                out.diagnostics.push(Diagnostic {
+                    severity: Severity::Error,
+                    code: Code("E2023".to_string()),
+                    message: format!("{}. See docs/errors/E2023-invalid-origin.md", r.why),
+                    labels: body
+                        .expr_span(r.expr)
+                        .map(|sp| {
+                            vec![diagnostics::Label {
+                                span: trim_leading_ws(&module_src, sp),
+                                message: "invalid origin".into(),
+                            }]
+                        })
+                        .unwrap_or_default(),
+                    suggestion: Some(ORIGIN_LITERAL_TIP.to_string()),
                 });
             }
         }

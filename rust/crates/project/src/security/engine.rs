@@ -535,16 +535,20 @@ impl<'a> Engine<'a> {
             }
             Expr::Record(fields) => {
                 let mut t = Taint::new();
-                for (_, x) in fields.clone() {
-                    t.extend(self.eval(cx, x));
+                for (n, x) in fields.clone() {
+                    let ft = self.eval(cx, x);
+                    self.record_field_sink(cx, e, n.as_str(), &ft);
+                    t.extend(ft);
                 }
                 t
             }
             Expr::Update { base, fields } => {
                 let (base, fields) = (*base, fields.clone());
                 let mut t = self.eval(cx, base);
-                for (_, x) in fields {
-                    t.extend(self.eval(cx, x));
+                for (n, x) in fields {
+                    let ft = self.eval(cx, x);
+                    self.record_field_sink(cx, e, n.as_str(), &ft);
+                    t.extend(ft);
                 }
                 t
             }
@@ -843,6 +847,48 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Data `t` in field `field` of the record literal or update `e`: a sink
+    /// when the record has the shape of a catalogue record sink
+    /// (`{ req | url = x }`).
+    fn record_field_sink(&mut self, cx: &mut Cx, e: ExprId, field: &str, t: &Taint) {
+        if t.is_empty() {
+            return;
+        }
+        let Some(Ty::Record(ref fields, ref row)) = cx.types.expr(e) else {
+            return;
+        };
+        let open = row.is_some();
+        let sinks: Vec<catalogue::RecordSink> = self
+            .cat
+            .record_sinks
+            .iter()
+            .filter(|s| {
+                s.field == field
+                    && (s
+                        .shape
+                        .iter()
+                        .all(|f| fields.iter().any(|(n, _)| n.as_str() == *f))
+                        || (s.open_rows && open))
+            })
+            .copied()
+            .collect();
+        for s in sinks {
+            if s.rule == catalogue::SSRF && (self.public_egress || cx.public_only) {
+                continue;
+            }
+            let range = cx.body.expr_span(e).map(|x| x.range).unwrap_or((0, 0));
+            let site = Site {
+                rule: s.rule,
+                what: s.what,
+                callee: s.type_name.to_string(),
+                module: cx.module,
+                range,
+                def: cx.def,
+            };
+            self.reach(cx, &site, t, &Vec::new());
+        }
+    }
+
     fn stdlib_call(
         &mut self,
         cx: &mut Cx,
@@ -924,7 +970,10 @@ impl<'a> Engine<'a> {
             if t.is_empty() || !self.condition(cx, &s, args) {
                 continue;
             }
-            if s.rule == catalogue::SSRF && (self.public_egress || cx.public_only) {
+            if s.rule == catalogue::SSRF
+                && s.when != When::EvenWhenPublicOnly
+                && (self.public_egress || cx.public_only)
+            {
                 continue;
             }
             let range = body.expr_span(head).map(|x| x.range).unwrap_or((0, 0));
@@ -1059,6 +1108,7 @@ impl<'a> Engine<'a> {
                 .is_some_and(|l| is_shell(&l)),
             When::ShellCommandAt(i) => args.get(i).is_some_and(|a| self.shell_command(cx, *a, 0)),
             When::NotLocalPath => args.get(s.arg).is_none_or(|a| !local_path(cx, *a, 0)),
+            When::EvenWhenPublicOnly => true,
         }
     }
 
@@ -1303,7 +1353,7 @@ fn is_shell(lit: &str) -> bool {
 
 /// `(head, args)` of a call, with pipes and nested calls flattened:
 /// `x |> f a` is `f a x`, `f <| x` is `f x`, `(f a) b` is `f a b`.
-pub(super) fn flatten(body: &Body, e: ExprId) -> Option<(ExprId, Vec<ExprId>)> {
+pub(crate) fn flatten(body: &Body, e: ExprId) -> Option<(ExprId, Vec<ExprId>)> {
     match &body.exprs[e] {
         Expr::Call(f, args) => {
             let (head, mut all) = callee(body, *f);

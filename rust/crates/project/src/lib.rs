@@ -65,6 +65,7 @@ mod module_ownership;
 /// `sky doc --api openapi` — a valid OpenAPI 3.1 spec generated statically from
 /// the app's typed source, reusing the `diagram::wire` analysis.
 pub mod openapi;
+pub mod origin_env;
 /// `sky add ./path` — local path dependencies (Go modules and Sky packages).
 pub mod path_deps;
 /// `sky audit --posture` (#401): the builders, strings and app shape of the

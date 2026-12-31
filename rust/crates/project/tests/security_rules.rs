@@ -28,6 +28,8 @@ import Sky.Core.String as String
 import Sky.Core.Maybe as Maybe
 import Sky.Core.Dict as Dict
 import Sky.Core.Http as Http
+import Sky.Core.Http.Origin as Origin exposing (Origin)
+import Sky.Core.WebSocket as WebSocket
 import Sky.Core.File as File
 import Sky.Core.Path as Path
 import Sky.Core.Process as Process
@@ -485,6 +487,102 @@ handle db req =
     check("shell-builder", &src);
 }
 
+/// `Http.atOrigin` from an `Origin`: request data in a segment or a query is not
+/// `sky/ssrf`. Data that chooses the URL in another way is: `withUrl` after
+/// `Http.atOrigin`, a record update or a hand-written record of an `HttpRequest`
+/// or a `WebSocketCfg`, and the variable name of `Origin.fromEnv`, even with
+/// `Http.publicOnly` in the definition.
+#[test]
+fn origin_requests() {
+    let src = server(
+        r#"api : Origin
+api =
+    Origin.fromEnv "API_URL"
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        a = Http.atOrigin api [ "v1", req.body ] |> Http.withQuery [ ( "q", req.body ) ]
+        b = Http.atOrigin api [ "v1" ] |> Http.withUrl req.body -- expect sky/ssrf
+        c = { a | url = req.body } -- expect sky/ssrf
+        d = { method = "GET", url = req.body, body = "", headers = [], timeout = 1000, followRedirects = False, maxRedirects = 0, minRemaining = 0, egress = Http.defaultEgress } -- expect sky/ssrf
+        e = { url = req.body, headers = [], timeout = 1000, pingInterval = 1000 } -- expect sky/ssrf
+        f = WebSocket.defaultCfg "wss://a.example" |> (\w -> { w | url = req.body }) -- expect sky/ssrf
+        g = { a | body = req.body, method = "POST" }
+    in
+        Http.request a
+            |> Task.andThen (\_ -> Http.request b)
+            |> Task.andThen (\_ -> Http.request c)
+            |> Task.andThen (\_ -> Http.request d)
+            |> Task.andThen (\_ -> Http.request g)
+            |> Task.andThen (\_ -> Task.succeed (WebSocket.withHeaders [] e))
+            |> Task.andThen (\_ -> Task.succeed (WebSocket.withHeaders [] f))
+            |> Task.map (\_ -> Server.text "ok")
+
+
+setUrl u r =
+    { r | url = u } -- expect sky/ssrf
+
+
+setUrlTyped : String -> { r | url : String } -> { r | url : String }
+setUrlTyped u r =
+    { r | url = u } -- expect sky/ssrf
+
+
+viaHelper : Db -> Handler
+viaHelper db req =
+    Http.defaultRequest "https://ok.example/"
+        |> setUrl req.body
+        |> setUrlTyped req.body
+        |> Http.request
+        |> Task.map (\_ -> Server.text "ok")
+
+
+ctor : Db -> Handler
+ctor db req =
+    let
+        r = Http.HttpRequest "GET" req.body "" [] 1000 False 0 0 Http.defaultEgress -- expect sky/ssrf
+        w = WebSocket.WebSocketCfg req.body [] 1000 1000 -- expect sky/ssrf
+        p = List.map (Http.HttpRequest "GET") [ req.body ] -- expect sky/ssrf
+        q = List.map2 WebSocket.WebSocketCfg [ req.body ] [ [] ] -- expect sky/ssrf
+    in
+        Http.request r
+            |> Task.andThen (\_ -> Task.succeed (WebSocket.withHeaders [] w))
+            |> Task.andThen (\_ -> Task.succeed p)
+            |> Task.andThen (\_ -> Task.succeed q)
+            |> Task.map (\_ -> Server.text "ok")
+
+
+pickOr : Db -> Handler
+pickOr db req =
+    Http.atOrigin (Origin.fromEnvOr req.body (Origin.fromString "https://a.example")) [ "v1" ] -- expect sky/ssrf
+        |> Http.publicOnly
+        |> Http.request
+        |> Task.map (\_ -> Server.text "ok")
+
+
+pick : Db -> Handler
+pick db req =
+    Http.atOrigin (Origin.fromEnv req.body) [ "v1" ] -- expect sky/ssrf
+        |> Http.publicOnly
+        |> Http.request
+        |> Task.map (\_ -> Server.text "ok")"#,
+    );
+    check("origin", &src);
+    // The mutation: without the sky/ssrf entries, none of these is found.
+    let r = run_with(
+        "origin-mut",
+        &src,
+        &Catalogue::default().without(catalogue::SSRF),
+    );
+    assert!(
+        r.findings.iter().all(|f| f.rule != catalogue::SSRF),
+        "{:#?}",
+        r.findings
+    );
+}
+
 /// `App.withPublicEgress` anywhere in the program turns `sky/ssrf` off.
 #[test]
 fn public_egress_clears_ssrf() {
@@ -729,6 +827,17 @@ const SAFE_ON_PURPOSE: &[(&str, &[&str], &str)] = &[
         "request data, not the target; Go refuses a line break in a header",
     ),
     (
+        "Sky.Core.Http",
+        &["atOrigin", "withQuery", "originUrl", "appendQuery"],
+        "a path segment or a query of a fixed Origin, each encoded; the runtime refuses a \
+         request whose URL leaves its origin",
+    ),
+    (
+        "Sky.Core.Http.Origin",
+        &["fromString"],
+        "a string literal only: any other argument is the compile error [E2023]",
+    ),
+    (
         "Std.Db",
         &[
             "insertRow",
@@ -869,6 +978,7 @@ fn catalogue_classes_every_string_function_of_the_dangerous_modules() {
         ("Sky.Core.File", "Sky/Core/File.sky"),
         ("Sky.Core.Process", "Sky/Core/Process.sky"),
         ("Sky.Core.Http", "Sky/Core/Http.sky"),
+        ("Sky.Core.Http.Origin", "Sky/Core/Http/Origin.sky"),
         ("Std.Db", "Std/Db.sky"),
         ("Sky.Http.Server", "Sky/Http/Server.sky"),
         ("Sky.Core.WebSocket", "Sky/Core/WebSocket.sky"),

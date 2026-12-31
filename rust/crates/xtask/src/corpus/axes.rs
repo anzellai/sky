@@ -181,6 +181,7 @@ pub const SURFACE: Axis = Axis::new(
         "markdown",
         "compression",
         "secret",
+        "origin",
         "image",
         "tuple",
         "array",

@@ -91,6 +91,10 @@ type egressPolicy struct {
 	// A cross-origin redirect drops them, with Authorization, Cookie and
 	// Proxy-Authorization.
 	secretHeaders []string
+	// origin is the Origin of a request built with Http.atOrigin
+	// (http_origin.go). When it is set, the request is refused unless its
+	// URL has that origin, and a redirect to another origin is refused.
+	origin *Origin
 }
 
 type egressPolicyKey struct{}
@@ -226,11 +230,23 @@ func egressIsPrivate(ip netip.Addr) bool {
 // EgressRefusedError is the error of a dial the egress policy refused.
 type EgressRefusedError struct {
 	Addr   string
-	Reason string // "metadata" | "private" | "not-loopback"
+	Reason string // "metadata" | "private" | "not-loopback" | "origin" | "origin-mismatch" | "path-segment" | "routing-header" | "redirect"
+	// Detail is the text of an origin refusal.
+	Detail string
 }
 
 func (e *EgressRefusedError) Error() string {
 	switch e.Reason {
+	case "origin":
+		return "outbound request refused: the origin is not valid: " + e.Detail
+	case "origin-mismatch":
+		return "outbound request to " + e.Addr + " refused: the request was built with Http.atOrigin from the origin " + e.Detail + ", and its URL no longer has that origin (do not change the URL of an Http.atOrigin request)"
+	case "path-segment":
+		return "outbound request to " + e.Addr + " refused: a path segment of an Http.atOrigin request is \".\", \"..\" or empty (before the last), which would change the path at the server"
+	case "routing-header":
+		return "outbound request to " + e.Addr + " refused: an Http.atOrigin request may not carry the header " + e.Detail + ", which a proxy or a service mesh reads to choose another destination"
+	case "redirect":
+		return "redirect to " + e.Addr + " refused: the request was built with Http.atOrigin from the origin " + e.Detail + ", and a redirect may not leave that origin"
 	case "metadata":
 		return "outbound connection to " + e.Addr + " refused: a cloud metadata or link-local address (always refused for application requests)"
 	case "private":
@@ -428,7 +444,18 @@ func (t *skyEgressTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if t.fixed != nil {
 		rule = *t.fixed
 	} else {
-		rule = egressPolicyFrom(req.Context()).rule()
+		pol := egressPolicyFrom(req.Context())
+		err := egressOriginRefusal(pol, req.URL)
+		if err == nil {
+			err = egressOriginHeaderRefusal(pol, req.URL, req.Header)
+		}
+		if err != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, err
+		}
+		rule = pol.rule()
 	}
 	p := t.pool(rule)
 	// Through a proxy the dial reaches only the proxy: check the target here.
@@ -488,6 +515,12 @@ func skyCheckRedirect(follow bool, max int) func(*http.Request, []*http.Request)
 		}
 		if len(via) >= max {
 			return fmt.Errorf("stopped after %d redirects", max)
+		}
+		if len(via) > 0 {
+			// An Http.atOrigin request may not be redirected to another origin.
+			if o := egressPolicyFrom(via[0].Context()).origin; o != nil && !originHas(*o, req.URL) {
+				return &EgressRefusedError{Addr: egressURLOrigin(req.URL), Reason: "redirect", Detail: o.canonicalText()}
+			}
 		}
 		if len(via) > 0 && !egressSameOrigin(via[0].URL, req.URL) {
 			for _, h := range egressAlwaysSecret {
@@ -597,7 +630,134 @@ func httpEgressFromRecord(rec any) egressPolicy {
 		p.mode = egressModePrivate
 	}
 	p.secretHeaders = egressStringList(recordField(e, "SecretHeaders", "secretHeaders"))
+	// `origin : Maybe Origin` (Http.atOrigin, v0.35.6). A record without the field
+	// (a build from before v0.35.6) has no origin.
+	if m := recordField(e, "Origin", "origin"); m != nil && MaybeTag(m) == 0 {
+		o := asOrigin(MaybeJust(m))
+		p.origin = &o
+	}
 	return p
+}
+
+// egressOriginRefusal is the check of a request built with Http.atOrigin: nil when
+// the policy has no origin, or when u has the policy's origin and no "." or
+// ".." path segment.
+func egressOriginRefusal(p egressPolicy, u *url.URL) error {
+	StackGuard()
+	if p.origin == nil {
+		return nil
+	}
+	o := *p.origin
+	if !o.valid() {
+		return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "origin", Detail: o.problem()}
+	}
+	if !originHas(o, u) {
+		return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "origin-mismatch", Detail: o.canonicalText()}
+	}
+	// An empty segment before the last ("//") on the path as sent.
+	raw := strings.Split(u.EscapedPath(), "/")
+	for i := 1; i < len(raw)-1; i++ {
+		if raw[i] == "" {
+			return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "path-segment", Detail: o.canonicalText()}
+		}
+	}
+	// A "." or ".." segment after one percent-decoding, split on "/" and
+	// "\": a server that decodes %2F or treats "\" as "/" (some do) would
+	// otherwise go up the path ("..%2Fadmin"). A double-encoded dot
+	// (%252e) is outside this check.
+	dec, err := url.PathUnescape(u.EscapedPath())
+	if err != nil {
+		dec = u.EscapedPath()
+	}
+	for _, seg := range strings.FieldsFunc(dec, func(r rune) bool { return r == '/' || r == '\\' }) {
+		// A ";" parameter is dropped by some servers (Tomcat, Spring), so
+		// "..;x" is "..".
+		if i := strings.IndexByte(seg, ';'); i >= 0 {
+			seg = seg[:i]
+		}
+		if seg == "." || seg == ".." {
+			return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "path-segment", Detail: o.canonicalText()}
+		}
+	}
+	return nil
+}
+
+// egressRoutingHeaders are request headers that a proxy or a service mesh
+// reads to choose the destination: on a request built with Http.atOrigin they could
+// send it to another service while its URL keeps the origin.
+var egressRoutingHeaders = []string{
+	"L5d-Dst-Override",          // Linkerd
+	"X-Envoy-Original-Dst-Host", // Envoy / Istio original_dst
+	"X-Forwarded-Host",
+	"X-Forwarded-Server",
+	"Forwarded",
+	"X-Host",
+	"X-Original-Host",
+	"X-Http-Host-Override",
+	"X-Original-Url",
+	"X-Rewrite-Url",
+	// Go's client never sends Header["Host"]; refused so a later change that
+	// copies it into req.Host cannot reach an Http.atOrigin request.
+	"Host",
+}
+
+// egressOriginHeaderRefusal refuses a routing header on an Http.atOrigin request.
+func egressOriginHeaderRefusal(p egressPolicy, u *url.URL, h http.Header) error {
+	if p.origin == nil {
+		return nil
+	}
+	// Match in any case, and with "_" for "-" (a proxy may read
+	// X_Forwarded_Host as X-Forwarded-Host).
+	for k := range h {
+		key := strings.ToLower(strings.ReplaceAll(k, "_", "-"))
+		for _, name := range egressRoutingHeaders {
+			if key == strings.ToLower(name) {
+				return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "routing-header", Detail: name}
+			}
+		}
+	}
+	return nil
+}
+
+// egressOriginRefusalOf is egressOriginRefusal on a URL string: an Http.atOrigin
+// request whose URL does not parse is refused too.
+func egressOriginRefusalOf(p egressPolicy, raw string) error {
+	if p.origin == nil {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		o := *p.origin
+		if !o.valid() {
+			return &EgressRefusedError{Reason: "origin", Detail: o.problem()}
+		}
+		return &EgressRefusedError{Addr: "an URL that does not parse", Reason: "origin-mismatch", Detail: o.canonicalText()}
+	}
+	return egressOriginRefusal(p, u)
+}
+
+// originHas reports whether u has the origin o: the same scheme, host and
+// effective port, no user info and no opaque part.
+func originHas(o Origin, u *url.URL) bool {
+	if u == nil || !o.valid() || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	if !strings.EqualFold(u.Scheme, o.scheme) {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if a, err := netip.ParseAddr(h); err == nil && a.Is6() {
+		h = a.String()
+	}
+	return h == o.host && egressPort(u) == o.effectivePort()
+}
+
+// egressURLOrigin is the scheme://host[:port] of u, for an error text.
+func egressURLOrigin(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // egressStringList reads a Sky `List String` in any of its runtime shapes.

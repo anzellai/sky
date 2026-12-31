@@ -12,6 +12,8 @@ module Sky.Core.Http exposing
     , HttpResponse
     , request
     , defaultRequest
+    , atOrigin
+    , withQuery
     , withMethod
     , withUrl
     , withBody
@@ -33,6 +35,7 @@ module Sky.Core.Http exposing
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
 import Sky.Core.Secret as Secret exposing (Secret)
+import Sky.Core.Http.Origin as Origin exposing (Origin)
 import Sky.Core.Dict as Dict
 import Sky.Core.List as List
 import Sky.Core.String as String
@@ -110,6 +113,9 @@ type alias HttpRequest =
 --   the variable.
 -- * A redirect to another origin drops `Authorization`, `Cookie`,
 --   `Proxy-Authorization` and every header in `secretHeaders`.
+-- * `origin` is set by `atOrigin` (v0.35.6). Then the request is refused when its
+--   URL does not have that origin, when a path segment is `.`, `..` or
+--   empty (before the last), and when a redirect goes to another origin.
 --
 -- A refused request fails with a `PermissionDenied` error whose domain
 -- failure is `"http"` / `"EgressRefused"`.
@@ -117,15 +123,20 @@ type alias HttpEgress =
     { publicOnly : Bool
     , allowPrivate : Bool
     , secretHeaders : List String
+    , origin : Maybe Origin
     }
 
 
 -- | The default egress policy: metadata refused, private addresses allowed
 -- (unless the app has `App.withPublicEgress`, or the operator set
--- `SKY_HTTP_EGRESS=public`), no secret headers.
+-- `SKY_HTTP_EGRESS=public`), no secret headers, no origin.
 defaultEgress : HttpEgress
 defaultEgress =
-    { publicOnly = False, allowPrivate = False, secretHeaders = [] }
+    { publicOnly = False
+    , allowPrivate = False
+    , secretHeaders = []
+    , origin = Nothing
+    }
 
 
 -- | `request req` — issue an HTTP request with full control over
@@ -152,6 +163,51 @@ defaultRequest url =
     , minRemaining = 0
     , egress = defaultEgress
     }
+
+
+-- | `atOrigin origin segments` — a GET to a path under an `Origin` that comes
+-- from configuration or a literal (`Sky.Core.Http.Origin`). Each segment is
+-- percent-encoded, so data in a segment (`/`, `?`, `#`, `..`) cannot change
+-- the host or the shape of the path; `sky check --security` does not report
+-- `sky/ssrf` for it. The request keeps its origin: it is refused when its
+-- URL no longer has that origin (do not `withUrl` it), when a segment is
+-- `.`, `..` or empty (an empty last segment gives a trailing `/`), when it
+-- carries a header that a proxy or a mesh reads to route it
+-- (`l5d-dst-override`, `X-Forwarded-Host`, `Forwarded`), and when a redirect
+-- goes to another origin. Otherwise it is `defaultRequest`. Keep the leading
+-- segments literal: a gateway may route by the first segment.
+--
+--     Http.atOrigin payments [ "v1", "payments", paymentId ]
+--         |> Http.withQuery [ ( "expand", "refunds" ) ]
+--         |> Http.withMethod "GET"
+--         |> Http.request
+atOrigin : Origin -> List String -> HttpRequest
+atOrigin origin segments =
+    let
+        req = defaultRequest (originUrl origin segments)
+        e = req.egress
+    in
+        { req | egress = { e | origin = Just origin } }
+
+
+originUrl : Origin -> List String -> String
+originUrl =
+    Ffi.kernel "Origin_url"
+
+
+-- | `withQuery pairs req` — add query parameters to the URL, in order, each
+-- key and value encoded (`&`, `=`, `#`, spaces). It adds to a query the URL
+-- already has, before any `#fragment`.
+--
+--     Http.atOrigin search [ "v2", "find" ] |> Http.withQuery [ ( "q", text ) ]
+withQuery : List ( String, String ) -> HttpRequest -> HttpRequest
+withQuery pairs req =
+    { req | url = appendQuery req.url pairs }
+
+
+appendQuery : String -> List ( String, String ) -> String
+appendQuery =
+    Ffi.kernel "Origin_appendQuery"
 
 
 -- | `withMethod "POST" req` — replace the method.

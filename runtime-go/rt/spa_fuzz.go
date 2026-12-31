@@ -398,6 +398,7 @@ var forgeArmFamilies = map[string]string{
 	"Middleware":      "the backend's own request plumbing, run for every request",
 	"Money":           "a pure computation",
 	"Noise":           "a pure handshake step over the arm's own values",
+	"Origin":          "an environment read and a pure URL build; the request it builds is counted by the Http span",
 	"RateLimit":       "the backend's own request plumbing, run for every request",
 	"Secret":          "an environment read the backend's plumbing also makes per request",
 	"Server":          "the backend's own request plumbing, run for every request",
