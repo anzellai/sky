@@ -184,3 +184,13 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   release is v0.35.7: the branch merges main, the CHANGELOG heading and
   the workspace version say 0.35.7, and the docs that name the release
   say v0.35.7.
+- 2026-12-31: design review round 4 APPROVE. Taken: the Argon2id release
+  tests set their timing under the lock and stop a timer an earlier test
+  armed (`argon2ReleaseForTest`); `TestArgon2`, `Test_PubSubPublishTask`
+  and `TestAuditTerminal` join `STRESS_RUN` in
+  `scripts/ci/go-test-stress.sh`; `TestAuthWriteErrorMapsAUniqueViolationToConflict`
+  covers the mapping the Totp, recovery-code and Passkey writes share; the
+  `Err Unavailable` text names a Sky.Spa backend too. Not taken: a Sky.Spa
+  backend broker stays registered after `App.stop` (a publish to it
+  reaches nobody; the list grows by one per serve/stop cycle, which a
+  process does a few times at most).

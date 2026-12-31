@@ -92,3 +92,25 @@ func TestAuthWriteErrorKeepsOtherFaultsFfi(t *testing.T) {
 		t.Fatalf("a missing table is not a unique violation: %v", err)
 	}
 }
+
+// The mapping every Std.Auth write uses (register, Totp.enrol, the recovery
+// codes, Passkey.finishRegistration): a real unique-key violation is a
+// Conflict that carries only the caller's message.
+func TestAuthWriteErrorMapsAUniqueViolationToConflict(t *testing.T) {
+	d := openFileAuthDbP3(t)
+	if _, err := d.conn.Exec(`CREATE TABLE t (k TEXT PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.conn.Exec(`INSERT INTO t VALUES ('a')`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.conn.Exec(`INSERT INTO t VALUES ('a')`)
+	e := authWriteError("Passkey.finishRegistration", err, "the credential is already registered")
+	msg, _ := renderSkyError(e)
+	if k := errKindOf(e); !strings.EqualFold(k, "Conflict") {
+		t.Fatalf("a primary-key violation must be Conflict, got %q (%s)", k, msg)
+	}
+	if !strings.Contains(msg, "the credential is already registered") || strings.Contains(strings.ToLower(msg), "constraint") {
+		t.Fatalf("the Conflict must carry the caller's message and no SQL: %s", msg)
+	}
+}

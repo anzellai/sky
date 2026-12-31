@@ -41,7 +41,7 @@ esac
 
 require_tool go "install Go 1.26 (https://go.dev/dl/)"
 
-STRESS_RUN='^(TestHttpStream|TestStream|TestTaskTimeout|TestTaskRemaining|TestTaskSpawn|TestTaskParallel|TestGoSky|TestGoroutineContext|TestSync|TestWs|TestWebSocket|TestServerWebSocket|TestCloseAll|TestHttp_|TestEmailSend_|TestAi_|TestAiStore_|TestSourceRunner|TestWithSpan|TestRunWithRequestID|TestLiveSession_MarkDone|TestApplyStreamSubsDiff|TestSweepSessionless)'
+STRESS_RUN='^(TestHttpStream|TestStream|TestTaskTimeout|TestTaskRemaining|TestTaskSpawn|TestTaskParallel|TestGoSky|TestGoroutineContext|TestSync|TestWs|TestWebSocket|TestServerWebSocket|TestCloseAll|TestHttp_|TestEmailSend_|TestAi_|TestAiStore_|TestSourceRunner|TestWithSpan|TestRunWithRequestID|TestLiveSession_MarkDone|TestApplyStreamSubsDiff|TestSweepSessionless|TestArgon2|Test_PubSubPublishTask|TestAuditTerminal)'
 
 cd "$ROOT/runtime-go"
 

@@ -193,7 +193,8 @@ func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
 // sessions and the subscribers of terminal / desktop TEA loops (Sky.Tui,
 // Sky.Cli, Sky.Webview) in this process. With none it is 0 (#555).
 // Returns Err(Unavailable) only when a cross-instance broker is configured
-// and no Live.app runs in this process to publish through it.
+// and no Live.app or Sky.Spa backend runs in this process to publish
+// through it.
 //
 // Unlike Std.Cmd.publish — which requires an update-return tuple
 // and therefore only fires from Sky.Live `update` — PubSub_publish
@@ -215,7 +216,7 @@ func PubSub_publish(topicArg, payloadArg any) any {
 		})
 		if !ok {
 			return Err[any, any](ErrUnavailable(
-				"PubSub.publish: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app to publish through it: the other instances would not see the event. Start the app (App.run / Live.app) in this process, or unset the broker URL for an in-process publish",
+				"PubSub.publish: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app or Sky.Spa backend to publish through it: the other instances would not see the event. Start the app (App.run) in this process, or unset the broker URL for an in-process publish",
 			))
 		}
 		return Ok[any, any](delivered)
@@ -250,7 +251,7 @@ func PubSub_publishNoEcho(topicArg, payloadArg any) any {
 		})
 		if !ok {
 			return Err[any, any](ErrUnavailable(
-				"PubSub.publishNoEcho: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app to publish through it: the other instances would not see the event. Start the app (App.run / Live.app) in this process, or unset the broker URL for an in-process publish",
+				"PubSub.publishNoEcho: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app or Sky.Spa backend to publish through it: the other instances would not see the event. Start the app (App.run) in this process, or unset the broker URL for an in-process publish",
 			))
 		}
 		return Ok[any, any](delivered)

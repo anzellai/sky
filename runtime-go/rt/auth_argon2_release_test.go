@@ -15,9 +15,7 @@ import (
 )
 
 func TestArgon2BurstGivesItsMemoryBack(t *testing.T) {
-	prevSettle, prevEvery := argon2SettleDelay, argon2ReleaseEvery
-	argon2SettleDelay, argon2ReleaseEvery = 50*time.Millisecond, 0
-	t.Cleanup(func() { argon2SettleDelay, argon2ReleaseEvery = prevSettle, prevEvery })
+	t.Cleanup(argon2ReleaseForTest(50*time.Millisecond, 0, nil))
 
 	runtime.GC()
 	var before runtime.MemStats
@@ -69,11 +67,8 @@ func TestArgon2BurstGivesItsMemoryBack(t *testing.T) {
 // A hash that starts within the settle delay cancels the release, so a
 // steady stream of sign-ins never pays for a GC.
 func TestArgon2ReleaseWaitsForTheBurstToEnd(t *testing.T) {
-	prevSettle, prevEvery, prevFn := argon2SettleDelay, argon2ReleaseEvery, argon2ReleaseFn
-	argon2SettleDelay, argon2ReleaseEvery = 200*time.Millisecond, 0
 	calls := make(chan struct{}, 8)
-	argon2ReleaseFn = func() { calls <- struct{}{} }
-	t.Cleanup(func() { argon2SettleDelay, argon2ReleaseEvery, argon2ReleaseFn = prevSettle, prevEvery, prevFn })
+	t.Cleanup(argon2ReleaseForTest(200*time.Millisecond, 0, func() { calls <- struct{}{} }))
 
 	g := &kibGate{capacity: 4}
 	g.release(g.acquire(1)) // empties: a release is armed

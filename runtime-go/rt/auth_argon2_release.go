@@ -39,6 +39,31 @@ var (
 	argon2ReleaseFn = debug.FreeOSMemory
 )
 
+// argon2ReleaseForTest sets the release timing and function under the lock,
+// stops a release a hash of an earlier test armed, and returns the restore.
+func argon2ReleaseForTest(settle, every time.Duration, fn func()) func() {
+	argon2ReleaseMu.Lock()
+	defer argon2ReleaseMu.Unlock()
+	prevSettle, prevEvery, prevFn := argon2SettleDelay, argon2ReleaseEvery, argon2ReleaseFn
+	if argon2ReleaseTimer != nil {
+		argon2ReleaseTimer.Stop()
+	}
+	argon2ReleaseGen++
+	argon2SettleDelay, argon2ReleaseEvery = settle, every
+	if fn != nil {
+		argon2ReleaseFn = fn
+	}
+	return func() {
+		argon2ReleaseMu.Lock()
+		defer argon2ReleaseMu.Unlock()
+		if argon2ReleaseTimer != nil {
+			argon2ReleaseTimer.Stop()
+		}
+		argon2ReleaseGen++
+		argon2SettleDelay, argon2ReleaseEvery, argon2ReleaseFn = prevSettle, prevEvery, prevFn
+	}
+}
+
 // argon2GateEmptied is called when the gate's last hash finishes.
 func argon2GateEmptied(g *kibGate) {
 	StackGuard()
