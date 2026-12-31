@@ -79,8 +79,11 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   (`auth_argon2_release.go`). The Argon2id parameters are unchanged.
 - Split: a top-level def that builds a server-internal constructor (matched
   by identity), and its callers, are tainted, so the client copy drops them
-  and the backend keeps them. If `init` or `subscriptions` calls one, the
-  split stops with an error naming it.
+  and the backend keeps them. If `init` calls one, the client dispatches
+  the Msg, so it is not server-internal and the client keeps the helper and
+  the constructor (`init_calling_a_msg_building_helper_keeps_both_in_the_client`).
+  A refusal that names the helper guards `init` / `subscriptions` should
+  the two analyses ever disagree.
 
 ## Risks and rollback
 
@@ -173,3 +176,7 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   macOS `ps` RSS keeps returned pages, so `phys_footprint` is the figure.
   The branch history moved to `fix/v0.35.6-launch-findings-v3` so that no
   commit holds the copy or a scanner finding.
+- 2026-12-31: design review round 3 APPROVE. Taken: a test for a client
+  `init` that calls such a helper (the Design said the split refuses it;
+  the split keeps both in the client, which is correct, and the Design now
+  says so).

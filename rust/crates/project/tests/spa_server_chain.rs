@@ -773,3 +773,106 @@ main =
         "the backend must keep `Flow.relay`:\n{back_flow}"
     );
 }
+
+/// The other half of the rule above: when the configured `init` calls the
+/// same kind of helper, the client dispatches the Msg itself, so it is not
+/// server-internal: the client keeps the constructor and the helper, and the
+/// generated client is consistent (no `[E1001]`).
+#[test]
+fn init_calling_a_msg_building_helper_keeps_both_in_the_client() {
+    let fixture = std::env::temp_dir().join(format!("sky-spa-chain-init-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&fixture);
+    std::fs::create_dir_all(fixture.join("src")).unwrap();
+    std::fs::copy(fixture_dir().join("sky.toml"), fixture.join("sky.toml")).unwrap();
+    let main = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.File as File
+import Sky.Core.Task as Task
+import Std.Log as Log
+import Std.Spa as Spa
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+import Std.Html exposing (Html)
+
+
+type alias Model =
+    { note : String }
+
+
+type Msg
+    = SignIn String
+    | SignedIn (Result Error String)
+
+
+fetch : String -> Task Error String
+fetch path =
+    File.readFile path
+
+
+authenticate : (String -> Task Error String) -> String -> Model -> ( Model, Cmd Msg )
+authenticate run path model =
+    ( model, Cmd.perform (run path) SignedIn )
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    authenticate (\p -> Task.succeed p) "guest" { note = "" }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+
+        SignIn path ->
+            authenticate fetch path model
+
+        SignedIn (Ok raw) ->
+            let
+                _ = Log.println ("[signed in] " ++ raw)
+            in
+                ( { model | note = raw }, Cmd.none )
+
+        SignedIn (Err _) ->
+            ( { model | note = "failed" }, Cmd.none )
+
+
+view : Model -> Html Msg
+view model =
+    Ui.layout [] (Ui.el [ Ui.onClick (SignIn "data/note.txt") ] (Ui.text model.note))
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+main : Task Error ()
+main =
+    Spa.app
+        (Spa.config
+            { init = init
+            , update = update
+            , view = view
+            , subscriptions = subscriptions
+            })
+"#;
+    std::fs::write(fixture.join("src/Main.sky"), main).unwrap();
+    let out = std::env::temp_dir().join(format!("sky-spa-chain-init-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let generated = spa_split::generate(&repo_root(), &fixture, None, &out, None, None);
+    let _ = std::fs::remove_dir_all(&fixture);
+    let report = generated.unwrap_or_else(|e| panic!("generate failed: {e}"));
+    let _ = report;
+    let front = std::fs::read_to_string(out.join("frontend/src/Main.sky")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(
+        front.contains("SignedIn (Result Error String)") || front.contains("| SignedIn "),
+        "init dispatches `SignedIn` from the client, so the client Msg keeps it:\n{front}"
+    );
+    assert!(
+        front.contains("authenticate run path model"),
+        "the client keeps `authenticate`, which its `init` calls:\n{front}"
+    );
+}
