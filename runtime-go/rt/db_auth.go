@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"runtime"
 	"sky-app/rt/procenv"
 	"strconv"
 	"strings"
@@ -28,9 +29,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib" // Postgres driver registered as "pgx"
-	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
+	"sky-app/rt/argon2mem"
 )
 
 // ═══════════════════════════════════════════════════════════
@@ -2293,8 +2294,10 @@ func normaliseSqlValue(v any) any {
 //
 // Memory: one Argon2id hash holds m KiB while it runs. argon2Gate caps the
 // memory all concurrent hashes may hold at argon2MemoryBudgetKiB (128 MiB,
-// six default hashes at once); a login burst waits rather than exhausting the
-// host. A hash bigger than the whole budget runs alone.
+// six default hashes at once) and at one default hash per CPU (v0.35.6); a
+// login burst waits rather than exhausting the host. A hash bigger than the
+// whole budget runs alone. The memory is outside the Go heap and goes back
+// to the OS when sign-ins stop (auth_argon2_memory.go).
 
 const (
 	argon2DefaultMemoryKiB = 19 * 1024
@@ -2325,11 +2328,27 @@ type argon2Params struct {
 
 var argon2Defaults = argon2Params{argon2DefaultMemoryKiB, argon2DefaultTime, argon2DefaultThreads}
 
-// argon2Key is the KDF seam (tests swap it to observe concurrency).
-var argon2Key = argon2.IDKey
+// argon2Key is the KDF seam (tests swap it to observe concurrency). It runs
+// in memory outside the Go heap (auth_argon2_memory.go, #558).
+var argon2Key = argon2IDKeyOffHeap
 
 // argon2Gate is a weighted semaphore over KiB.
-var argon2Gate = &kibGate{capacity: argon2MemoryBudgetKiB}
+var argon2Gate = &kibGate{capacity: argon2GateCapacityKiB(runtime.GOMAXPROCS(0))}
+
+// argon2GateCapacityKiB is the memory concurrent hashes may hold: the
+// budget, and no more default hashes at once than the process has CPUs to
+// run them (an Argon2id hash with one lane is one CPU's work; more at once
+// only wait for a CPU while they hold their memory). At least one hash.
+func argon2GateCapacityKiB(procs int) int {
+	c := procs * argon2DefaultMemoryKiB
+	if c > argon2MemoryBudgetKiB {
+		c = argon2MemoryBudgetKiB
+	}
+	if c < argon2DefaultMemoryKiB {
+		c = argon2DefaultMemoryKiB
+	}
+	return c
+}
 
 type kibGate struct {
 	mu       sync.Mutex
@@ -2372,7 +2391,7 @@ func argon2Hash(pw string, p argon2Params) (string, error) {
 	}
 	key := argon2Derive([]byte(pw), salt, p)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, p.memoryKiB, p.time, p.threads,
+		argon2mem.Version, p.memoryKiB, p.time, p.threads,
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(key)), nil
 }
