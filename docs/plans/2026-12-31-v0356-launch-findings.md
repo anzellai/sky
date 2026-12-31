@@ -174,7 +174,7 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   446 MB on v0.35.5, 622 MB with the gate only, 76 MB with the gate and
   the release, 76 MB with the copy; sign-up p95 851, 835, 842, 795 ms.
   macOS `ps` RSS keeps returned pages, so `phys_footprint` is the figure.
-  The branch history moved to `fix/v0.35.7-launch-findings-v3` so that no
+  The branch history moved to `fix/v0.35.6-launch-findings-v3` so that no
   commit holds the copy or a scanner finding.
 - 2026-12-31: design review round 3 APPROVE. Taken: a test for a client
   `init` that calls such a helper (the Design said the split refuses it;
