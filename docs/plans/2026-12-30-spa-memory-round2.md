@@ -265,3 +265,15 @@ measure that cost and the stack depth; their results are in the progress log.
   a local sweep on this host. Expected on the user's QA build with DevTools
   open: about 11 to 15 MB above the local numbers, so roughly 135 to 140 MB
   signed out and 144 to 148 MB signed in.
+- 2026-12-31: CI round fixes, each root-caused: the client-IP gate allows the
+  server half `client_ip_http.go`; the wasm server-only gate counts 66
+  assertions; denominators and the coverage ledger regenerated; the bundled
+  console Go regenerated; the deep-recursion fixture's update recursion goes
+  100 million levels (without inlining, 3 million small frames fit in the
+  stack budget, so it finished and never hit the guard); the base compiler of
+  emit-diff erased `List.reverse` of two Codec lists, so every builder list is
+  reversed by a typed Sky helper (same Go in both compilers, no narrowing);
+  the bench-spa and 60-spa-todos client whole-file pins re-pinned after
+  reading the diff with the two rules undone. At c8f899a8e: rust-ci
+  52873884642 success, release (cold) 52873890643 success; coerce-floor
+  PASS, Codec conformance 174/174 locally.
