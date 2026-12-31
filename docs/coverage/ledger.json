@@ -672,7 +672,7 @@
       "tier": "T1"
     },
     "fmt-clean": {
-      "expected_assertions": 418,
+      "expected_assertions": 419,
       "falsifier_mutation": "fmt-clean.unformat-a-tracked-file",
       "falsifier_proven": true,
       "summary": "every tracked .sky file in sky-stdlib/, sky-bundled/, apps/, examples/ and templates/ is already `sky fmt`-clean",
