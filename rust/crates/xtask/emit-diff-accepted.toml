@@ -14322,9 +14322,9 @@ reason = "#229 an annotated polymorphic def is a Go generic and a direct call in
 base_tag = "v0.32.4"
 project = "examples/60-spa-todos/client"
 file = "client/.split/frontend/sky-out/main.go"
-old_sha256 = "7a85bf7b7fca0184ecd4838f82a42ed49ed57f9e0544286e91ca5389298a7b5b"
-new_sha256 = "bdfd8e7d6e4f824773acf19eae3a54ef0824b801d832f6d4cc0ef12f26bf0164"
-reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour>"
+old_sha256 = "760580fb8ddb261916bf57570b592c1788d2653937005d69ed1751219cace78d"
+new_sha256 = "89ab22650ca42f6cc2b8f66e41269825d3d1210ab322713cfeaac51b82f03738"
+reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs <release + what changed + which tests own the behaviour> v0.35.5 #547 round 2: closure capture narrowing and rt.FieldGetter (4 lines), and Std.Codec built by cons with typed reverse helpers (stdlib source, in both builds). Read diff: with the closure-capture and field-getter rules undone no _cf or FieldGetter line is left; the remaining 286 changed lines are the ones listed above. Tests: rust/crates/lower/src/capture.rs, rust/crates/sky/tests/closure_capture_memory_flow.rs"
 # server: old return Std_Db_Store_serial("id", Std_Db_Store_fromCodec("todos", Std_Codec_auto(Contract_Todo_R{Id: ...
 #     new return Std_Db_Store_serial("id", Std_Db_Store_fromCodec("todos", Std_Codec_auto[Contract_Todo_R](Con...
 [[accept]]
