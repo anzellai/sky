@@ -27,16 +27,16 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 | verdict `weaker` | 0 |
 | corpus units | 178 |
 | stdlib modules (denominator) | 148 |
-| stdlib entries (denominator) | 3627 |
+| stdlib entries (denominator) | 3634 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 8 | 5.4% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1147 | 31.6% |
-| symbols unreferenced under the generous rule | 1024 | 28.2% |
-| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 3 | — |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1152 | 31.7% |
+| symbols unreferenced under the generous rule | 1030 | 28.3% |
+| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
 
 ### Surfaces with zero new cover
 
@@ -58,7 +58,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 29 |
-| stdlib modules owned by exactly one unit of any role | 21 |
+| stdlib modules owned by exactly one unit of any role | 20 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **2** |
 | **lost if `examples/` retired** — config sections | **2** |

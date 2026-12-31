@@ -598,6 +598,8 @@ func serverRouteMux(routeList []any) (mux *http.ServeMux, rootFiles http.Handler
 			rpcMethod := route.Method
 			rpcRoute := route.Path
 			mux.HandleFunc(muxPattern, func(w http.ResponseWriter, req *http.Request) {
+				StackGuard()
+
 				if !rpcRequestGuard(w, req, rpcMethod) {
 					return
 				}

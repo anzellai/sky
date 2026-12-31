@@ -175,6 +175,8 @@ type spaLatestWriter struct {
 }
 
 func (w *spaLatestWriter) WriteHeader(code int) {
+	StackGuard()
+
 	if w.wrote {
 		return
 	}
@@ -196,6 +198,8 @@ func (w *spaLatestWriter) WriteHeader(code int) {
 }
 
 func (w *spaLatestWriter) Write(b []byte) (int, error) {
+	StackGuard()
+
 	if !w.wrote {
 		w.WriteHeader(http.StatusOK)
 	}
@@ -220,6 +224,8 @@ func spaSupersedeContext() context.Context {
 // context is cancelled when a newer call supersedes it. Outside such a call it
 // returns ctx and a no-op.
 func spaWithSupersede(ctx context.Context, cancel context.CancelFunc) (context.Context, context.CancelFunc) {
+	StackGuard()
+
 	sc := spaSupersedeContext()
 	if sc == nil {
 		return ctx, cancel
@@ -231,6 +237,8 @@ func spaWithSupersede(ctx context.Context, cancel context.CancelFunc) (context.C
 	}
 	stop := context.AfterFunc(sc, ccancel)
 	return cctx, func() {
+		StackGuard()
+
 		stop()
 		ccancel()
 		cancel()

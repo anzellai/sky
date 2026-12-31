@@ -776,6 +776,16 @@
 #   --only=<project>` on each of 00-standard-libs, 08-notes-app, 12-skyvote,
 #   17-skymon, 24-tui-kitchen-sink, 36-composite-server, 52-blog-analytics,
 #   apps/ledger and apps/relay; the other seven are unchanged.
+# ── Recorded transition, 2026-12-31 — v0.35.8: the terminal and desktop
+#    runners install the security builders ──
+#     narrow  13225 -> 13307 (+82): +2 in each of the 41 projects that link
+#             `Std.App`'s `runCli` / `runTui` / `runWebview`; NO other move.
+# A STDLIB SOURCE change (cause 2). `installThen_` (sky-stdlib/Std/App.sky)
+# runs `Std_App_installSecurity` before those runners, so `withOriginsOnly`
+# and `withPublicEgress` apply on terminal and desktop targets. The two tokens
+# are the kernel-return narrowing of that one Task (`rt.TaskCoerceT`), the
+# same per-call-site kernel ABI cost `applySecurity` already pays (doc 14
+# §4.4, R5, not floor). Measured at full coverage: 86 of 86 rows.
 00-standard-libs	adapter=0	dispatch=0	narrow=101
 01-hello-world	adapter=0	dispatch=0	narrow=1
 02-go-stdlib	adapter=0	dispatch=0	narrow=4
@@ -785,35 +795,35 @@
 06-json	adapter=0	dispatch=0	narrow=45
 07-todo-cli	adapter=0	dispatch=0	narrow=58
 08-notes-app	adapter=0	dispatch=0	narrow=201
-09-live-counter	adapter=0	dispatch=0	narrow=94
-10-live-component	adapter=0	dispatch=0	narrow=97
-12-skyvote	adapter=0	dispatch=0	narrow=259
-13-skyshop	adapter=0	dispatch=0	narrow=1091
+09-live-counter	adapter=0	dispatch=0	narrow=96
+10-live-component	adapter=0	dispatch=0	narrow=99
+12-skyvote	adapter=0	dispatch=0	narrow=261
+13-skyshop	adapter=0	dispatch=0	narrow=1093
 14-task-demo	adapter=0	dispatch=0	narrow=8
 15-http-server	adapter=0	dispatch=0	narrow=8
-16-skychess	adapter=0	dispatch=0	narrow=289
-17-skymon	adapter=0	dispatch=0	narrow=222
-18-job-queue	adapter=0	dispatch=0	narrow=127
-19-skyforum	adapter=0	dispatch=0	narrow=61
-20-cli-counter	adapter=0	dispatch=0	narrow=37
-21-tui-stopwatch	adapter=0	dispatch=0	narrow=41
-22-tui-stopwatch-ui	adapter=0	dispatch=0	narrow=41
-23-tui-todo	adapter=0	dispatch=0	narrow=45
-24-tui-kitchen-sink	adapter=0	dispatch=0	narrow=58
-25-sky-console	adapter=0	dispatch=0	narrow=55
-26-ui-showcase	adapter=0	dispatch=0	narrow=182
-27-multi-session-chat	adapter=0	dispatch=0	narrow=119
-28-streaming-chat	adapter=0	dispatch=0	narrow=66
-29-webview-threejs-spike	adapter=0	dispatch=0	narrow=45
+16-skychess	adapter=0	dispatch=0	narrow=291
+17-skymon	adapter=0	dispatch=0	narrow=224
+18-job-queue	adapter=0	dispatch=0	narrow=129
+19-skyforum	adapter=0	dispatch=0	narrow=63
+20-cli-counter	adapter=0	dispatch=0	narrow=39
+21-tui-stopwatch	adapter=0	dispatch=0	narrow=43
+22-tui-stopwatch-ui	adapter=0	dispatch=0	narrow=43
+23-tui-todo	adapter=0	dispatch=0	narrow=47
+24-tui-kitchen-sink	adapter=0	dispatch=0	narrow=60
+25-sky-console	adapter=0	dispatch=0	narrow=57
+26-ui-showcase	adapter=0	dispatch=0	narrow=184
+27-multi-session-chat	adapter=0	dispatch=0	narrow=121
+28-streaming-chat	adapter=0	dispatch=0	narrow=68
+29-webview-threejs-spike	adapter=0	dispatch=0	narrow=47
 30-sse-server-demo	adapter=0	dispatch=0	narrow=7
-31-webview-stopwatch-ui	adapter=0	dispatch=0	narrow=48
+31-webview-stopwatch-ui	adapter=0	dispatch=0	narrow=50
 32-sse-relay	adapter=0	dispatch=0	narrow=10
 33-websocket-echo	adapter=0	dispatch=0	narrow=4
-34-multi-tier-console	adapter=0	dispatch=0	narrow=54
+34-multi-tier-console	adapter=0	dispatch=0	narrow=56
 35-composite-generics	adapter=0	dispatch=0	narrow=67
 36-composite-server	adapter=0	dispatch=0	narrow=144
-37-composite-live-shop	adapter=0	dispatch=0	narrow=214
-38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=185
+37-composite-live-shop	adapter=0	dispatch=0	narrow=216
+38-composite-ui-multibackend	adapter=0	dispatch=0	narrow=187
 40-generic-adt-field	adapter=0	dispatch=0	narrow=2
 41-nested-curry	adapter=0	dispatch=0	narrow=1
 42-poly-record	adapter=0	dispatch=0	narrow=1
@@ -826,39 +836,39 @@
 49-xmodule-adt	adapter=0	dispatch=0	narrow=1
 50-open-row-closure	adapter=0	dispatch=0	narrow=11
 51-kernel-variadic-arity	adapter=0	dispatch=0	narrow=2
-52-blog-analytics	adapter=0	dispatch=0	narrow=242
+52-blog-analytics	adapter=0	dispatch=0	narrow=244
 53-record-update-map	adapter=0	dispatch=0	narrow=16
 54-record-fieldset-collision	adapter=0	dispatch=0	narrow=1
 55-store-partial-update	adapter=0	dispatch=0	narrow=56
-61-app-kanban	adapter=0	dispatch=0	narrow=155
-62-app-notes	adapter=0	dispatch=0	narrow=223
-63-app-chat	adapter=0	dispatch=0	narrow=232
-64-app-native	adapter=0	dispatch=0	narrow=176
+61-app-kanban	adapter=0	dispatch=0	narrow=157
+62-app-notes	adapter=0	dispatch=0	narrow=225
+63-app-chat	adapter=0	dispatch=0	narrow=234
+64-app-native	adapter=0	dispatch=0	narrow=178
 65-metadata-service	adapter=0	dispatch=0	narrow=9
 66-slack-agent	adapter=0	dispatch=0	narrow=91
-67-durable-counter	adapter=0	dispatch=0	narrow=55
+67-durable-counter	adapter=0	dispatch=0	narrow=57
 68-ai-dataset	adapter=0	dispatch=0	narrow=309
 69-ai-scrub	adapter=0	dispatch=0	narrow=45
 70-ai-synthetic	adapter=0	dispatch=0	narrow=316
 71-ai-registry	adapter=0	dispatch=0	narrow=664
-72-ai-support-desk	adapter=0	dispatch=0	narrow=507
-73-ai-train	adapter=0	dispatch=0	narrow=888
-74-ai-cloud	adapter=0	dispatch=0	narrow=974
-75-ai-everywhere	adapter=0	dispatch=0	narrow=693
-77-demo-expenses	adapter=0	dispatch=0	narrow=217
-78-i18n-booking	adapter=0	dispatch=0	narrow=85
-apps/dispatch	adapter=0	dispatch=0	narrow=152
-apps/fieldbook	adapter=0	dispatch=0	narrow=350
+72-ai-support-desk	adapter=0	dispatch=0	narrow=509
+73-ai-train	adapter=0	dispatch=0	narrow=890
+74-ai-cloud	adapter=0	dispatch=0	narrow=976
+75-ai-everywhere	adapter=0	dispatch=0	narrow=695
+77-demo-expenses	adapter=0	dispatch=0	narrow=219
+78-i18n-booking	adapter=0	dispatch=0	narrow=87
+apps/dispatch	adapter=0	dispatch=0	narrow=154
+apps/fieldbook	adapter=0	dispatch=0	narrow=352
 apps/fieldbook/probe	adapter=0	dispatch=0	narrow=2
-apps/ledger	adapter=0	dispatch=0	narrow=279
+apps/ledger	adapter=0	dispatch=0	narrow=281
 apps/relay	adapter=0	dispatch=0	narrow=114
-examples/39-hub-demo/billing-app	adapter=0	dispatch=0	narrow=55
-examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=55
+examples/39-hub-demo/billing-app	adapter=0	dispatch=0	narrow=57
+examples/39-hub-demo/frontend-app	adapter=0	dispatch=0	narrow=57
 examples/60-spa-todos/client	adapter=0	dispatch=0	narrow=146
 examples/60-spa-todos/desktop	adapter=0	dispatch=0	narrow=1
 examples/60-spa-todos/server	adapter=0	dispatch=0	narrow=82
 sky-bundled/ai	adapter=0	dispatch=0	narrow=513
 sky-bundled/ai-cloud	adapter=0	dispatch=0	narrow=412
 sky-bundled/ai-train	adapter=0	dispatch=0	narrow=826
-sky-bundled/console	adapter=0	dispatch=0	narrow=115
-sky-bundled/doc	adapter=0	dispatch=0	narrow=43
+sky-bundled/console	adapter=0	dispatch=0	narrow=117
+sky-bundled/doc	adapter=0	dispatch=0	narrow=45

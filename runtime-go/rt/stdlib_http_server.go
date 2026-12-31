@@ -86,8 +86,10 @@ func Http_getT(url string) func() SkyResult[string, HttpResponse] {
 		if left, ok := skyRemaining(); ok && left <= 0 {
 			return Err[string, HttpResponse]("http.get: the deadline passed before the request was sent")
 		}
-		if err := egressStrictRefusalOf(egressPolicy{}, url); err != nil {
-			return Err[string, HttpResponse]("http.get: " + err.Error())
+		// Strict mode (App.withOriginsOnly): a plain URL is refused. The text
+		// names the origin only, never the path or the query.
+		if ref, ok := egressStrictRefusalOf(egressPolicy{}, url).(*EgressRefusedError); ok && ref != nil {
+			return Err[string, HttpResponse]("http.get: " + ref.Error())
 		}
 		ctx, cancel := httpOutboundContext()
 		defer cancel()

@@ -49,7 +49,6 @@ use hir::{Body, Expr, ExprId, LocalId, PatId, Pattern, Res};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
-use ty::tytable::TyRef;
 use ty::{Ty, TyDb};
 
 /// How a source enters the program.
@@ -286,7 +285,7 @@ pub(crate) struct Engine<'a> {
     cat: &'a Catalogue,
     defs: Vec<(ModuleId, DefId)>,
     data: HashMap<DefId, DefData>,
-    facts: HashMap<DefId, HashMap<TyRef, Facts>>,
+    facts: HashMap<DefId, ty::TypeMemo<Facts>>,
     summaries: HashMap<DefId, Rc<Summary>>,
     /// The parameters of a definition that are HTTP request records.
     request_params: HashMap<DefId, BTreeSet<usize>>,
@@ -309,7 +308,7 @@ struct Cx<'b> {
     def: DefId,
     body: &'b Body,
     types: &'b ty::BodyTypes,
-    facts: HashMap<TyRef, Facts>,
+    facts: ty::TypeMemo<Facts>,
     env: HashMap<LocalId, Val>,
     letfns: HashMap<LocalId, LetFn>,
     /// The expression each plain `let` binder (or parameter of a local
@@ -331,30 +330,24 @@ struct Cx<'b> {
 }
 
 impl Cx<'_> {
-    fn facts(&mut self, r: Option<TyRef>) -> Option<Facts> {
-        let r = r?;
-        if let Some(f) = self.facts.get(&r) {
-            return Some(*f);
-        }
-        let t = self.types.get_ref(r);
-        let f = Facts {
-            carries: carries(&t),
-            shaped: shaped(&t),
-            fun: matches!(t, Ty::Fun(..)),
-            effect: is_effect(&t),
-        };
-        self.facts.insert(r, f);
-        Some(f)
-    }
-
     fn expr_facts(&mut self, e: ExprId) -> Option<Facts> {
-        let r = self.types.expr_ref(e);
-        self.facts(r)
+        self.facts.expr(self.types, e, facts_of)
     }
 
     fn local_carries(&mut self, l: LocalId) -> bool {
-        let r = self.types.local_ref(l);
-        self.facts(r).is_none_or(|f| f.carries)
+        self.facts
+            .local(self.types, l, facts_of)
+            .is_none_or(|f| f.carries)
+    }
+}
+
+/// The facts of a type the analysis reads, computed once per distinct type.
+fn facts_of(t: &Ty) -> Facts {
+    Facts {
+        carries: carries(t),
+        shaped: shaped(t),
+        fun: matches!(t, Ty::Fun(..)),
+        effect: is_effect(t),
     }
 }
 
@@ -572,15 +565,18 @@ impl<'a> Engine<'a> {
         if !self.no_page {
             for d in &ids {
                 let Some(dd) = self.data.get(d) else { continue };
-                let mut refs: HashSet<TyRef> = HashSet::new();
+                let mut seen: ty::TypeMemo<()> = ty::TypeMemo::default();
                 let root = dd.body.root.expect("loaded with a root");
+                let mut firsts = Vec::new();
                 walk(&dd.body, root, &mut |e| {
-                    if let Some(r) = dd.types.expr_ref(e) {
-                        refs.insert(r);
+                    if seen.first_expr(&dd.types, e, ()) {
+                        firsts.push(e);
                     }
                 });
-                for r in refs {
-                    msg_types(&dd.types.get_ref(r), &mut page_msgs, 0);
+                for e in firsts {
+                    if let Some(t) = dd.types.expr(e) {
+                        msg_types(&t, &mut page_msgs, 0);
+                    }
                 }
             }
         }

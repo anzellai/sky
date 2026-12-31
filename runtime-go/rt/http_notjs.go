@@ -36,6 +36,8 @@ func Http_get(url any) any {
 			return egressRefusalErr("Http.get", err)
 		}
 		return WithHTTPClientSpan("GET", u, func() any {
+			StackGuard()
+
 			req, err := http.NewRequest("GET", u, nil)
 			if err != nil {
 				return Err[any, any](ErrNetwork("http.get: " + redactURLError(err, u)))
@@ -89,6 +91,8 @@ func Http_post(url any, body any) any {
 			return egressRefusalErr("Http.post", err)
 		}
 		return WithHTTPClientSpan("POST", u, func() any {
+			StackGuard()
+
 			req, err := http.NewRequest("POST", u, strings.NewReader(b))
 			if err != nil {
 				return Err[any, any](ErrNetwork("http.post: " + redactURLError(err, u)))
