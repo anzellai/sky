@@ -20,23 +20,23 @@ Every number below was measured from the tree. The stdlib denominator is cross-c
 
 | metric | value |
 |---|---|
-| surfaces | 216 |
-| covered by the new corpus (>= Asserted) | 204 |
-| verdict `stronger` | 200 |
+| surfaces | 217 |
+| covered by the new corpus (>= Asserted) | 205 |
+| verdict `stronger` | 201 |
 | verdict `equal` | 16 |
 | verdict `weaker` | 0 |
 | corpus units | 178 |
-| stdlib modules (denominator) | 147 |
-| stdlib entries (denominator) | 3620 |
+| stdlib modules (denominator) | 148 |
+| stdlib entries (denominator) | 3627 |
 
 ## Uncovered
 
 | metric | count | % of denominator |
 |---|---|---|
 | stdlib modules imported by nothing | 8 | 5.4% |
-| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1144 | 31.6% |
-| symbols unreferenced under the generous rule | 1022 | 28.2% |
-| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 2 | — |
+| symbols with zero qualified references (STRICT — the number any uncovered claim uses) | 1147 | 31.6% |
+| symbols unreferenced under the generous rule | 1024 | 28.2% |
+| stdlib modules imported ONLY by a root `tests/` suite (no application builds them) | 3 | — |
 
 ### Surfaces with zero new cover
 
@@ -58,7 +58,7 @@ Computed over distinct paths, not member rows: `apps/manifest.toml` backs two me
 | table | entries |
 |---|---|
 | stdlib modules owned by exactly one `examples/*` | 29 |
-| stdlib modules owned by exactly one unit of any role | 20 |
+| stdlib modules owned by exactly one unit of any role | 21 |
 | sky.toml sections owned by exactly one unit | 3 |
 | **lost if `examples/` retired** — modules | **2** |
 | **lost if `examples/` retired** — config sections | **2** |
@@ -166,6 +166,7 @@ None.
 | `stdlib.Sky.Core.Error` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.File` | stdlib | Asserted | Falsified | stronger |
 | `stdlib.Sky.Core.Http` | stdlib | Asserted | Falsified | stronger |
+| `stdlib.Sky.Core.Http.Origin` | stdlib | None | Falsified | stronger |
 | `stdlib.Sky.Core.Http.Stream` | stdlib | Runs | Runs | equal |
 | `stdlib.Sky.Core.Io` | stdlib | None | None | equal |
 | `stdlib.Sky.Core.Json.Decode` | stdlib | Asserted | Falsified | stronger |

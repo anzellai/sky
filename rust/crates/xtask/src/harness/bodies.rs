@@ -3614,7 +3614,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// RFC 7515 A.3 vector, a round trip, alg confusion, wrong shapes).
 /// 1552 + 4 = 1556: v0.34.5 `tests/Sky/Core/SystemExecutableTest`
 /// (`System.executable`: a path, absolute, an existing file, stable).
-pub const SKY_SUITES_EXPECTED: u64 = 1556;
+/// 1556 + 8 = 1564: v0.35.6 `tests/Core/Http/OriginTest` (the canonical
+/// text of a literal origin, the `Http.atOrigin` URL, `Http.withQuery`).
+pub const SKY_SUITES_EXPECTED: u64 = 1564;
 
 /// Suites that are discovered and RUN, but whose failure does not fail the
 /// gate, because the defect is in the **compiler**, not in the suite.

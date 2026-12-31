@@ -96,6 +96,11 @@ func parseOrigin(s string) Origin {
 		if c <= 0x20 || c == 0x7f {
 			return bad("it has a space or a control character")
 		}
+		// Before any lowering: strings.ToLower maps some letters that are
+		// not ASCII to ASCII (the Kelvin sign to "k").
+		if c > 0x7f {
+			return bad("it has a character that is not ASCII (use the ASCII form of the name)")
+		}
 	}
 	i := strings.Index(s, "://")
 	if i <= 0 {

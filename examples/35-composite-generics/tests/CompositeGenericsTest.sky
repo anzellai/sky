@@ -303,7 +303,7 @@ bucketSuite =
                           (State.bucketName (Compute.classify tx)))
         , Test.test
               "amountToCents handles decimal correctly"
-              (\_ -> Test.equal 12056 (Compute.amountToCents "120.55"))
+              (\_ -> Test.equal 12055 (Compute.amountToCents "120.55"))
         , Test.test
               "amountToCents handles negative"
               (\_ -> Test.equal (-4999) (Compute.amountToCents "-49.99"))
