@@ -151,6 +151,21 @@ pub const MAIN_GCFLAGS: &str = "-gcflags=sky-app=-c=2 -dwarf=false";
 /// [`MAIN_GCFLAGS`] for a debugging build (no `-trimpath`): DWARF kept.
 pub const MAIN_GCFLAGS_DEBUG: &str = "-gcflags=sky-app=-c=2";
 
+/// [`MAIN_GCFLAGS`] for a wasm client (Sky.Spa frontend): also `-l`, no
+/// inlining in the program's own package.
+///
+/// A WebAssembly module keeps its read-only data in linear memory, and the
+/// largest part of it in a large client was the stack maps of `main`
+/// (`gclocals`, one bitmap per live-set of a frame). Inlining copies each
+/// callee's locals, among them whole Model records, into the frame of every
+/// caller, so the frames and their maps grow. Measured on a large production
+/// web:app (#547 round 2, go1.27.5): `gclocals` 11.2 MB to 6.7 MB, the wasm
+/// file 70.6 MB to 66.2 MB, its static data 34.7 MB to 32.3 MB; hydration
+/// (882-960 ms against 947-1049 ms), sign-in and route changes (median 159-166
+/// ms against 150-165 ms) the same within the noise. The runtime (`sky-app/rt`)
+/// keeps inlining, and a native build is unchanged.
+pub const MAIN_GCFLAGS_WASM: &str = "-gcflags=sky-app=-c=2 -dwarf=false -l";
+
 /// The `main` package flags for a build with this `-trimpath` setting.
 pub fn main_gcflags(trimpath: bool) -> &'static str {
     if trimpath {
@@ -330,7 +345,11 @@ impl GoBuild<'_> {
         }
         if rt_backend_cap_for(goflags) {
             a.push(RT_BACKEND_GCFLAGS.into());
-            a.push(main_gcflags(trimpath).into());
+            if self.target == Target::Wasm {
+                a.push(MAIN_GCFLAGS_WASM.into());
+            } else {
+                a.push(main_gcflags(trimpath).into());
+            }
         }
         a.extend(self.extra.iter().map(OsString::from));
         if let Some(out) = self.output {
@@ -511,7 +530,7 @@ mod tests {
                 "build",
                 "-trimpath",
                 RT_BACKEND_GCFLAGS,
-                MAIN_GCFLAGS,
+                MAIN_GCFLAGS_WASM,
                 "-ldflags=-s -w",
                 "-o",
                 "main.wasm",
@@ -569,7 +588,11 @@ mod tests {
                     "build",
                     "-trimpath",
                     RT_BACKEND_GCFLAGS,
-                    MAIN_GCFLAGS,
+                    if target == Target::Wasm {
+                        MAIN_GCFLAGS_WASM
+                    } else {
+                        MAIN_GCFLAGS
+                    },
                     "./rt/..."
                 ]
             );
@@ -612,6 +635,35 @@ mod tests {
             !flags.iter().any(|a| a.starts_with("-gcflags")),
             "{flags:?}"
         );
+    }
+
+    /// A wasm client compiles its own package without inlining (smaller stack
+    /// maps in linear memory, #547 round 2); a native build keeps inlining.
+    #[test]
+    fn a_wasm_client_compiles_main_without_inlining() {
+        let wasm = GoBuild {
+            dir: Path::new("/x"),
+            target: Target::Wasm,
+            jobs: None,
+            output: Some(OsStr::new("main.wasm")),
+            packages: &["."],
+            extra: &[],
+        };
+        let native = GoBuild {
+            target: Target::Native { cgo: false },
+            ..wasm.clone()
+        };
+        assert_eq!(MAIN_GCFLAGS_WASM, "-gcflags=sky-app=-c=2 -dwarf=false -l");
+        let w = strs(&wasm.args_for(true, ""));
+        assert!(w.contains(&MAIN_GCFLAGS_WASM.to_string()), "{w:?}");
+        assert!(!w.contains(&MAIN_GCFLAGS.to_string()), "{w:?}");
+        let n = strs(&native.args_for(true, ""));
+        assert!(n.contains(&MAIN_GCFLAGS.to_string()), "{n:?}");
+        assert!(!n.iter().any(|a| a.ends_with(" -l")), "{n:?}");
+        // The user's own -gcflags still wins on a wasm build too.
+        assert!(!strs(&wasm.args_for(true, "-gcflags=all=-N -l"))
+            .iter()
+            .any(|a| a.starts_with("-gcflags")));
     }
 
     const MB: u64 = 1 << 20;

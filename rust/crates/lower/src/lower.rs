@@ -1316,6 +1316,9 @@ fn lower_program_impl(
     // Last: a shape-only rewrite, after every pass that reads the IIFE
     // boundaries (tail-return coercion, TCO). See `shape.rs`.
     crate::shape::flatten_tail_blocks(&mut items);
+    // Then a closure that reads only fields of a captured record captures
+    // those fields, so it does not keep the whole record alive (`capture.rs`).
+    crate::capture::hoist_captured_fields(&mut items);
     // Then bound each function's size, so no Go function's stack frame and
     // stack maps grow with the square of a large `case` (issue #547).
     crate::shape::outline_large_branches(&mut items);
@@ -5412,12 +5415,14 @@ impl<'a> Ctx<'a> {
             }
             Expr::Case { subject, branches } => self.lower_case(*subject, branches, actual),
             Expr::Accessor(field) => {
-                // `.field` as a function value → func(x any) any { return x.Field }
+                // `.field` as a function value: `rt.FieldGetter("Field")`, one
+                // shared Go closure body for every accessor. An inline
+                // `func(_r any) any { return rt.Field(_r, "Field") }` was one Go
+                // function per use: 2,198 in a large web:app client, each with its
+                // own code and function-table entry (#547 round 2).
                 let f = capitalize(field.as_str());
                 GoExpr::new(
-                    GoExprKind::Ident(format!(
-                        "func(_r any) any {{ return rt.Field(_r, \"{f}\") }}"
-                    )),
+                    GoExprKind::Ident(format!("rt.FieldGetter(\"{f}\")")),
                     // Type it as the `func(any) any` it actually IS, not bare `any`.
                     // A consumer that applies it (`… |> .field`, `List.map .field
                     // xs`) then sees the closure's `any` RESULT and narrows it to

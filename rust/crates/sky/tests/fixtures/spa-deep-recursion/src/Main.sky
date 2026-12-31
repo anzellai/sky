@@ -47,6 +47,14 @@ depth =
     3000000
 
 
+-- The non-tail recursion in `update` goes deeper still: its frames are small
+-- (a few words), and a client compiled without inlining (v0.35.5) fits three
+-- million of them in the stack budget, so it would finish, not hit the guard.
+updateDepth : Int
+updateDepth =
+    100000000
+
+
 init : () -> ( Model, Cmd Msg )
 init _ =
     ( { pings = 0, viewDepth = 0, note = "ready" }, Cmd.none )
@@ -89,7 +97,7 @@ update msg model =
             ( { model | pings = model.pings + 1 }, Cmd.none )
 
         DeepUpdate ->
-            ( { model | note = "sum " ++ String.fromInt (sumTo depth) }
+            ( { model | note = "sum " ++ String.fromInt (sumTo updateDepth) }
             , Cmd.none
             )
 

@@ -62,7 +62,7 @@ package rt
 
 import (
 	"net"
-	"net/http"
+	"net/textproto"
 	"sort"
 	"strconv"
 	"strings"
@@ -480,24 +480,6 @@ func clientBucketKey(addr string) string {
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
-// clientIPOf is the client address of an HTTP request.
-func clientIPOf(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	return resolveClientIP(currentProxyTrust(), r.RemoteAddr, r.Header.Values(headerXForwardedFor), r.Header.Get(headerXRealIP))
-}
-
-// requestPeerAddr is the peer address of an HTTP request (`host:port`), for
-// the SkyRequest the handlers receive. It is NOT the client behind a proxy:
-// ask clientIPOf / clientIPOfSky for that.
-func requestPeerAddr(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	return r.RemoteAddr
-}
-
 // skyHeaderLines reads a header of a SkyRequest as its lines. The request
 // carries one joined value per name (canonicalRequestHeaders).
 func skyHeaderLines(headers map[string]any, name string) []string {
@@ -605,11 +587,6 @@ func rateLimitKeyOfSky(r SkyRequest) string {
 	return rateLimitKeyFor(currentProxyTrust(), r.RemoteAddr, skyHeaderLines(r.Headers, headerXForwardedFor), real)
 }
 
-// rateLimitKeyOf is rateLimitKeyFor for an HTTP request.
-func rateLimitKeyOf(r *http.Request) string {
-	return rateLimitKeyFor(currentProxyTrust(), r.RemoteAddr, r.Header.Values(headerXForwardedFor), r.Header.Get(headerXRealIP))
-}
-
 // ── Header lists ─────────────────────────────────────────────────────
 
 // commaListHeaders are the request headers whose lines are one list
@@ -695,7 +672,7 @@ func headerValuesOf(name, joined string) []string {
 // skyHeaderValues is Server.headerValues: every value of a header, the name
 // matched without case.
 func skyHeaderValues(r SkyRequest, name string) []string {
-	canon := http.CanonicalHeaderKey(name)
+	canon := textproto.CanonicalMIMEHeaderKey(name)
 	var keys []string
 	for k := range r.Headers {
 		if strings.EqualFold(k, name) {

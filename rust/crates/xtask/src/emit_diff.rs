@@ -1928,6 +1928,8 @@ pub const RULES: &[&str] = &[
     "spa-forge-arm",
     "gob-boot-containers",
     "kernel-return-reason",
+    "field-getter",
+    "closure-capture",
 ];
 
 /// The Go declarations the v0.33.0 Sky.Spa security boot step brings into a
@@ -2309,6 +2311,143 @@ pub fn strip_stack_guard_lines(lines: &mut Vec<&str>) -> bool {
     lines.len() != before
 }
 
+/// The v0.35.5 accessor rewrite (`lower.rs`, `Expr::Accessor`): a `.field`
+/// passed as a function is `rt.FieldGetter("F")`, where the base wrote an
+/// inline closure. Read back as the base's closure.
+pub fn undo_field_getter(line: &str) -> Option<String> {
+    const OPEN: &str = "rt.FieldGetter(\"";
+    if !line.contains(OPEN) {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len() + 32);
+    let mut rest = line;
+    while let Some(i) = rest.find(OPEN) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + OPEN.len()..];
+        let end = after.find("\")")?;
+        let name = &after[..end];
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        out.push_str(&format!(
+            "func(_r any) any {{ return rt.Field(_r, \"{name}\") }}"
+        ));
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+/// The v0.35.5 closure capture narrowing (`lower/src/capture.rs`): each field
+/// a closure reads of a captured record is read into `_cfN := x.F` before the
+/// statement that makes the closure, and the closure reads `_cfN`. Read back
+/// as the base: every declaration goes (a whole line, or `_cfN := x.F; ` in a
+/// one-line body) and every other `_cfN` is its field read again (a
+/// declaration may name an earlier `_cfM`, from a nested closure). `None`
+/// when the text has no such declaration.
+pub fn undo_closure_capture(text: &str) -> Option<String> {
+    fn ident(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_'
+    }
+    // `_cf<digits> := <ident>.<ident>` or `_cf<digits> := _cf<digits>` at `at`.
+    fn decl_at(s: &str) -> Option<(String, String, usize)> {
+        let rest = s.strip_prefix("_cf")?;
+        let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let name = format!("_cf{}", &rest[..digits]);
+        let rhs_all = rest[digits..].strip_prefix(" := ")?;
+        let len = rhs_all
+            .chars()
+            .take_while(|&c| ident(c) || c == '.')
+            .count();
+        let rhs = &rhs_all[..len];
+        let valid = match rhs.split_once('.') {
+            Some(_) => rhs.split('.').all(|p| !p.is_empty()),
+            None => rhs.starts_with("_cf") && rhs.len() > 3,
+        };
+        valid.then(|| (name, rhs.to_string(), 3 + digits + 4 + len))
+    }
+    let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut kept: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some((name, rhs, used)) = decl_at(trimmed) {
+            if used == trimmed.len() {
+                map.insert(name, rhs);
+                continue;
+            }
+        }
+        // Inline declarations `_cfN := x.F; ` inside a one-line body.
+        let mut out = String::with_capacity(line.len());
+        let mut i = 0;
+        let bytes = line.as_bytes();
+        while i < line.len() {
+            let boundary = i == 0 || !ident(bytes[i - 1] as char);
+            if boundary && line[i..].starts_with("_cf") {
+                if let Some((name, rhs, used)) = decl_at(&line[i..]) {
+                    if line[i + used..].starts_with("; ") {
+                        map.insert(name, rhs);
+                        i += used + 2;
+                        continue;
+                    }
+                }
+            }
+            let ch = line[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        kept.push(out);
+    }
+    if map.is_empty() {
+        return None;
+    }
+    let resolve = |name: &str| -> Option<String> {
+        let mut cur = map.get(name)?.clone();
+        for _ in 0..map.len() {
+            match map.get(&cur) {
+                Some(next) => cur = next.clone(),
+                None => break,
+            }
+        }
+        Some(cur)
+    };
+    let mut out = String::with_capacity(text.len());
+    for (n, line) in kept.iter().enumerate() {
+        if n > 0 {
+            out.push('\n');
+        }
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i < line.len() {
+            let boundary = i == 0 || !ident(bytes[i - 1] as char);
+            if boundary && line[i..].starts_with("_cf") {
+                let digits = line[i + 3..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .count();
+                let end = i + 3 + digits;
+                let whole = digits > 0 && !line[end..].starts_with(|c: char| ident(c));
+                if whole {
+                    if let Some(r) = resolve(&line[i..end]) {
+                        out.push_str(&r);
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+            let ch = line[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
+
 /// Does `rule` accept the base line `old` becoming the tree line `new`?
 pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
     match rule {
@@ -2320,6 +2459,7 @@ pub fn rule_accepts(rule: &str, old: &str, new: &str) -> bool {
         "spa-forge-arm" => undo_spa_forge_arm(new).is_some_and(|u| u == old),
         "gob-boot-containers" => undo_gob_boot_containers(new).is_some_and(|u| u == old),
         "kernel-return-reason" => undo_kernel_return_reason(new).is_some_and(|u| u == old),
+        "field-getter" => undo_field_getter(new).is_some_and(|u| u == old),
         "spa-error-redact" => {
             let undone = undo_spa_error_redact(new);
             match undone {
@@ -2347,6 +2487,7 @@ fn rule_undo(rule: &str, line: &str) -> Option<String> {
         "spa-forge-arm" => undo_spa_forge_arm(line),
         "gob-boot-containers" => undo_gob_boot_containers(line),
         "kernel-return-reason" => undo_kernel_return_reason(line),
+        "field-getter" => undo_field_getter(line),
         _ => None,
     }
 }
@@ -2788,6 +2929,23 @@ pub fn same_but_wire_hash(old: &str, new: &str) -> bool {
 /// line after it.
 pub fn strip_rule_additions(base: &str, head: &str, ledger: &[Accept]) -> (String, Vec<usize>) {
     let mut used = Vec::new();
+    // First the closure capture narrowing, whose hoisted names reach across
+    // lines (a declaration and the closure that reads it).
+    let undone;
+    let head = match ledger
+        .iter()
+        .position(|e| e.base_tag == BASE_TAG && e.rule.as_deref() == Some("closure-capture"))
+    {
+        Some(j) if !base.contains(" _cf") => match undo_closure_capture(head) {
+            Some(t) => {
+                undone = t;
+                used.push(j);
+                undone.as_str()
+            }
+            None => head,
+        },
+        _ => head,
+    };
     let mut lines: Vec<&str> = head.lines().collect();
     for (j, e) in ledger.iter().enumerate() {
         let Some(rule) = e.rule.as_deref().filter(|_| e.base_tag == BASE_TAG) else {
@@ -3924,6 +4082,35 @@ mod tests {
             .as_deref(),
             Some("func init() { rt.RegisterSkyGobTypes([]any{A_R{}, B_R{}, Std_App_WebOpts_RX{}}) }")
         );
+    }
+
+    #[test]
+    fn the_field_getter_rule_reads_back_only_the_accessor() {
+        let base =
+            "x := Std_Codec_field(\"a\", func(_r any) any { return rt.Field(_r, \"A\") }, c)";
+        let tree = "x := Std_Codec_field(\"a\", rt.FieldGetter(\"A\"), c)";
+        assert!(rule_accepts("field-getter", base, tree));
+        assert!(!rule_accepts(
+            "field-getter",
+            base,
+            "x := Std_Codec_field(\"b\", rt.FieldGetter(\"A\"), c)"
+        ));
+        assert_eq!(undo_field_getter("y := 1"), None);
+    }
+
+    #[test]
+    fn the_closure_capture_rule_reads_back_the_hoisted_reads() {
+        let base = "func f(o R) T {\n\treturn T{E: func(x any) any { return o.Enc(x) }}\n}\nfunc g(o R) T { return T{E: func() any { return o.A(o.B) }} }\n";
+        let chain = "f(func() any { return o.P.Id })\n";
+        assert_eq!(
+            undo_closure_capture("_cf0 := o.P.Id\nf(func() any { return _cf0 })\n").as_deref(),
+            Some(chain)
+        );
+        let tree = "func f(o R) T {\n\t_cf0 := o.Enc\n\treturn T{E: func(x any) any { return _cf0(x) }}\n}\nfunc g(o R) T { _cf2 := o.A; _cf1 := _cf2; return T{E: func() any { return _cf1(o.B) }} }\n";
+        assert_eq!(undo_closure_capture(tree).as_deref(), Some(base));
+        assert_eq!(undo_closure_capture(base), None);
+        // A name that only starts like one is left alone.
+        assert_eq!(undo_closure_capture("x_cf0 := o.A\n"), None);
     }
 
     #[test]

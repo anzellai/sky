@@ -1,3 +1,5 @@
+//go:build !js
+
 package rt
 
 // HTTP gzip for static assets served by `Server.static` (and the Sky.Live /

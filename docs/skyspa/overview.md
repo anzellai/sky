@@ -874,10 +874,14 @@ These are real, current scope boundaries — not roadmap optimism:
   reflection-native (`sky_call` / `reflect.MakeFunc`), which keeps most of the
   runtime reachable.
 - **Wasm memory.** The client's linear memory never shrinks, so its size
-  after start is what a browser sees. Measured after hydration (v0.35.4,
+  after start is what a browser sees. Measured after hydration (v0.35.5,
   `scripts/spa-memory-e2e.sh`, Chromium and WebKit): a counter 7.5 MB, a
-  generated client with a 2,500-arm `update` 25 MB, a large production web:app
-  50 MB. Most of it is the module's static data (code tables), not the heap:
+  generated client with a 2,500-arm `update` 25.5 MB, a generated client with
+  a 401-field model 12 MB, and 20 MB after it signs in with that model; a
+  large production web:app 46 MB on its sign-in page and 53 MB signed in
+  (its whole browser heap snapshot 123 and 133 MB). Before v0.35.5 a closure
+  over a record kept the whole record alive, so each record codec kept every
+  intermediate builder: that app grew to 114 MB at sign-in. Most of it is the module's static data (code tables), not the heap:
   a few MB are live after start. Before v0.35.4 a long `update` was one Go
   function whose stack-map table grew with the square of its size (350 MB for
   that large app); the compiler now bounds each function's size

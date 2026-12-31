@@ -5944,7 +5944,8 @@ func Std_Ui_Chart_gridLines(v_0 Std_Ui_Chart_Cfg_R) []Std_Html_Html {
 			_ = x2_4
 			ys_5 := []int{0, 1, 2, 3, 4}
 			_ = ys_5
-			return rt.List_mapT[int, Std_Html_Html](func(v_6 int) Std_Html_Html { return Std_Ui_Chart_gridLine(x1_3, x2_4, v_0.Height, plotH_1, v_6) }, ys_5)
+			_cf0 := v_0.Height
+			return rt.List_mapT[int, Std_Html_Html](func(v_6 int) Std_Html_Html { return Std_Ui_Chart_gridLine(x1_3, x2_4, _cf0, plotH_1, v_6) }, ys_5)
 		}
 	} else {
 		return []Std_Html_Html{}
@@ -12460,6 +12461,7 @@ func Std_App_liveDurable_(v_0 func(any) Sky_Http_Server_Request_R, v_1 rt.SkyMay
 	RunId               string
 	Setup               rt.SkyTask[Sky_Core_Error_Error, struct{}]
 } {
+	_cf1 := v_2.ApplyRestore
 	return /* primitive join */ func(_s any) struct {
 		ApplyRestore        func(rt.SkyResult[Sky_Core_Error_Error, rt.SkyMaybe[any]]) func(any) any
 		ApplyRestoreRequest func(any) func(rt.SkyResult[Sky_Core_Error_Error, rt.SkyMaybe[any]]) func(any) any
@@ -12630,7 +12632,7 @@ func Std_App_liveDurable_(v_0 func(any) Sky_Http_Server_Request_R, v_1 rt.SkyMay
 				}
 			}
 			if _subj.Tag == 1 {
-				return v_2.ApplyRestore( /* primitive join */ rt.ResultCoerceOk[Sky_Core_Error_Error, rt.SkyMaybe[any]](v_4, func(_v any) rt.SkyMaybe[any] { return rt.MaybeCoerce[any](_v) }))(v_5)
+				return _cf1( /* primitive join */ rt.ResultCoerceOk[Sky_Core_Error_Error, rt.SkyMaybe[any]](v_4, func(_v any) rt.SkyMaybe[any] { return rt.MaybeCoerce[any](_v) }))(v_5)
 			}
 			panic(rt.Unreachable("case"))
 		}

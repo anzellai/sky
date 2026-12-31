@@ -198,14 +198,20 @@ fn every_go_build_trims_paths() {
     assert_eq!(builds.len(), 2, "native + wasm:\n{}", builds.join("\n"));
     assert!(builds.iter().any(|b| b.contains("GOOS=js")), "{builds:?}");
     for b in &builds {
+        // A wasm client's own package also compiles without inlining
+        // (go_cmd.rs MAIN_GCFLAGS_WASM).
+        let main = if b.contains("GOOS=js") {
+            "-gcflags=sky-app=-c=2 -dwarf=false -l"
+        } else {
+            "-gcflags=sky-app=-c=2 -dwarf=false"
+        };
         assert!(
             // The runtime's and the program's compiles are capped at two
             // back-ends on every build (go_cmd.rs RT_BACKEND_GCFLAGS,
             // MAIN_GCFLAGS), the warm-up included.
-            b.ends_with(
-                "| build -trimpath -gcflags=sky-app/rt=-c=2 \
-                 -gcflags=sky-app=-c=2 -dwarf=false ./rt/..."
-            ),
+            b.ends_with(&format!(
+                "| build -trimpath -gcflags=sky-app/rt=-c=2 {main} ./rt/..."
+            )),
             "the warm-up must use the project build's flags: {b}"
         );
     }

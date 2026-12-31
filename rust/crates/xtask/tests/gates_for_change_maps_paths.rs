@@ -156,7 +156,10 @@ fn a_lowering_change_runs_emit_diff_on_both_bench_sizes() {
             .find(|l| l.contains("emit-diff --only"))
             .unwrap_or_else(|| panic!("no emit-diff step for {path}:\n{p}"));
         for want in ["bench-spa-24", "bench-spa-160"] {
-            assert!(line.contains(want), "{path}: emit-diff lacks `{want}`:\n{line}");
+            assert!(
+                line.contains(want),
+                "{path}: emit-diff lacks `{want}`:\n{line}"
+            );
         }
     }
 }

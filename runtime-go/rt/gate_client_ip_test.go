@@ -5,7 +5,7 @@ package rt
 // gate_client_ip_test.go — the client-IP gate (v0.33.0, P5).
 //
 // Who the client is, and which scheme it used, are answered in one place:
-// client_ip.go reads the peer address (`.RemoteAddr`) and the client-address
+// client_ip.go (with its server-only half client_ip_http.go) reads the peer address (`.RemoteAddr`) and the client-address
 // headers (X-Forwarded-For, X-Real-Ip); cookie_secure.go reads the scheme
 // headers (X-Forwarded-Proto, X-Forwarded-Ssl) in requestIsHTTPS. A reader
 // anywhere else is how the old bugs happened: a rate limiter keyed on the
@@ -46,7 +46,10 @@ type clientIPGateRule struct {
 }
 
 var clientIPGateRules = []clientIPGateRule{
-	{"RemoteAddr", map[string]bool{"rt/client_ip.go": true}},
+	// client_ip_http.go is the server-only half of client_ip.go (the helpers
+	// that read a net/http request), split so the wasm client links no
+	// net/http (#547 round 2).
+	{"RemoteAddr", map[string]bool{"rt/client_ip.go": true, "rt/client_ip_http.go": true}},
 	{"x-forwarded-for", map[string]bool{"rt/client_ip.go": true}},
 	{"x-real-ip", map[string]bool{"rt/client_ip.go": true}},
 	{"x-forwarded-proto", map[string]bool{"rt/cookie_secure.go": true}},

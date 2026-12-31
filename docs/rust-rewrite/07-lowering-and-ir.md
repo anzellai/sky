@@ -740,7 +740,7 @@ function. In a body over `OUTLINE_FUNC_BUDGET` IR nodes:
 - a run of `if` arms over `OUTLINE_CHUNK` nodes becomes chunks,
   `_oN := rt.OutlineStep(func() rt.Step[T] { … })`, then `if _oN.K == 1 {
   return _oN.V }` and `if _oN.K == 2 { continue }`; inside, `return e` is
-  `rt.StepReturn[T](e)`, `continue` is `rt.StepJump[T]()`, and the end is
+  `rt.StepReturn[T]` of `e`, `continue` is `rt.StepJump[T]()`, and the end is
   `rt.StepNext[T]()`.
 
 Before these, a long `else if` chain is rewritten `if c { A }; rest` (when
@@ -755,6 +755,35 @@ around them still measure the stack. The large client went from 350
 MB to 50 MB. The unit tests are in `shape.rs`; `scripts/spa-memory-e2e.sh`
 measures the wasm memory of a counter and two generated large clients in
 Chromium and WebKit.
+
+### A closure over a record captures only the fields it reads (v0.35.5, #547)
+
+A Go closure keeps alive every local it names. Sky lowers a record to a Go
+struct value, so a lambda that reads `o.encFields` kept the whole of `o`
+alive, with every list and function it holds. `Std.Codec.field` made such a
+closure at every step of a `|> Codec.field` chain, so a codec of n fields kept
+all n intermediate builders alive (32 MB for 400 fields; a large web:app
+client's wasm memory grew by 58 MB at sign-in).
+
+`capture::hoist_captured_fields` (`rust/crates/lower/src/capture.rs`), after
+`flatten_tail_blocks` and before the outlining pass, reads each such field
+once where the closure is made: `_cfN := o.f` immediately before the statement
+that creates the closure, which then reads `_cfN`. A Sky record is immutable
+and a Go struct value has no nil, so the read is pure, total and gives the
+value the closure would read later. It applies only when the closure uses the
+local through field reads alone, the local's Go type is a lowered record
+struct, the function never assigns the local (TCO parameters, record-update
+temporaries), the closure does not declare the same name, and the closure is
+not called where it is made. It adds no `rt.Coerce`. The unit tests are in
+`capture.rs`; `rust/crates/sky/tests/closure_capture_memory_flow.rs` measures
+the live heap of a 400-field codec and a 2,000-step user builder.
+
+A wasm client's own package compiles without inlining
+(`go_cmd::MAIN_GCFLAGS_WASM`): the inliner copied each callee's locals, whole
+Model records among them, into every caller's frame, and the stack maps of
+those frames are read-only data a WebAssembly module keeps in linear memory
+(11.2 to 6.7 MB on a large client; outlining smaller pieces did not shrink
+them).
 
 ### A CAF's initialiser is a named function, never a closure in its accessor
 

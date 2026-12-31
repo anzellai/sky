@@ -20,7 +20,7 @@ import pw from "playwright";
 import { guardChild } from "./lib/child-guard.mjs";
 
 const backend = process.argv[2];
-assert(backend, "usage: spa-memory-verify.mjs <backend> [--browser chromium|webkit] [--path /] [--max-mb N] [--settle-ms 3000] [--url origin]");
+assert(backend, "usage: spa-memory-verify.mjs <backend> [--browser chromium|webkit] [--path /] [--max-mb N] [--settle-ms 3000] [--url origin] [--interact] [--signin] [--max-signed-in-mb N]");
 const option = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i < 0 ? fallback : process.argv[i + 1];
@@ -45,6 +45,13 @@ process.argv.forEach((a, i) => {
 // --interact: drive a scripts/spa-memory-fixture.mjs client after the sample
 // (a record update, a TCO jump arm and a table lookup) and check the values.
 const interact = process.argv.includes("--interact");
+// --signin: then press the sign-in button of a `spa-memory-fixture.mjs --signin`
+// client, wait for the server answer, settle, and read the memory again
+// (`signedInMB`, limited by --max-signed-in-mb). The sign-in sends the whole
+// model, so the client builds its large request and response codecs (#547
+// round 2).
+const signin = process.argv.includes("--signin");
+const maxSignedInMb = option("--max-signed-in-mb", null);
 const label = option("--label", path.basename(path.dirname(path.dirname(path.resolve(backend)))));
 
 let child = null;
@@ -159,11 +166,30 @@ try {
     await expect("value", want.jump2);
     result.interacted = true;
   }
+  if (signin) {
+    await page.locator("#signin").click();
+    await page.waitForFunction(() => document.getElementById("who")?.textContent === "signed in", null, { timeout: 60000 })
+      .catch(async () => assert.fail(`#who is ${JSON.stringify(await page.locator("#who").textContent())}, expected "signed in"`));
+    await delay(settleMs);
+    const after = await page.evaluate(() => {
+      const out = { wasmBytes: globalThis.__skyWasmMemory.buffer.byteLength };
+      if (typeof globalThis.__skyMemStats === "function") {
+        try { out.go = JSON.parse(globalThis.__skyMemStats()); } catch {}
+      }
+      return out;
+    });
+    result.signedInMB = +(after.wasmBytes / 1048576).toFixed(1);
+    result.signedInGo = after.go;
+  }
   result.pageErrors = errors.length;
   console.log(JSON.stringify(result));
   assert.equal(errors.length, 0, "the page reported an error");
   if (maxMb !== null && result.wasmMB > Number(maxMb)) {
     console.error(`spa-memory: ${label} on ${engineName} uses ${result.wasmMB} MB of wasm memory after hydration, over the ${maxMb} MB limit`);
+    exitCode = 1;
+  }
+  if (maxSignedInMb !== null && !(result.signedInMB <= Number(maxSignedInMb))) {
+    console.error(`spa-memory: ${label} on ${engineName} uses ${result.signedInMB} MB of wasm memory after sign-in, over the ${maxSignedInMb} MB limit`);
     exitCode = 1;
   }
 } finally {
