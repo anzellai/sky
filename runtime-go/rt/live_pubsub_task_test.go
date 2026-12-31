@@ -231,3 +231,28 @@ func resultOkValue(v any) any {
 	r := v.(SkyResult[any, any])
 	return r.OkValue
 }
+
+// #555: on a Sky.Spa backend (`--target web:app`) there is no Live.app; a
+// Task-shaped publish (an App.api handler, a server arm's Task) must reach
+// the clients its broker streams to, not fail and not vanish.
+func Test_PubSubPublishTask_ReachesSpaBackendBroker(t *testing.T) {
+	unregisterProcessBroker()
+	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "")
+
+	b := Spa_newBroker("").(Broker)
+	ch, cancel := b.Subscribe("board")
+	defer cancel()
+	result := PubSub_publish("board", `{"id":1}`).(func() any)()
+	if !isResultOk(result) || resultOkValue(result).(int) != 1 {
+		t.Fatalf("expected Ok 1 through the Spa broker, got: %v", result)
+	}
+	select {
+	case ev := <-ch:
+		if ev.Payload != `{"id":1}` {
+			t.Fatalf("payload: %v", ev.Payload)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Spa broker's subscriber never got the publish")
+	}
+}

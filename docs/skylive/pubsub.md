@@ -127,7 +127,8 @@ from:
   `Task Error Int` runnable from ANY goroutine — raw
   `Sky.Http.Server` `api` handlers, post-init bootstrap, scheduled
   jobs, callbacks from external systems (webhooks). The `Int` is the
-  delivery count: the Sky.Live sessions and the `Sub.subscribeTopic` /
+  delivery count: the Sky.Live sessions, the clients a Sky.Spa backend
+  (`--target web:app`) streams the topic to, and the `Sub.subscribeTopic` /
   `Sub.subscribeTo` subscribers of a terminal or desktop loop
   (`--target terminal:tui`, `terminal:cli`, `desktop`) in this process.
   A process with no subscriber (a Task program, a pure HTTP server) gets
@@ -253,8 +254,9 @@ channel:
 
 The Task resolves with the count of subscribers that received the
 broadcast (the same `int` `Cmd.publish` gets in its internal path),
-counting the subscribers of a terminal or desktop loop in the same
-process too. With no subscriber in the process it is `Ok 0`. It errors
+counting the clients of a Sky.Spa backend (`--target web:app`) and the
+subscribers of a terminal or desktop loop in the same process too (v0.35.6;
+on a Sky.Spa backend it was `Err Unavailable`). With no subscriber in the process it is `Ok 0`. It errors
 with `Unavailable` only when a cross-instance broker is configured and no
 Sky.Live app runs in this process to publish through it.
 

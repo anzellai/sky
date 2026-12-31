@@ -9,7 +9,8 @@
 --
 -- The Task resolves with the count of subscribers that received
 -- the broadcast (the same `Int` `app.Publish` returns inside the
--- update-loop path). It reaches the Sky.Live sessions and the
+-- update-loop path). It reaches the Sky.Live sessions, the clients a
+-- Sky.Spa backend (`--target web:app`) streams the topic to, and the
 -- `Sub.subscribeTopic` / `Sub.subscribeTo` subscribers of a terminal or
 -- desktop loop (`--target terminal:tui`, `terminal:cli`, `desktop`) in
 -- this process; with no subscriber (a Task program, a pure

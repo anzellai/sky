@@ -56,6 +56,9 @@ func unregisterProcessBroker() {
 	processBrokersMu.Lock()
 	processBrokers = nil
 	processBrokersMu.Unlock()
+	processTopicBrokersMu.Lock()
+	processTopicBrokers = nil
+	processTopicBrokersMu.Unlock()
 }
 
 // processBrokerApps snapshots the registered apps.
@@ -63,6 +66,34 @@ func processBrokerApps() []*liveApp {
 	processBrokersMu.Lock()
 	defer processBrokersMu.Unlock()
 	return append([]*liveApp(nil), processBrokers...)
+}
+
+// processTopicBrokers — the brokers of Sky.Spa backends in this process
+// (Spa_newBroker). A Task-shaped publish reaches the clients each streams
+// to, as it reaches a Sky.Live app's sessions (#555).
+var (
+	processTopicBrokersMu sync.Mutex
+	processTopicBrokers   []Broker
+)
+
+func registerProcessTopicBroker(b Broker) {
+	if b == nil {
+		return
+	}
+	processTopicBrokersMu.Lock()
+	defer processTopicBrokersMu.Unlock()
+	for _, x := range processTopicBrokers {
+		if x == b {
+			return
+		}
+	}
+	processTopicBrokers = append(processTopicBrokers, b)
+}
+
+func processTopicBrokerList() []Broker {
+	processTopicBrokersMu.Lock()
+	defer processTopicBrokersMu.Unlock()
+	return append([]Broker(nil), processTopicBrokers...)
 }
 
 // processLoops — the terminal and desktop TEA loops (Sky.Tui, Sky.Cli,
@@ -119,20 +150,25 @@ func publishToLoops(topic string, ev SessionEvent) int {
 
 // publishToProcessApps publishes ev on every registered app's broker and on
 // every attached TEA loop, and returns the total delivery count. ok is false
-// only when a cross-instance broker is configured and no Sky.Live app runs
-// here to publish through it: the other instances would never see the
-// event. With no app and no loop the count is 0, as for a topic nobody
+// only when a cross-instance broker is configured and no Sky.Live app or
+// Sky.Spa backend runs here to publish through it: the other instances would
+// never see the event. With no app and no loop the count is 0, as for a topic nobody
 // subscribes to.
 func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
 	delivered := publishToLoops(topic, ev)
 	apps := processBrokerApps()
-	if len(apps) == 0 {
-		if effectiveBrokerUrl("") != "" {
-			return delivered, false
-		}
-		return delivered, true
+	brokers := processTopicBrokerList()
+	if len(apps) == 0 && len(brokers) == 0 && effectiveBrokerUrl("") != "" {
+		return delivered, false
 	}
 	seen := map[Broker]bool{}
+	for _, b := range brokers {
+		if seen[b] {
+			continue
+		}
+		seen[b] = true
+		delivered += b.Publish(topic, ev)
+	}
 	for _, app := range apps {
 		if app.topics == nil || seen[app.topics] {
 			continue
