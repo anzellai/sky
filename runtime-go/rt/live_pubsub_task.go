@@ -159,7 +159,7 @@ func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
 	brokers := processTopicBrokerList()
 	// Refuse before delivering anything, so a caller that retries the Err
 	// does not deliver twice to this process's own subscribers.
-	if len(apps) == 0 && len(brokers) == 0 && effectiveBrokerUrl("") != "" {
+	if len(apps) == 0 && len(brokers) == 0 && effectiveBrokerUrl("") != "" && !brokerForcedInProcess() {
 		return 0, false
 	}
 	delivered := publishToLoops(topic, ev)

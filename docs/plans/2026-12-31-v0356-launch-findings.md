@@ -93,6 +93,16 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   process can publish through the broker. Not covered: a broker URL that
   does not dial makes the app fall back to in-process (an existing,
   logged behaviour of `maybeOverrideBroker`), and a publish there is `Ok`.
+- #557: the encode-only check does not follow the JSON text. A codec whose
+  `Codec.toJson` output is then stored (a `Db.exec` parameter) no longer
+  warns; the E2021 doc says to store a digest there.
+- #555: the Err case reads `SKY_LIVE_BROKER_URL` (and honours
+  `SKY_LIVE_BROKER=inprocess`). A Task program in a deploy whose
+  cross-instance delivery comes from `store=redis` alone gets `Ok 0`, as
+  it reaches nothing in its own process. A Sky.Spa backend broker is not
+  unregistered on `App.stop`; a publish to a stopped one reaches nobody.
+- #556: the terminal sink is used whenever a terminal loop runs, also
+  when stdout is redirected (`app > out`); the release notes say so.
 - The off-heap regions are outside `GOMEMLIMIT`; the derived limit holds
   back the gate's capacity. An operator-set `GOMEMLIMIT` does not.
 - An x/crypto bump that fixes argon2 without changing its output: the
@@ -149,3 +159,7 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   `TestAdmission_HookSeesTheLegacySpaSession` (the "damaged" token kept
   its signature about once in 256 seconds, because base64 padding bits do
   not carry data); the test now changes a signature character.
+- 2026-12-31: design review round 2 APPROVE. Taken: the #557 limit in the
+  doc and Risks, `SKY_LIVE_BROKER=inprocess` gives no Err (test), the
+  store=redis and stopped-Spa-backend cases in Risks, the redirected-stdout
+  note in the release notes.

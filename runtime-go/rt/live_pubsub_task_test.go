@@ -42,6 +42,12 @@ func Test_PubSubPublishTask_BrokerUrlWithNoLiveApp(t *testing.T) {
 	if !isResultErr(result) {
 		t.Fatalf("expected Err with a broker URL and no Live.app, got: %v", result)
 	}
+	// SKY_LIVE_BROKER=inprocess forces in-process delivery: no Err.
+	t.Setenv("SKY_LIVE_BROKER", "inprocess")
+	if r := PubSub_publish("any-topic", "payload").(func() any)(); !isResultOk(r) {
+		t.Fatalf("expected Ok with SKY_LIVE_BROKER=inprocess, got: %v", r)
+	}
+	t.Setenv("SKY_LIVE_BROKER", "")
 	// The Err delivers nothing, so a retry cannot deliver twice.
 	msgCh := make(chan any, 4)
 	loop := newTeaLoop(msgCh, nil, nil, nil)

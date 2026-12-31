@@ -105,9 +105,11 @@ for a value that must not be written out. There the warning does not ask for a
 - **A codec the program only sends** (v0.35.6). A top-level `name : Codec T`
   whose every use is the codec argument of `Codec.toJson`, `Codec.toValue` or
   `Codec.toXml` (a JSON response that hands a bearer token to the client)
-  does not warn, and nor does a type only such codecs describe. The value is
-  written out, never stored or read back, and a Codec refuses a `Secret`, so
-  there is nothing to change. A codec that is also decoded, stored, composed
+  does not warn, and nor does a type only such codecs describe. A Codec
+  refuses a `Secret`, so there is nothing to change in the codec. The check
+  does not follow the JSON text: if you store it (`Db.exec` with
+  `Codec.toJson c v` as a parameter), store a digest or a sealed value
+  instead, as for a codec row. A codec that is also decoded, stored, composed
   into another codec or passed to a helper still warns. The exemption means
   the checker no longer points at a credential your API hands out as a JSON
   String: send such a value only over TLS, to the client it belongs to, and

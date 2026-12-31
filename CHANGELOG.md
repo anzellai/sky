@@ -56,7 +56,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   With no `Audit.install`, while a `terminal:tui` or `terminal:cli` loop
   runs, the runtime's own events (`auth.register`, …) go to stderr when it
   is redirected, else to a rotated file of the run's own under
-  `~/.sky/audit/terminal/` (the newest 16 runs kept). The loop names the
+  `~/.sky/audit/terminal/` (the newest 16 runs kept), also when stdout is
+  redirected. The loop names the
   file when it gives the screen back. Every event is still written before
   its action counts as done, and one that cannot be written fails its
   action (`docs/security/audit-log.md`).
