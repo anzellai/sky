@@ -65,15 +65,73 @@ func processBrokerApps() []*liveApp {
 	return append([]*liveApp(nil), processBrokers...)
 }
 
-// publishToProcessApps publishes ev on every registered app's broker and
-// returns the total delivery count; ok is false when no app is registered.
-// Two apps that share one broker object publish once.
+// processLoops — the terminal and desktop TEA loops (Sky.Tui, Sky.Cli,
+// Sky.Webview) running in this process (#555). A Task-shaped publish
+// reaches each loop's own Sub.subscribeTopic / Sub.subscribeTo subscriber,
+// as it reaches a Sky.Live session, so one source behaves the same on
+// `--target web` and `--target terminal:tui`.
+var (
+	processLoopsMu sync.Mutex
+	processLoops   []*teaLoop
+)
+
+// attach adds the loop to the process's publish targets; the returned
+// function removes it (deferred by the loop's run).
+func (l *teaLoop) attach() func() {
+	processLoopsMu.Lock()
+	processLoops = append(processLoops, l)
+	processLoopsMu.Unlock()
+	return func() {
+		processLoopsMu.Lock()
+		defer processLoopsMu.Unlock()
+		for i, x := range processLoops {
+			if x == l {
+				processLoops = append(processLoops[:i:i], processLoops[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+// publishToLoops queues ev's payload on every attached loop that subscribes
+// to topic now, and returns how many it reached. The loop resolves the
+// payload against its subscriptions when it dequeues it, as Cmd.publish.
+func publishToLoops(topic string, ev SessionEvent) int {
+	processLoopsMu.Lock()
+	loops := append([]*teaLoop(nil), processLoops...)
+	processLoopsMu.Unlock()
+	n := 0
+	for _, l := range loops {
+		if l.subs.topicHandler(topic) == nil {
+			continue
+		}
+		n++
+		l.inflight.Add(1)
+		m := teaTopicMsg{topic: topic, payload: ev.Payload}
+		lp := l
+		safeGo("PubSub.publish", func() {
+			defer lp.effectDone()
+			lp.send(m)
+		})
+	}
+	return n
+}
+
+// publishToProcessApps publishes ev on every registered app's broker and on
+// every attached TEA loop, and returns the total delivery count. ok is false
+// only when a cross-instance broker is configured and no Sky.Live app runs
+// here to publish through it: the other instances would never see the
+// event. With no app and no loop the count is 0, as for a topic nobody
+// subscribes to.
 func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
+	delivered := publishToLoops(topic, ev)
 	apps := processBrokerApps()
 	if len(apps) == 0 {
-		return 0, false
+		if effectiveBrokerUrl("") != "" {
+			return delivered, false
+		}
+		return delivered, true
 	}
-	delivered := 0
 	seen := map[Broker]bool{}
 	for _, app := range apps {
 		if app.topics == nil || seen[app.topics] {
@@ -91,10 +149,11 @@ func publishToProcessApps(topic string, ev SessionEvent) (int, bool) {
 //
 //	Std.PubSub.publish : String -> any -> Task Error Int
 //
-// Returns the count of subscribers that received the broadcast.
-// Returns Err(Unavailable) when no Live.app has been registered in
-// this process (CLI tools, isolated unit tests, agent-service-only
-// processes without a Live.app).
+// Returns the count of subscribers that received the broadcast: Sky.Live
+// sessions and the subscribers of terminal / desktop TEA loops (Sky.Tui,
+// Sky.Cli, Sky.Webview) in this process. With none it is 0 (#555).
+// Returns Err(Unavailable) only when a cross-instance broker is configured
+// and no Live.app runs in this process to publish through it.
 //
 // Unlike Std.Cmd.publish — which requires an update-return tuple
 // and therefore only fires from Sky.Live `update` — PubSub_publish
@@ -116,7 +175,7 @@ func PubSub_publish(topicArg, payloadArg any) any {
 		})
 		if !ok {
 			return Err[any, any](ErrUnavailable(
-				"PubSub.publish: no Sky.Live app registered in this process — Task-shaped publish needs Live.app running",
+				"PubSub.publish: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app to publish through it: the other instances would not see the event. Start the app (App.run / Live.app) in this process, or unset the broker URL for an in-process publish",
 			))
 		}
 		return Ok[any, any](delivered)
@@ -151,7 +210,7 @@ func PubSub_publishNoEcho(topicArg, payloadArg any) any {
 		})
 		if !ok {
 			return Err[any, any](ErrUnavailable(
-				"PubSub.publishNoEcho: no Sky.Live app registered in this process — Task-shaped publish needs Live.app running",
+				"PubSub.publishNoEcho: SKY_LIVE_BROKER_URL names a cross-instance broker, and this process runs no Sky.Live app to publish through it: the other instances would not see the event. Start the app (App.run / Live.app) in this process, or unset the broker URL for an in-process publish",
 			))
 		}
 		return Ok[any, any](delivered)

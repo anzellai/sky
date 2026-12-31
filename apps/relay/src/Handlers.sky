@@ -547,11 +547,11 @@ importRoot =
 
 
 -- ─── /api/broadcast — Std.PubSub ──────────────────────────────────
--- `Std.PubSub.publish` is documented to fail with `Unavailable` in a
--- process with no `Live.app` registered — which a pure
--- `Sky.Http.Server` binary like Relay is.  Both the success and the
--- documented-failure arms are live here; the endpoint reports which
--- one it took rather than pretending the publish landed.
+-- In a pure `Sky.Http.Server` binary like Relay a publish reaches no
+-- subscriber (`Ok 0`). It fails with `Unavailable` when a cross-instance
+-- broker is configured and no `Live.app` runs here to publish through it.
+-- Both arms are live; the endpoint reports which one it took rather than
+-- pretending the publish landed.
 --
 -- The topic comes from the request, so it is a member of a typed topic
 -- family (`relay:<topic>` on the broker, a `String` payload): a topic computed
