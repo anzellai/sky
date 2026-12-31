@@ -54,6 +54,8 @@ var (
 // auditTerminalSinkIfActive is the sink of the default log while a terminal
 // loop owns the screen, else nil. It is made once per process.
 func auditTerminalSinkIfActive() auditSink {
+	StackGuard()
+
 	if !auditTerminalLoopActive() {
 		return nil
 	}
@@ -153,6 +155,8 @@ func auditTerminalOpenErr(dir string, err error) error {
 // auditTerminalPrune keeps the newest `keep` runs of prog in dir (a run is
 // its file and the files it rotated into).
 func auditTerminalPrune(dir, prog string, keep int) {
+	StackGuard()
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

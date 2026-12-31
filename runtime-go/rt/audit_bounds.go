@@ -79,6 +79,8 @@ func (s *auditStdoutSink) out() io.Writer {
 }
 
 func (s *auditStdoutSink) describe() string {
+	StackGuard()
+
 	if s.w != nil {
 		return "stderr"
 	}

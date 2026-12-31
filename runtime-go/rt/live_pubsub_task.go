@@ -128,6 +128,8 @@ func (l *teaLoop) attach() func() {
 // to topic now, and returns how many it reached. The loop resolves the
 // payload against its subscriptions when it dequeues it, as Cmd.publish.
 func publishToLoops(topic string, ev SessionEvent) int {
+	StackGuard()
+
 	processLoopsMu.Lock()
 	loops := append([]*teaLoop(nil), processLoops...)
 	processLoopsMu.Unlock()

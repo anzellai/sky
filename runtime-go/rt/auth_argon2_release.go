@@ -41,6 +41,8 @@ var (
 
 // argon2GateEmptied is called when the gate's last hash finishes.
 func argon2GateEmptied(g *kibGate) {
+	StackGuard()
+
 	argon2ReleaseMu.Lock()
 	defer argon2ReleaseMu.Unlock()
 	argon2ReleaseGen++
@@ -56,6 +58,8 @@ func argon2GateEmptied(g *kibGate) {
 }
 
 func argon2ReleaseIfIdle(g *kibGate, gen uint64) {
+	StackGuard()
+
 	argon2ReleaseMu.Lock()
 	if gen != argon2ReleaseGen || g.inUse() != 0 {
 		argon2ReleaseMu.Unlock()
