@@ -1,0 +1,68 @@
+{
+ "tabs": 20,
+ "rss0_mb": 29.19,
+ "rss_tabs_mb": 390.8,
+ "rss_tabs_after_gc_mb": 391.61,
+ "per_tab_rss_mb": 18.08,
+ "live_heap0_mb": 3.16,
+ "live_heap_tabs_mb": 27.36,
+ "per_tab_live_heap_mb": 1.21,
+ "profile_inuse_mb": 3.84,
+ "per_tab_by_part_mb": {
+  "session model": 0,
+  "kept view tree": 0.11,
+  "session store copy": 0.08,
+  "other": 0,
+  "SSE / connection buffers": 0
+ },
+ "top_sites": [
+  [
+   1.68,
+   "sky-app/rt/telemetry.newLogRing+0x57 < sky-app/rt/telemetry.NewStore+0x140 < sky-app/rt/telemetry.Default+0xfb"
+  ],
+  [
+   1.06,
+   "strings.(*Builder).WriteString+0x107 < rt.renderVNodeInto+0x84 < rt.renderChildInto+0x37b"
+  ],
+  [
+   1.06,
+   "strings.(*Builder).WriteString+0x1c0b < rt.renderVNodeInto+0x1ba8 < rt.renderChildInto+0x37b"
+  ],
+  [
+   0.02,
+   "rt.renderVNodeInto+0x102f < rt.renderChildInto+0x37b < rt.renderVNodeInto+0x204b"
+  ],
+  [
+   0,
+   "bufio.NewReaderSize+0x19f < bufio.NewReader+0x148 < net/http.newBufioReader+0x220"
+  ],
+  [
+   0,
+   "runtime.mallocgc+0x107 < runtime.newobject+0x2b < runtime.allocm+0x9b"
+  ],
+  [
+   0,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ],
+  [
+   0,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   0,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   0,
+   "rt.(*VNode).setEvent+0x65b < rt.applyHtmlAttrShape+0x534 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   0,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ],
+  [
+   0,
+   "runtime.mallocgc+0xff < runtime.newobject+0x2b < runtime.malg+0x27"
+  ]
+ ]
+}

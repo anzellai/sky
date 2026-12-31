@@ -195,8 +195,10 @@ setRole =
 -- ─── Pure crypto (Result) ──────────────────────────────────────────
 -- | `hashPassword password` — an Argon2id hash (PHC string
 -- `$argon2id$v=19$m=19456,t=2,p=1$…`) with a fresh 16-byte salt. The
--- password must be 8 to 72 bytes. At most 128 MiB of hashing memory is in
--- use at once across the process; more concurrent hashes wait. The password
+-- password must be 8 to 72 bytes. At most 128 MiB of hashing memory, and one
+-- default hash per CPU, is in use at once across the process; more concurrent
+-- hashes wait. The memory is outside the Go heap and goes back to the OS as
+-- the hashes finish. The password
 -- is a `Secret`: `Auth.hashPassword (Secret.fromString form.password)`.
 hashPassword : Secret -> Result Error String
 hashPassword =

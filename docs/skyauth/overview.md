@@ -117,8 +117,11 @@ also accept the bcrypt hashes that releases before v0.33.0 stored, and
 current one on the next successful sign-in. You change nothing.
 
 Argon2id uses memory on purpose. At most 128 MiB of hashing memory is in use
-across the process at once (six default hashes). Further sign-ins wait for a
-slot, so a burst cannot exhaust the host. A hasher above 128 MiB runs alone.
+across the process at once (six default hashes), and no more default hashes
+than the process has CPUs. Further sign-ins wait for a slot, so a burst
+cannot exhaust the host. A hasher above 128 MiB runs alone. The memory is
+outside the Go heap and goes back to the OS as the hashes finish (v0.35.6),
+so a burst of sign-ins does not leave the process large.
 
 ### Tokens
 
