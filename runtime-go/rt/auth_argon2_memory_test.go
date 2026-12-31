@@ -51,7 +51,12 @@ func TestArgon2BurstDoesNotGrowTheGoHeap(t *testing.T) {
 			hashes, grew>>20)
 	}
 
-	// The regions go back to the OS once hashing stops.
+	// As the burst's hashes finish, their regions go back at once: one waits
+	// for the next hash.
+	if n, _ := argon2Mem.stats(); n > argon2FreeKeep {
+		t.Fatalf("after the burst %d regions are still mapped, want at most %d", n, argon2FreeKeep)
+	}
+	// The last one goes back to the OS once hashing stops.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		n, b := argon2Mem.stats()

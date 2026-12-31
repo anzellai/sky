@@ -14,10 +14,10 @@ package rt
 //
 // Now each hash runs in a region outside the Go heap (an anonymous mmap on
 // unix, auth_argon2_memory_unix.go). The GC never counts it, so it adds no
-// heap goal. A finished hash's region waits on a free list for the next hash
-// (a burst maps each region once), and once no hash has started for
-// argon2IdleRelease every free region is unmapped: the memory goes back to
-// the OS and no password-derived data stays in the process. argon2Gate still
+// heap goal. A finished hash's region is unmapped at once, except one that
+// waits for the next hash (argon2FreeKeep), and that one is unmapped once no
+// hash has started for argon2IdleRelease: the memory goes back to the OS and
+// no password-derived data stays in the process. argon2Gate still
 // bounds how many regions exist at once. The Argon2id parameters are
 // unchanged (argon2mem is x/crypto's code, checked against its output).
 
@@ -30,7 +30,7 @@ import (
 
 // argon2IdleRelease is how long free regions wait for another hash before
 // they are unmapped.
-var argon2IdleRelease = 5 * time.Second
+var argon2IdleRelease = 2 * time.Second
 
 type argon2Regions struct {
 	mu   sync.Mutex
@@ -63,10 +63,21 @@ func (a *argon2Regions) get(n int) []byte {
 	return argon2MapRegion(n)
 }
 
+// argon2FreeKeep is how many finished regions wait for the next hash. A
+// region past it is unmapped at once, so the memory a burst mapped goes
+// back to the OS as its hashes finish, not argon2IdleRelease later.
+const argon2FreeKeep = 1
+
 // put returns a region to the free list and arms the idle release.
 func (a *argon2Regions) put(r []byte) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if len(a.free) >= argon2FreeKeep {
+		a.mapped--
+		a.mappedBytes -= len(r)
+		argon2UnmapRegion(r)
+		return
+	}
 	a.free = append(a.free, r)
 	gen := a.gen
 	if a.timer != nil {
