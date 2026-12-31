@@ -1,0 +1,68 @@
+{
+ "tabs": 20,
+ "rss0_mb": 29.53,
+ "rss_tabs_mb": 233.13,
+ "rss_tabs_after_gc_mb": 233.75,
+ "per_tab_rss_mb": 10.18,
+ "live_heap0_mb": 3.17,
+ "live_heap_tabs_mb": 27.37,
+ "per_tab_live_heap_mb": 1.21,
+ "profile_inuse_mb": 3.5,
+ "per_tab_by_part_mb": {
+  "other": 0.01,
+  "kept view tree": 0.08,
+  "session store copy": 0.08,
+  "session model": 0,
+  "SSE / connection buffers": 0
+ },
+ "top_sites": [
+  [
+   1.68,
+   "sky-app/rt/telemetry.newLogRing+0x57 < sky-app/rt/telemetry.NewStore+0x140 < sky-app/rt/telemetry.Default+0xfb"
+  ],
+  [
+   1.06,
+   "strings.(*Builder).WriteString+0x107 < rt.renderVNodeInto+0x84 < rt.renderChildInto+0x37b"
+  ],
+  [
+   0.53,
+   "strings.(*Builder).WriteString+0x1c0b < rt.renderVNodeInto+0x1ba8 < rt.renderChildInto+0x37b"
+  ],
+  [
+   0.2,
+   "rt.serveStaticJSWithBrotli+0x3b < rt.serveStaticJS+0x17b7 < rt.buildLiveServerFor+0x17b8"
+  ],
+  [
+   0,
+   "bufio.NewReaderSize+0x19f < bufio.NewReader+0x148 < net/http.newBufioReader+0x220"
+  ],
+  [
+   0,
+   "runtime.mallocgc+0x107 < runtime.newobject+0x2b < runtime.allocm+0x9b"
+  ],
+  [
+   0,
+   "go.opentelemetry.io/proto/otlp/common/v1.init+0x2b < runtime.doInit1+0xc3 < runtime.doInit+0x2f7"
+  ],
+  [
+   0,
+   "encoding/json/v2.makeStructFields.func3+0x83b < encoding/json/v2.makeStructFields+0x7b3 < encoding/json/v2.makeStructArshaler.func1+0x2b"
+  ],
+  [
+   0,
+   "bufio.NewWriterSize+0x19b < net/http.newBufioWriterSize+0x174 < net/http.(*conn).readRequest+0x76b"
+  ],
+  [
+   0,
+   "runtime.mallocgc+0x107 < runtime.newobject+0x2b < runtime.allocm+0x9b"
+  ],
+  [
+   0,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   0,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ]
+ ]
+}

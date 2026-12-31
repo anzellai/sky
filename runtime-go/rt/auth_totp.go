@@ -330,7 +330,7 @@ func Totp_enrol(dbArg, keyArg, uidArg, issuerArg, accountArg any) any {
 			}
 			if _, err := d.conn.Exec(fmt.Sprintf("INSERT INTO sky_auth_totp (user_id, sealed, created_at, confirmed_at, last_step) VALUES (%s, %s, %s, NULL, -1)", // #nosec G201 -- dialect placeholders only
 				d.placeholder(1), d.placeholder(2), d.placeholder(3)), uid, sealed, now); err != nil {
-				return Err[any, any](ErrFfi("Totp.enrol: " + err.Error()))
+				return Err[any, any](authWriteError("Totp.enrol", err, "another enrolment for this user is in progress"))
 			}
 			b32 := totpB32.EncodeToString(secret)
 			label := url.PathEscape(issuer) + ":" + url.PathEscape(account)
@@ -527,7 +527,7 @@ func newRecoveryCodes(d *SkyDb, uid string) any {
 	ins := fmt.Sprintf("INSERT INTO sky_auth_recovery (user_id, code_hash, used_at) VALUES (%s, %s, NULL)", d.placeholder(1), d.placeholder(2)) // #nosec G201 -- only dialect placeholders are formatted; values are bound parameters
 	for _, h := range hashes {
 		if _, err := tx.Exec(ins, uid, h); err != nil {
-			return Err[any, any](ErrFfi("recovery codes: " + err.Error()))
+			return Err[any, any](authWriteError("recovery codes", err, "the codes changed at the same time; ask for new codes"))
 		}
 	}
 	if err := tx.Commit(); err != nil {

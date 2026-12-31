@@ -412,11 +412,11 @@ func TestHashPasswordCostFloor(t *testing.T) {
 // ── Argon2id memory gate ───────────────────────────────────
 
 func TestArgon2HashesShareAMemoryBudget(t *testing.T) {
-	oldKey, oldGate := argon2Key, argon2Gate
-	t.Cleanup(func() { argon2Key, argon2Gate = oldKey, oldGate })
+	oldKey, oldGate := argon2KDF, argon2Gate
+	t.Cleanup(func() { argon2KDF, argon2Gate = oldKey, oldGate })
 	argon2Gate = &kibGate{capacity: 3 * argon2DefaultMemoryKiB}
 	var cur, peak atomic.Int64
-	argon2Key = func(pw, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	argon2KDF = func(pw, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
 		n := cur.Add(1)
 		for {
 			p := peak.Load()

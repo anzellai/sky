@@ -479,7 +479,17 @@ func TestAdmission_HookSeesTheLegacySpaSession(t *testing.T) {
 	if got := get(forged); got != "" {
 		t.Fatalf("a forged legacy token gave session %q", got)
 	}
-	if got := get(legacy[:len(legacy)-2] + "xx"); got != "" {
+	// Damage a character that carries signature bits. Replacing the last two
+	// with "xx" passed about one run in 256: when the token already ended in
+	// "x" plus a character that differs only in base64 padding bits, the
+	// "damaged" token decoded to the same signature.
+	damaged := []byte(legacy)
+	if i := len(damaged) - 5; damaged[i] == 'A' {
+		damaged[i] = 'B'
+	} else {
+		damaged[i] = 'A'
+	}
+	if got := get(string(damaged)); got != "" {
 		t.Fatalf("a damaged legacy token gave session %q", got)
 	}
 	if got := get("0123456789abcdef0123456789abcdef"); got != "" {

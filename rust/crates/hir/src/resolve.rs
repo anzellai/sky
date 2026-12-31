@@ -3382,6 +3382,7 @@ impl<'a> Resolver<'a> {
     /// line is. `e` sees its own segment and the outer scope, never `p` or a
     /// later segment.
     fn resolve_let(&mut self, l: &ast::LetExpr) -> ExprId {
+        self.check_let_duplicates(l);
         let mut segments: Vec<Vec<syntax::SyntaxNode>> = vec![Vec::new()];
         let mut binds: Vec<ast::BindBinding> = Vec::new();
         for child in l.syntax().children() {
@@ -3420,6 +3421,72 @@ impl<'a> Resolver<'a> {
             bind_names,
         };
         self.resolve_let_from(l, &plan, 0)
+    }
+
+    /// One `let` block defines each name once (issue #563). A second
+    /// definition of a name, by an `=` line, a destructure or a bind line,
+    /// used to hide the first for the WHOLE segment (forward references), so
+    /// an earlier line silently read the later value. Elm refuses it; so does
+    /// Sky, with `[E1002]` labelling both definitions. An annotation line
+    /// (`x : Int`) is not a definition. A destructure pattern that binds a
+    /// name twice is the pattern linearity error `[E1003]`. A name in an inner
+    /// `let` (or a lambda, a `case` arm) that shadows an outer one is a
+    /// different scope and stays legal.
+    fn check_let_duplicates(&mut self, l: &ast::LetExpr) {
+        if self.quiet > 0 {
+            return;
+        }
+        let mut seen: HashMap<String, syntax::TextRange> = HashMap::new();
+        for child in l.syntax().children() {
+            // A bind line's pattern is visible only below it, and its `e` sees
+            // only the lines above, so rebinding a name with `<-` reads the way
+            // it runs (`n <- m` then `n <- Just (n + 1)`): never a duplicate.
+            // It still counts as the definition a later `=` line repeats.
+            let is_bind = child.kind() == SyntaxKind::BindBinding;
+            let defined: Vec<(String, syntax::TextRange)> = match child.kind() {
+                SyntaxKind::LetBinding => match ast::LetBinding::cast(child) {
+                    Some(b) if b.body().is_some() => b
+                        .name()
+                        .map(|n| vec![(n.text().to_string(), n.text_range())])
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                },
+                SyntaxKind::DestructureBinding => match cst::child_pats(&child).first() {
+                    Some(p) => {
+                        self.check_linear_group(std::iter::once(p.clone()));
+                        pattern_binder_ranges(p)
+                    }
+                    None => Vec::new(),
+                },
+                SyntaxKind::BindBinding => ast::BindBinding::cast(child)
+                    .and_then(|b| b.pattern())
+                    .map(|p| pattern_binder_ranges(&p))
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            for (name, range) in defined {
+                if is_bind {
+                    seen.insert(name, range);
+                    continue;
+                }
+                match seen.get(&name) {
+                    Some(first) => {
+                        let first = *first;
+                        self.result.diagnostics.push(
+                            Diagnostic::error(
+                                "E1002",
+                                format!("`{name}` is defined more than once in this `let`"),
+                            )
+                            .with_label(self.span_of(range), "defined again here")
+                            .with_label(self.span_of(first), "first defined here"),
+                        );
+                    }
+                    None => {
+                        seen.insert(name, range);
+                    }
+                }
+            }
+        }
     }
 
     /// Segment `i` of a split `let` and everything after it.
@@ -5301,6 +5368,38 @@ fn let_line_names(lines: &[syntax::SyntaxNode]) -> Vec<String> {
         }
     }
     acc
+}
+
+/// The binders of a pattern, each once (a repeat inside one pattern is the
+/// linearity error `[E1003]`), with the range of its name token: the first
+/// `LowerIdent` token of that text not yet taken, else the whole pattern.
+fn pattern_binder_ranges(p: &ast::Pattern) -> Vec<(String, syntax::TextRange)> {
+    let mut names = Vec::new();
+    collect_pattern_binders(p, &mut names);
+    let tokens: Vec<syntax::SyntaxToken> = p
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::LowerIdent)
+        .collect();
+    let mut taken: HashSet<usize> = HashSet::new();
+    let mut out: Vec<(String, syntax::TextRange)> = Vec::new();
+    for n in names {
+        if out.iter().any(|(m, _)| *m == n) {
+            continue;
+        }
+        let range = tokens
+            .iter()
+            .enumerate()
+            .find(|(i, t)| !taken.contains(i) && t.text() == n)
+            .map(|(i, t)| {
+                taken.insert(i);
+                t.text_range()
+            })
+            .unwrap_or_else(|| p.syntax().text_range());
+        out.push((n, range));
+    }
+    out
 }
 
 fn collect_pattern_binders(p: &ast::Pattern, acc: &mut Vec<String>) {

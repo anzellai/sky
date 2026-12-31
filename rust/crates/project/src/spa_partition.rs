@@ -2505,6 +2505,7 @@ pub fn analyze_checked_promoting(
     let mut update_module_name: Option<String> = None;
     let mut model_fields: Vec<ModelFieldTy> = Vec::new();
     let mut server_internal: Vec<String> = Vec::new();
+    let mut internal_ctors: HashSet<DefId> = HashSet::new();
     let mut chaining_branches: Vec<String> = Vec::new();
     let mut client_result: Vec<(String, String)> = Vec::new();
     let mut server_chain_warnings: Vec<String> = Vec::new();
@@ -2562,6 +2563,7 @@ pub fn analyze_checked_promoting(
                     &mut branches,
                 );
                 server_internal = chaining.server_internal;
+                internal_ctors = server_internal_ctor_defs(body, &server_internal);
                 chaining_branches = chaining.chaining_branches;
                 client_result = chaining.client_result;
                 server_chain_warnings = chaining.warnings;
@@ -2613,6 +2615,20 @@ pub fn analyze_checked_promoting(
             notes.push(format!("branch analysis unavailable: {why}"));
         }
     }
+
+    // A top-level def that builds a server-internal Msg is server-only code,
+    // even when it reaches no server effect itself (its task is a parameter).
+    // The client Msg union has no such constructor, so the client copy of its
+    // module must drop it, and every def that calls it, like any tainted def.
+    taint_server_internal_builders(
+        db,
+        &graph,
+        &check_ids,
+        entry,
+        &entry_points,
+        &internal_ctors,
+        &mut tainted,
+    )?;
 
     // The rule, stated on every report so the model is never a mystery:
     // pure → client, ANY effect → server. Secure by default — an effectful
@@ -5626,6 +5642,162 @@ fn collect_constructed_ctors(
             collect_constructed_ctors(db, c, out, visited);
         }
     })
+}
+
+/// The constructor `DefId`s of the server-internal Msgs, read from the
+/// `update` case arms that match them (identity, never a bare name: another
+/// union may have a constructor of the same name).
+fn server_internal_ctor_defs(body: &Body, server_internal: &[String]) -> HashSet<DefId> {
+    let mut out = HashSet::new();
+    if server_internal.is_empty() {
+        return out;
+    }
+    for (_, p) in body.pats.iter() {
+        if let Pattern::Ctor {
+            ctor: Some(c),
+            name,
+            ..
+        } = p
+        {
+            if server_internal.iter().any(|s| s == name.as_str()) {
+                out.insert(c.def);
+            }
+        }
+    }
+    out
+}
+
+/// Taint every app top-level def that builds a server-internal Msg
+/// (`internal`), and every def that calls one, to a fixpoint. Such a def can
+/// only run inside a server chain: the client `Msg` union has no
+/// server-internal constructor, so a client copy of it would not build
+/// (`[E1001]` in generated code). The configured entry points are skipped as in
+/// the main taint pass (their server arms are split out). A client entry point
+/// (`init`, `subscriptions`) that still reaches such a def is refused here,
+/// naming the def and the constructor.
+fn taint_server_internal_builders(
+    db: &skydb::SkyDatabase,
+    graph: &Graph,
+    check_ids: &[ModuleId],
+    entry: ModuleId,
+    entry_points: &HashSet<DefId>,
+    internal: &HashSet<DefId>,
+    tainted: &mut Vec<TaintedBinding>,
+) -> Result<(), String> {
+    if internal.is_empty() {
+        return Ok(());
+    }
+    let ctor_name = |c: DefId| {
+        db.def_loc(c)
+            .map(|l| l.name.as_str().to_string())
+            .unwrap_or_else(|| "<constructor>".into())
+    };
+    let def_name = |d: DefId| {
+        db.def_loc(d)
+            .map(|l| format!("{}.{}", db.module_name(l.module), l.name.as_str()))
+            .unwrap_or_else(|| "<def>".into())
+    };
+    // Seeds: a def whose own body names a server-internal constructor.
+    let mut builds: HashMap<DefId, String> = HashMap::new();
+    let mut top: Vec<(ModuleId, DefId)> = Vec::new();
+    for mid in check_ids {
+        for td in &db.resolve(*mid).top_defs {
+            top.push((*mid, td.def));
+        }
+    }
+    for (mid, d) in &top {
+        if entry_points.contains(d) {
+            continue;
+        }
+        let Some(body) = db.elaborated_body_of(*mid, *d) else {
+            continue;
+        };
+        let hit = body.exprs.iter().find_map(|(_, e)| match e {
+            Expr::Var(Res::Ctor(c)) if internal.contains(&c.def) => Some(c.def),
+            _ => None,
+        });
+        if let Some(c) = hit {
+            builds.insert(*d, ctor_name(c));
+        }
+    }
+    if builds.is_empty() {
+        return Ok(());
+    }
+    // Callers, to a fixpoint (a pure wrapper of the helper is server-only too).
+    loop {
+        let mut changed = false;
+        for (_, d) in &top {
+            if entry_points.contains(d) || builds.contains_key(d) {
+                continue;
+            }
+            let Some(n) = graph.nodes.get(d) else {
+                continue;
+            };
+            if let Some(c) = n.callees.iter().find(|c| builds.contains_key(*c)) {
+                let ctor = builds[c].clone();
+                builds.insert(*d, ctor);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // A client entry point must not reach one.
+    for field in ["init", "subscriptions"] {
+        let Some(d) = find_config_field_def(db, check_ids, entry, field) else {
+            continue;
+        };
+        let Some(n) = graph.nodes.get(&d) else {
+            continue;
+        };
+        let mut hits: Vec<&DefId> = n
+            .callees
+            .iter()
+            .filter(|c| builds.contains_key(*c))
+            .collect();
+        hits.sort_by_key(|c| def_name(**c));
+        if let Some(c) = hits.first() {
+            return Err(format!(
+                "sky.spa: `{}` calls `{}`, which builds the Msg `{}`. That Msg runs only on the \
+                 server, inside a server chain, so the client has no such constructor and cannot \
+                 run `{}`. Call it only from a server `update` arm, or dispatch the Msg from the \
+                 client so it stays a client Msg.",
+                def_name(d),
+                def_name(**c),
+                builds[*c],
+                def_name(**c),
+            ));
+        }
+    }
+    let have: HashSet<(String, String)> = tainted
+        .iter()
+        .map(|t| (t.module.clone(), t.name.clone()))
+        .collect();
+    for (mid, d) in &top {
+        let Some(ctor) = builds.get(d) else {
+            continue;
+        };
+        let Some(loc) = db.def_loc(*d) else {
+            continue;
+        };
+        let module = db.module_name(*mid).to_string();
+        let name = loc.name.as_str().to_string();
+        if have.contains(&(module.clone(), name.clone())) {
+            continue;
+        }
+        tainted.push(TaintedBinding {
+            module,
+            name,
+            reason: format!(
+                "builds the server-internal Msg `{ctor}` (it runs only inside a server chain)"
+            ),
+        });
+    }
+    tainted.sort_by(|a, b| {
+        (a.module.clone(), a.name.clone()).cmp(&(b.module.clone(), b.name.clone()))
+    });
+    Ok(())
 }
 
 /// Every constructor built by an EXPRESSION (a client arm body), transitively.

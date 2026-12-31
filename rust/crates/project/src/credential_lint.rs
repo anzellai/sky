@@ -581,6 +581,130 @@ enum Position {
     Model,
     /// A Msg payload, or a type it holds: a `web:app` Msg crosses the wire.
     Msg,
+    /// A type only an encode-only codec describes (#557): the program only
+    /// writes it out (a JSON response body), never stores or decodes it.
+    /// A `Secret` has no place there either, so the warning has no fix and
+    /// does not fire.
+    Sent,
+}
+
+/// The `Std.Codec` functions that only write a value out, with the index of
+/// their codec argument.
+const ENCODE_ONLY: &[(&str, usize)] = &[("toJson", 0), ("toValue", 0), ("toXml", 1)];
+
+/// The top-level codecs the program only encodes (#557): a binding annotated
+/// `name : Codec T` whose every reference, in any project module, is the
+/// codec argument of `Codec.toJson` / `Codec.toValue` / `Codec.toXml`
+/// (qualified with the module's own name or alias for `Std.Codec`). A codec
+/// passed anywhere else (decoded, stored, composed into another codec, given
+/// to a helper) is not one. Parentheses are ignored. By (module, name).
+fn encode_only_codecs(roots: &[SyntaxNode]) -> BTreeSet<TypeKey> {
+    let modules = Modules::new(roots);
+    // Per module: the qualifiers `Std.Codec` is written with.
+    let codec_quals: Vec<Vec<String>> = roots
+        .iter()
+        .map(|r| {
+            ast::SourceFile::cast(r.clone())
+                .iter()
+                .flat_map(|f| f.imports())
+                .filter_map(|imp| {
+                    let full = imp.name()?.syntax().text().to_string().trim().to_string();
+                    (full == "Std.Codec").then(|| {
+                        let mut q = vec![full];
+                        if let Some(a) = imp.alias() {
+                            q.push(a.text().to_string());
+                        }
+                        q
+                    })
+                })
+                .flatten()
+                .collect()
+        })
+        .collect();
+    let climb = |mut n: SyntaxNode| {
+        while let Some(p) = n.parent().filter(|p| p.kind() == SyntaxKind::ParenExpr) {
+            n = p;
+        }
+        n
+    };
+    let encoded_at = |ui: usize, r: &SyntaxNode| -> bool {
+        let arg = climb(r.clone());
+        let Some(call) = arg.parent().and_then(ast::CallExpr::cast) else {
+            return false;
+        };
+        let parts = call.parts();
+        let Some((head, args)) = parts.split_first() else {
+            return false;
+        };
+        let head: String = unparen(head.syntax())
+            .text()
+            .to_string()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let Some((qual, f)) = head.rsplit_once('.') else {
+            return false;
+        };
+        if !codec_quals[ui].iter().any(|q| q == qual) {
+            return false;
+        }
+        ENCODE_ONLY
+            .iter()
+            .any(|(name, i)| *name == f && args.get(*i).is_some_and(|a| a.syntax() == &arg))
+    };
+    let mut out = BTreeSet::new();
+    for (mi, root) in roots.iter().enumerate() {
+        let Some(sf) = ast::SourceFile::cast(root.clone()) else {
+            continue;
+        };
+        for d in sf.decls() {
+            let ast::Decl::TypeAnno(a) = d else { continue };
+            let (Some(n), Some(t)) = (a.name(), a.ty()) else {
+                continue;
+            };
+            if t.syntax().kind() != SyntaxKind::TypeApp
+                || type_app_parts(t.syntax()).map(|(h, _)| h).as_deref() != Some("Codec")
+            {
+                continue;
+            }
+            let name = n.text().to_string();
+            let mut uses = 0usize;
+            let mut only_encoded = true;
+            for (ui, uroot) in roots.iter().enumerate() {
+                // The spellings of `name` in module `ui`: bare in its own
+                // module (or when exposed elsewhere), `Q.name` through an
+                // import of module `mi`.
+                let mut spell: Vec<String> = vec![name.clone()];
+                for (target, quals) in &modules.imports[ui] {
+                    if *target == mi {
+                        spell.extend(quals.iter().map(|q| format!("{q}.{name}")));
+                    }
+                }
+                for r in uroot.descendants().filter(|n| {
+                    n.kind() == SyntaxKind::RefExpr
+                        && spell.contains(&n.text().to_string().trim().to_string())
+                }) {
+                    uses += 1;
+                    if !encoded_at(ui, &r) {
+                        only_encoded = false;
+                    }
+                }
+            }
+            if uses > 0 && only_encoded {
+                out.insert((mi, name));
+            }
+        }
+    }
+    out
+}
+
+/// The type of an annotation of an encode-only codec: `app` is the whole
+/// type of `name : Codec T` for a `name` in `sent`.
+fn is_sent_codec_type(mi: usize, app: &SyntaxNode, sent: &BTreeSet<TypeKey>) -> bool {
+    app.parent()
+        .and_then(ast::TypeAnnoDecl::cast)
+        .and_then(|a| a.name())
+        .is_some_and(|n| sent.contains(&(mi, n.text().to_string())))
 }
 
 /// The type heads whose argument is a type a codec describes.
@@ -703,7 +827,10 @@ impl Modules {
 /// of a `Codec` / `Store` / `Table` type and of `Codec.object`. Each seed's
 /// declaration passes its position on to the types it names, resolved in the
 /// declaring module.
-fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Position> {
+fn wire_types(
+    roots: &[SyntaxNode],
+    sent: &BTreeSet<TypeKey>,
+) -> std::collections::BTreeMap<TypeKey, Position> {
     use std::collections::BTreeMap;
     let modules = Modules::new(roots);
     // declaration → the type nodes it holds.
@@ -769,9 +896,14 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Posit
         {
             if let Some((head, args)) = type_app_parts(&app) {
                 if CODEC_HEADS.contains(&head.as_str()) {
+                    let pos = if is_sent_codec_type(mi, &app, sent) {
+                        Position::Sent
+                    } else {
+                        Position::CodecRow
+                    };
                     for a in &args {
                         for r in type_refs(a) {
-                            seed(&mut seeds, mi, &r, Position::CodecRow);
+                            seed(&mut seeds, mi, &r, pos);
                         }
                     }
                 }
@@ -800,6 +932,9 @@ fn wire_types(roots: &[SyntaxNode]) -> std::collections::BTreeMap<TypeKey, Posit
         Position::CodecRow => 0,
         Position::Model => 1,
         Position::Msg => 2,
+        // Last: a type that is also stored, modelled or sent in a Msg takes
+        // that position's advice.
+        Position::Sent => 3,
     });
     let mut out: BTreeMap<TypeKey, Position> = BTreeMap::new();
     for (start, pos) in seeds {
@@ -826,12 +961,16 @@ fn field_position(
     mi: usize,
     field: &SyntaxNode,
     wire: &std::collections::BTreeMap<TypeKey, Position>,
+    sent: &BTreeSet<TypeKey>,
 ) -> Option<Position> {
     for a in field.ancestors() {
         match a.kind() {
             SyntaxKind::TypeApp
                 if type_app_parts(&a).is_some_and(|(h, _)| CODEC_HEADS.contains(&h.as_str())) =>
             {
+                if is_sent_codec_type(mi, &a, sent) {
+                    return Some(Position::Sent);
+                }
                 return Some(Position::CodecRow);
             }
             SyntaxKind::AliasDecl => {
@@ -860,7 +999,7 @@ impl Finding {
     pub(crate) fn message(&self) -> String {
         let decl = &self.decl;
         match self.position {
-            None | Some(Position::Msg) => format!(
+            None | Some(Position::Msg) | Some(Position::Sent) => format!(
                 "[E2021] `{decl}` holds a credential as a String. Make it a `Secret` (import \
                  Sky.Core.Secret as Secret exposing (Secret)): it redacts itself in logs and JSON, \
                  and the build keeps it out of the browser. Wrap it where it enters with \
@@ -868,12 +1007,13 @@ impl Finding {
                  the text. {DOC}"
             ),
             Some(Position::CodecRow) => format!(
-                "[E2021] `{decl}` holds a credential as a String in a type a Codec describes (a \
-                 stored row or session state). A Codec refuses a `Secret`, so do not store the \
-                 credential itself: store its digest (a field such as `tokenDigest`, from \
-                 Crypto.sha256 (Secret.reveal token), and look the row up by the digest), or seal it \
-                 with Crypto.xchachaSeal (a field such as `tokenSealed`) when the program must read \
-                 it back. {DOC}"
+                "[E2021] `{decl}` holds a credential as a String in a type a Codec describes, and \
+                 the program decodes, stores or composes that codec. A Codec refuses a `Secret`, so \
+                 do not store the credential itself: store its digest (a field such as \
+                 `tokenDigest`, from Crypto.sha256 (Secret.reveal token), and look the row up by the \
+                 digest), or seal it with Crypto.xchachaSeal (a field such as `tokenSealed`) when \
+                 the program must read it back. A codec used only with Codec.toJson / toValue / \
+                 toXml (a response body) does not warn. {DOC}"
             ),
             Some(Position::Model) => format!(
                 "[E2021] `{decl}` holds a credential as a String in the app's model. On a \
@@ -892,7 +1032,8 @@ impl Finding {
 pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
     let flow = submit_flow(modules);
     let ctors = &flow.ctors;
-    let wire = wire_types(modules);
+    let sent = encode_only_codecs(modules);
+    let wire = wire_types(modules, &sent);
     // The form records: the record payload of a submit constructor, or the
     // alias it names, or the record a helper's annotation gives the
     // constructor it passes to `onSubmit`.
@@ -991,11 +1132,13 @@ pub(crate) fn lint(modules: &[SyntaxNode]) -> Vec<Vec<Finding>> {
             };
             if let Some(shown) = stringish(&ty) {
                 if is_credential_name(&name) {
-                    let position = field_position(mi, &f, &wire);
+                    let position = field_position(mi, &f, &wire, &sent);
                     // A Msg payload is what the page sends, like a form
                     // record: the build refuses a `Secret` there, so the
-                    // server arm that receives it wraps it (#497).
-                    if position == Some(Position::Msg) {
+                    // server arm that receives it wraps it (#497). A type
+                    // only an encode-only codec describes is what the program
+                    // sends out, and a Codec refuses a `Secret` (#557).
+                    if matches!(position, Some(Position::Msg | Position::Sent)) {
                         continue;
                     }
                     found.push(Finding {

@@ -1,0 +1,39 @@
+-- gate: reject
+-- defect: a `let` with mutually recursive local functions defines one twice
+-- rust: reject [E1002] the name is defined more than once in this `let`
+--
+-- Issue #563, function form. `isEven` and `isOdd` call each other, and a
+-- second `isEven` in the same block silently replaced the first for every
+-- caller, the earlier lines included.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+f : Int -> String
+f n =
+    let
+        isEven k =
+            if k == 0 then
+                True
+
+            else
+                isOdd (k - 1)
+        isOdd k =
+            if k == 0 then
+                False
+
+            else
+                isEven (k - 1)
+        isEven k = False
+    in
+        if isEven n then
+            "even"
+
+        else
+            "odd"
+
+
+main =
+    println (f 4)

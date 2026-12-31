@@ -1,0 +1,26 @@
+-- gate: accept
+-- pairs: reject/corpus/let_duplicate_name_bind_then_define.sky
+--
+-- Issue #563: a later bind line may rebind a name. A bind line's pattern is
+-- visible only below it, and its expression sees only the lines above, so
+-- `n <- m` then `n <- Just (n + 1)` reads the way it runs (`f (Just 1)` is
+-- `Just 4`). What stays an error is a later `=` line, which every line of
+-- its segment would read.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+import Sky.Core.Maybe as Maybe
+
+
+f : Maybe Int -> Maybe Int
+f m =
+    let
+        n <- m
+        n <- Just (n + 1)
+    in
+        Just (n * 2)
+
+
+main =
+    println (String.fromInt (Maybe.withDefault 0 (f (Just 1))))

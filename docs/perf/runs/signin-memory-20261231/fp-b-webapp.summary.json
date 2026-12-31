@@ -1,0 +1,1 @@
+{"label":"fp-b-webapp","idle_mb":25.7,"peak_mb":180.3,"after_load_mb":100.2,"after_load_15s_mb":81.2,"tabs_mb":62.1,"after_load_fp_mb":74,"after_load_15s_fp_mb":55,"tabs_fp_mb":45,"per_tab_fp_mb":1.75,"per_tab_mb":1.83,"signup_p95_ms":858.82,"failed":0,"all_seen":true,"wasm_mb_per_tab":14.3,"js_heap_mb_per_tab":9.5}

@@ -16,7 +16,42 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## Unreleased
+## v0.35.8 — strict mode for outbound requests, latest-wins Sky.Spa calls, a precise and fast `sky check --security` (2026-12-31)
+
+### Added
+
+- **Strict mode: `App.withOriginsOnly` (#552).** Also `Live.withOriginsOnly`
+  and `Server.withOriginsOnly`. Every outbound request the program builds
+  must be built with `Http.atOrigin` from an `Origin`, or it is refused
+  before it is sent (`PermissionDenied`, domain failure `http` /
+  `EgressRefused`): `Http.get`, `Http.post`, `Http.request` of a
+  `defaultRequest`, `Http.Stream.open` and `WebSocket.connect` of a plain
+  URL. A test-mode mock does not answer such a request either. The stdlib's
+  own calls pass: `Std.Ai.Provider`, `Std.Ai.Store` and `Std.Ai.Cloud.Google`
+  now use a stdlib-only request path, and the runtime's own clients (remote
+  `Std.Ai` slots, artefact fetches, `Std.Email`'s providers, the operator
+  targets) are not affected. The embedded Sky Console builds its reads with
+  `Http.atOrigin`, so it works under strict mode. It does not turn on the
+  public-only check: the two combine. `SKY_HTTP_EGRESS=origins` turns strict
+  mode on and never turns the builder off; the variable now takes a list of
+  words (`public,origins` turns on both). `sky check --security` clears
+  `sky/ssrf` for a plain URL in a program that references the builder, and
+  `sky audit --posture` names it in the outbound HTTP control; a policy can
+  require it with `egress = "origins"`.
+- **`WebSocket.connectAtOrigin origin segments` and `connectAtOriginWith
+  origin segments cfg` (#552).** A socket whose URL comes from an `Origin`,
+  checked like an `Http.atOrigin` request: no `.` or `..` segment, no
+  routing header, no redirect to another origin. An `https` origin dials
+  `wss`. Strict mode allows only this form of socket.
+- **Latest-wins Sky.Spa server calls: `App.withLatestRpc [ "Search" ]`
+  (#561).** A newer server call of a listed Msg from the same page cancels
+  the older one. The client drops the older answer (or its error) and
+  releases its hold. On the server the older call's outbound HTTP stops, a
+  call it has not sent yet is refused (`rpc` / `Superseded`), and its
+  database statement stops; its answer is `409` with
+  `X-Sky-Rpc-Superseded: 1`. List only a Msg whose arm may stop part way (a
+  read or a search): a write it already made stays made. A Msg not listed
+  runs every call to the end, as before. Sky.Live ignores the list.
 
 ### Fixed
 
@@ -41,6 +76,108 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   recursion that only makes a call path longer ends at once. A generated
   program of 7,000 definitions is analysed inside a time budget that a
   test checks.
+- **`App.withPublicEgress` and the other security builders now apply on
+  `terminal:cli`, `terminal:tui` and Sky.Webview.** Those backends installed
+  none of them, so an outbound builder did nothing there. They now install
+  the builders the app set before they run, as the Sky.Live and Sky.Spa
+  backends do.
+- **`Std.Email`'s `Ses` provider refuses a region that is not a region
+  name.** The region names the host (`email.<region>.amazonaws.com`), so a
+  value such as `"x.evil.example/"` sent the signed request, and the mail, to
+  another host. It is now `InvalidInput`.
+
+### Migration
+
+- **`SKY_HTTP_EGRESS=origins`.** Before this release `origins` was an
+  unknown word and turned on the public-only check. It now turns on strict
+  mode: a plain request is refused, and an `Http.atOrigin` request to a
+  private address is allowed. Write `SKY_HTTP_EGRESS=public,origins` for the
+  old public-only check as well.
+- **New stdlib name `withOriginsOnly`** in `Std.App`, `Std.Live` and
+  `Sky.Http.Server`. A module that exposes two of them with `(..)` and
+  writes the bare name gets `[E1012]`: write `App.withOriginsOnly`
+  (`docs/migration/v0.35.md`, "New stdlib names").
+
+### Not changed
+
+- **#542 (the OSV record of GHSA-fjhj-hvgg-j937).** Checked on 2026-12-31:
+  the OSV record still has no upper bound for the root `otlptrace` module,
+  so the scoped correction in `sky audit` and the `osv-scanner.toml` ignore
+  stay until 2027-01-31.
+
+## v0.35.7 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
+
+### Fixed
+
+- **A burst of sign-ins no longer leaves a Sky app at hundreds of MB
+  (#558).** Each Std.Auth Argon2id hash needs 19 MiB of Go heap
+  (golang.org/x/crypto/argon2, parameters unchanged). With `GOGC=400` the
+  GC goal is five times the live heap with the hashes in it, and an idle
+  process never reached that goal to collect. Now at most one hash per CPU
+  (and 128 MiB) runs at once, and when the last one finishes and none
+  follows within 500 ms the runtime collects and returns the memory to the
+  OS. On a task-board app (Apple M1, 50 users signing up and making 20 calls
+  each, median of 3) the footprint 1 s after the load is 76 MB (446 MB on
+  v0.35.5), and a signed-in tab adds 3.1 MB (16.6 MB), of which 1.21 MB is
+  live heap. The peak during a burst is unchanged. As `web:app` a tab adds
+  1.1 MB on the server (`docs/perf/runs/signin-memory-20261231/`,
+  `docs/perf/sizing.md`). Two gates hold it: after a 12-hash burst the
+  retained heap is back within 24 MiB, and a Sky.Live session of a
+  200-element page keeps at most 160 KiB of live heap.
+- **`Auth.register` on an email that has an account fails as `Conflict`,
+  with no SQL text (#554),** on SQLite and PostgreSQL. It was `Ffi` with the
+  driver's `UNIQUE constraint failed: users.email` message. The unique-key
+  violation is read from the driver's typed error. The same holds for
+  `Totp.enrol`, the recovery codes and `Passkey.finishRegistration`, which
+  turned every insert error into `Conflict`: now only a unique key is a
+  `Conflict`, and any other fault stays `Ffi`.
+- **`PubSub.publish` works outside Sky.Live (#555).** A Task-shaped
+  publish (`PubSub.publish`, `publishTo`, `publishNoEcho`) now reaches the
+  `Sub.subscribeTopic` / `Sub.subscribeTo` subscribers of a `terminal:tui`,
+  `terminal:cli` or `desktop` loop and the clients of a Sky.Spa backend
+  (`web:app`), as it reaches Sky.Live sessions, so one source behaves the
+  same on every target. With no subscriber in the process (a Task program)
+  it is `Ok 0`. It is `Err Unavailable` only when a cross-instance broker is
+  configured (`SKY_LIVE_BROKER_URL`) and no Sky.Live app or Sky.Spa backend
+  runs in the process to publish through it.
+- **A terminal app's audit events no longer draw over its screen (#556).**
+  With no `Audit.install`, while a `terminal:tui` or `terminal:cli` loop
+  runs, the runtime's own events (`auth.register`, …) go to stderr when it
+  is redirected, else to a rotated file of the run's own under
+  `~/.sky/audit/terminal/` (the newest 16 runs kept), also when stdout is
+  redirected. The loop names the
+  file when it gives the screen back. Every event is still written before
+  its action counts as done, and one that cannot be written fails its
+  action (`docs/security/audit-log.md`).
+- **`[E2021]` no longer calls a response codec "a stored row or session
+  state" (#557).** A top-level `Codec` used only with `Codec.toJson` /
+  `toValue` / `toXml` (a response body that hands a token to the client)
+  does not warn, and nor does a type only such codecs describe. A codec that
+  is also decoded, stored or composed still warns, and the message names
+  only what the checker proves.
+- **A `let` block that defines one name twice is refused (#563).** It was
+  accepted, and an earlier line silently read the later value (`x = n + 1`,
+  `y = x * 10`, `x = 100` gave `y = 1000`). Now a later `=` line, local
+  function or destructure that repeats a name is `[E1002]`, naming both
+  lines, and a `let` pattern that binds one name twice is `[E1003]`. A later
+  bind line may still rebind a name (`n <- m` then `n <- Just (n + 1)`),
+  since it is visible only below it, and an inner `let`, lambda or `case`
+  arm may still shadow.
+- **A Sky.Spa client no longer keeps a helper that builds a server-internal
+  Msg.** A pure top-level helper that returned `Cmd.perform task SignedIn`,
+  where `SignedIn` settles on the server, stayed in the generated client
+  after the split removed `SignedIn` from its Msg type, so `sky build
+  --target web:app` failed with `[E1001] Undefined name` in generated code.
+  Such a helper (and its callers) now stays on the server.
+
+### Migration
+
+- A `let` block whose later `=` line, local function or destructure
+  repeats a name no longer compiles (`[E1002]`, #563), and a `let` pattern
+  that binds one name twice (`( y, y ) = …`) is `[E1003]`. Every line of
+  that segment read the later value, so such code was wrong whenever a line
+  above the second definition read the name; rename the second binding. Rebinding with a bind line still compiles. No example,
+  stdlib module, template or app in this repository had one.
 
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
 

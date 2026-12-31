@@ -1672,7 +1672,9 @@ value that holds a `Secret` is refused (`[E2018]`).
 * `hashPassword` writes Argon2id (RFC 9106) with m=19456 KiB, t=2, p=1 and a
   16-byte random salt, as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`).
   These are the OWASP minimum. The password must be 8 to 72 bytes. At most
-  128 MiB of hashing memory is in use at once across the process.
+  128 MiB of hashing memory, and one default hash per CPU, is in use at once
+  across the process. When the last hash of a burst finishes, the runtime
+  collects and returns the freed memory to the OS (v0.35.7).
 * `hashPasswordWith` (`argon2id |> withMemoryKiB |> withIterations |>
   withParallelism`) can only raise the parameters. A value below the default
   or above its cap (256 MiB, 16 passes, 16 lanes) is `InvalidInput`.
