@@ -1,0 +1,1 @@
+{"label":"fp-before-web","idle_mb":25.6,"peak_mb":664.2,"after_load_mb":667.5,"after_load_15s_mb":667.5,"tabs_mb":361.9,"after_load_fp_mb":446,"after_load_15s_fp_mb":75,"tabs_fp_mb":343,"per_tab_fp_mb":16.6,"per_tab_mb":16.82,"signup_p95_ms":851.23,"failed":0,"all_seen":true,"wasm_mb_per_tab":0,"js_heap_mb_per_tab":9.5}

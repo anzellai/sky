@@ -191,7 +191,7 @@ is ignored and logged).
 | Setting | Builder | Env fallback | Default |
 |---|---|---|---|
 | Password hash (Argon2id) | `Auth.hashPasswordWith (Auth.argon2id \|> Auth.withMemoryKiB n \|> Auth.withIterations t \|> Auth.withParallelism p)` (may only raise) | none | m=19456 KiB, t=2, p=1, 16-byte salt, 32-byte key. bcrypt hashes verify and are re-hashed at sign-in |
-| Argon2id memory in use at once | none | none | 128 MiB across the process (more hashes wait) |
+| Argon2id memory in use at once | none | none | 128 MiB and one default hash per CPU across the process (more hashes wait), returned to the OS after a burst |
 | bcrypt cost (`Auth.hashPasswordCost`) | the cost argument | none | 10 or more (lower only in test mode) |
 | Sign-in limits | `Auth.loginWith (Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds)` | lower-only: `SKY_AUTH_LOGIN_MAX_ATTEMPTS` | `n` = 5 per (email, address), 20n per address, 10n per email, per 15 minutes. Plain `Auth.login`: 10n per email |
 | Token verification (`Auth.verifyToken`, Sky.Spa cookie, console) | `Auth.verifyTokenWith { audience, issuer }` adds checks | none | HS256 only, `exp` required, 30 s skew |

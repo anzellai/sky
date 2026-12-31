@@ -9,9 +9,14 @@
 --
 -- The Task resolves with the count of subscribers that received
 -- the broadcast (the same `Int` `app.Publish` returns inside the
--- update-loop path), or `Err Unavailable` when no `Live.app` is
--- running in this process (a CLI tool, an isolated unit test, a
--- pure `Sky.Http.Server` process).
+-- update-loop path). It reaches the Sky.Live sessions, the clients a
+-- Sky.Spa backend (`--target web:app`) streams the topic to, and the
+-- `Sub.subscribeTopic` / `Sub.subscribeTo` subscribers of a terminal or
+-- desktop loop (`--target terminal:tui`, `terminal:cli`, `desktop`) in
+-- this process; with no subscriber (a Task program, a pure
+-- `Sky.Http.Server` process) it is `Ok 0`. It is `Err Unavailable` only
+-- when a cross-instance broker is configured (`SKY_LIVE_BROKER_URL`) and
+-- no `Live.app` runs in this process to publish through it.
 --
 -- Scope (matches `Std.Cmd.publish`): the same broker backs both
 -- APIs, so a publish from a raw handler reaches every subscribed
@@ -88,10 +93,11 @@ import Std.Codec as Codec exposing (Codec)
 -- (one bump per publish, before fan-out). Pair with a durable
 -- write (DB row, append-only log) when persistence matters.
 --
--- Errors with `Unavailable` when no `Live.app` is registered in
--- this process. CLI tools / pure HTTP servers / unit tests that
--- never start a `Live.app` see this; production deploys never
--- should.
+-- It also reaches the topic's subscribers in a terminal or desktop
+-- loop (Sky.Tui, Sky.Cli, Sky.Webview) of this process. With no
+-- subscriber in the process the count is 0. Errors with `Unavailable`
+-- only when a cross-instance broker is configured and no `Live.app`
+-- runs in this process to publish through it.
 publish : String -> any -> Task Error Int
 publish =
     Ffi.kernel "PubSub_publish"
@@ -107,8 +113,7 @@ publish =
 -- of the wire protocol so the broker can self-suppress at the
 -- network edge, saving the receiving node a local-registry hop.
 --
--- Same Err(Unavailable) semantics as `publish` when no `Live.app` is
--- registered in this process.
+-- The same delivery and the same `Err Unavailable` case as `publish`.
 publishNoEcho : String -> any -> Task Error Int
 publishNoEcho =
     Ffi.kernel "PubSub_publishNoEcho"

@@ -187,7 +187,9 @@ Record who did what with `Std.Audit` (`Audit.record log event` before the
 action counts as done), not with logs: an audit event is never sampled or
 dropped, and each sink is a hash chain that `Audit.verify` checks. Call
 `Audit.install log` once so Std.Auth sign-ins and the Sky Console write to it.
-Without it those events go to stdout as JSON lines: in production, ship
+Without it those events go to stdout as JSON lines (a terminal:tui or
+terminal:cli app sends them to a redirected stderr, else to a file under
+`~/.sky/audit/terminal/` that it names on exit): in production, ship
 stdout to durable storage, or install a log with `Audit.store db` (it keeps
 400 days; `Audit.withRetention days` changes that).
 For a second factor after the password, use `Std.Auth.Totp` (an

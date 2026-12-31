@@ -516,6 +516,8 @@ func webviewAppRun(cfg any, docFn any) any {
 	// Shared TEA core: Cmd.perform / Cmd.publish + the reconciled
 	// subscription manager (tea_loop.go / tea_subs.go).
 	loop := newTeaLoop(msgCh, updateFn, nil, nil)
+	// A Task-shaped PubSub.publish reaches this loop's subscribers (#555).
+	defer loop.attach()()
 	if cmd := tupleSecond(initRes); cmd != nil {
 		loop.runCmd(cmd)
 	}

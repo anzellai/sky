@@ -16,6 +16,80 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.7 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
+
+### Fixed
+
+- **A burst of sign-ins no longer leaves a Sky app at hundreds of MB
+  (#558).** Each Std.Auth Argon2id hash needs 19 MiB of Go heap
+  (golang.org/x/crypto/argon2, parameters unchanged). With `GOGC=400` the
+  GC goal is five times the live heap with the hashes in it, and an idle
+  process never reached that goal to collect. Now at most one hash per CPU
+  (and 128 MiB) runs at once, and when the last one finishes and none
+  follows within 500 ms the runtime collects and returns the memory to the
+  OS. On a task-board app (Apple M1, 50 users signing up and making 20 calls
+  each, median of 3) the footprint 1 s after the load is 76 MB (446 MB on
+  v0.35.5), and a signed-in tab adds 3.1 MB (16.6 MB), of which 1.21 MB is
+  live heap. The peak during a burst is unchanged. As `web:app` a tab adds
+  1.1 MB on the server (`docs/perf/runs/signin-memory-20261231/`,
+  `docs/perf/sizing.md`). Two gates hold it: after a 12-hash burst the
+  retained heap is back within 24 MiB, and a Sky.Live session of a
+  200-element page keeps at most 160 KiB of live heap.
+- **`Auth.register` on an email that has an account fails as `Conflict`,
+  with no SQL text (#554),** on SQLite and PostgreSQL. It was `Ffi` with the
+  driver's `UNIQUE constraint failed: users.email` message. The unique-key
+  violation is read from the driver's typed error. The same holds for
+  `Totp.enrol`, the recovery codes and `Passkey.finishRegistration`, which
+  turned every insert error into `Conflict`: now only a unique key is a
+  `Conflict`, and any other fault stays `Ffi`.
+- **`PubSub.publish` works outside Sky.Live (#555).** A Task-shaped
+  publish (`PubSub.publish`, `publishTo`, `publishNoEcho`) now reaches the
+  `Sub.subscribeTopic` / `Sub.subscribeTo` subscribers of a `terminal:tui`,
+  `terminal:cli` or `desktop` loop and the clients of a Sky.Spa backend
+  (`web:app`), as it reaches Sky.Live sessions, so one source behaves the
+  same on every target. With no subscriber in the process (a Task program)
+  it is `Ok 0`. It is `Err Unavailable` only when a cross-instance broker is
+  configured (`SKY_LIVE_BROKER_URL`) and no Sky.Live app or Sky.Spa backend
+  runs in the process to publish through it.
+- **A terminal app's audit events no longer draw over its screen (#556).**
+  With no `Audit.install`, while a `terminal:tui` or `terminal:cli` loop
+  runs, the runtime's own events (`auth.register`, …) go to stderr when it
+  is redirected, else to a rotated file of the run's own under
+  `~/.sky/audit/terminal/` (the newest 16 runs kept), also when stdout is
+  redirected. The loop names the
+  file when it gives the screen back. Every event is still written before
+  its action counts as done, and one that cannot be written fails its
+  action (`docs/security/audit-log.md`).
+- **`[E2021]` no longer calls a response codec "a stored row or session
+  state" (#557).** A top-level `Codec` used only with `Codec.toJson` /
+  `toValue` / `toXml` (a response body that hands a token to the client)
+  does not warn, and nor does a type only such codecs describe. A codec that
+  is also decoded, stored or composed still warns, and the message names
+  only what the checker proves.
+- **A `let` block that defines one name twice is refused (#563).** It was
+  accepted, and an earlier line silently read the later value (`x = n + 1`,
+  `y = x * 10`, `x = 100` gave `y = 1000`). Now a later `=` line, local
+  function or destructure that repeats a name is `[E1002]`, naming both
+  lines, and a `let` pattern that binds one name twice is `[E1003]`. A later
+  bind line may still rebind a name (`n <- m` then `n <- Just (n + 1)`),
+  since it is visible only below it, and an inner `let`, lambda or `case`
+  arm may still shadow.
+- **A Sky.Spa client no longer keeps a helper that builds a server-internal
+  Msg.** A pure top-level helper that returned `Cmd.perform task SignedIn`,
+  where `SignedIn` settles on the server, stayed in the generated client
+  after the split removed `SignedIn` from its Msg type, so `sky build
+  --target web:app` failed with `[E1001] Undefined name` in generated code.
+  Such a helper (and its callers) now stays on the server.
+
+### Migration
+
+- A `let` block whose later `=` line, local function or destructure
+  repeats a name no longer compiles (`[E1002]`, #563), and a `let` pattern
+  that binds one name twice (`( y, y ) = …`) is `[E1003]`. Every line of
+  that segment read the later value, so such code was wrong whenever a line
+  above the second definition read the name; rename the second binding. Rebinding with a bind line still compiles. No example,
+  stdlib module, template or app in this repository had one.
+
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
 
 ### Added

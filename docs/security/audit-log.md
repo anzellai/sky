@@ -174,6 +174,22 @@ the events to a rotated JSON Lines file instead of stdout. v0.34.0 wrote
 them to `sky_audit_events` in the database Std.Auth was given and to
 `.sky/audit/audit.jsonl`; see [the migration notes](../migration/v0.34.md).
 
+**Terminal apps** (v0.35.7). A Sky.Tui or Sky.Cli loop (`--target
+terminal:tui` / `terminal:cli`) draws on the terminal that stdout is, so a
+JSON line there is drawn over the UI. While such a loop runs, the default
+log writes the runtime's own events to stderr when stderr is redirected
+(`./app 2>>audit.jsonl`), one chained line per event as on stdout. When
+stderr is a terminal too, it writes them to a file of the run's own,
+`<SKY_HOME or ~/.sky>/audit/terminal/<program>-<start ms>-<pid>.jsonl`,
+with the rotation of every audit file (`SKY_AUDIT_MAX_MB` /
+`SKY_AUDIT_KEEP`); the newest 16 runs of a program keep their files. The
+guarantees are the same: an event is written before its action counts as
+done, nothing is sampled or dropped, and an event that cannot be written
+fails its action with an error that names the fix. When the loop gives the
+screen back it prints one line on stderr that names the file
+(`audit events: …`). `SKY_AUDIT_PATH` and `Audit.install` choose the place
+as before. A Task program with no loop keeps stdout.
+
 **Merged repeats.** An anonymous client can repeat a refused sign-in as
 often as it likes. So a refused `console.signIn`, `auth.signIn`,
 `auth.passkey.signIn`, `auth.totp.verify` or `auth.recovery.use` that

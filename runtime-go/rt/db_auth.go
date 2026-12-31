@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"runtime"
 	"sky-app/rt/procenv"
 	"strconv"
 	"strings"
@@ -2293,8 +2294,10 @@ func normaliseSqlValue(v any) any {
 //
 // Memory: one Argon2id hash holds m KiB while it runs. argon2Gate caps the
 // memory all concurrent hashes may hold at argon2MemoryBudgetKiB (128 MiB,
-// six default hashes at once); a login burst waits rather than exhausting the
-// host. A hash bigger than the whole budget runs alone.
+// six default hashes at once) and at one default hash per CPU (v0.35.7); a
+// login burst waits rather than exhausting the host. A hash bigger than the
+// whole budget runs alone. When the last hash of a burst finishes, the
+// freed memory goes back to the OS (auth_argon2_release.go).
 
 const (
 	argon2DefaultMemoryKiB = 19 * 1024
@@ -2325,11 +2328,26 @@ type argon2Params struct {
 
 var argon2Defaults = argon2Params{argon2DefaultMemoryKiB, argon2DefaultTime, argon2DefaultThreads}
 
-// argon2Key is the KDF seam (tests swap it to observe concurrency).
-var argon2Key = argon2.IDKey
+// argon2KDF is the KDF seam (tests swap it to observe concurrency).
+var argon2KDF = argon2.IDKey
 
 // argon2Gate is a weighted semaphore over KiB.
-var argon2Gate = &kibGate{capacity: argon2MemoryBudgetKiB}
+var argon2Gate = &kibGate{capacity: argon2GateCapacityKiB(runtime.GOMAXPROCS(0))}
+
+// argon2GateCapacityKiB is the memory concurrent hashes may hold: the
+// budget, and no more default hashes at once than the process has CPUs to
+// run them (an Argon2id hash with one lane is one CPU's work; more at once
+// only wait for a CPU while they hold their memory). At least one hash.
+func argon2GateCapacityKiB(procs int) int {
+	c := procs * argon2DefaultMemoryKiB
+	if c > argon2MemoryBudgetKiB {
+		c = argon2MemoryBudgetKiB
+	}
+	if c < argon2DefaultMemoryKiB {
+		c = argon2DefaultMemoryKiB
+	}
+	return c
+}
 
 type kibGate struct {
 	mu       sync.Mutex
@@ -2357,8 +2375,18 @@ func (g *kibGate) acquire(kib int) int {
 func (g *kibGate) release(kib int) {
 	g.mu.Lock()
 	g.used -= kib
+	empty := g.used == 0
 	g.mu.Unlock()
 	g.cond.Broadcast()
+	if empty {
+		argon2GateEmptied(g)
+	}
+}
+
+func (g *kibGate) inUse() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.used
 }
 
 func argon2Derive(pw, salt []byte, p argon2Params) []byte {
@@ -2453,7 +2481,7 @@ func argon2DeriveLen(pw, salt []byte, p argon2Params, keyLen uint32) []byte {
 	StackGuard()
 	held := argon2Gate.acquire(int(p.memoryKiB))
 	defer argon2Gate.release(held)
-	return argon2Key(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
+	return argon2KDF(pw, salt, p.time, p.memoryKiB, p.threads, keyLen)
 }
 
 // authPasswordVerify is the verify seam Auth.login calls (tests count it).
@@ -2963,6 +2991,10 @@ func authEnsureSchema(d *SkyDb) error {
 	return nil
 }
 
+// authEmailTaken is the Conflict message of a register on an email that has
+// an account. It names no table, column or SQL.
+const authEmailTaken = "an account with this email already exists"
+
 func authRegisterBody(capDb, capEmail, capPw any) any {
 	{
 		d, ok := capDb.(*SkyDb)
@@ -2989,7 +3021,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 				hr.OkValue,
 				time.Now().Unix(),
 			).Scan(&id); err != nil {
-				return Err[any, any](ErrFfi("auth.register: " + err.Error()))
+				return Err[any, any](authWriteError("auth.register", err, authEmailTaken))
 			}
 			return Ok[any, any](int(id))
 		}
@@ -2999,7 +3031,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 			time.Now().Unix(),
 		)
 		if err != nil {
-			return Err[any, any](ErrFfi("auth.register: " + err.Error()))
+			return Err[any, any](authWriteError("auth.register", err, authEmailTaken))
 		}
 		id, _ := res.LastInsertId()
 		return Ok[any, any](int(id))
