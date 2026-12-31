@@ -45,7 +45,9 @@ default configuration of a web app is the safe one.
   `App.withOriginsOnly` (strict mode, v0.35.8) refuses every request a
   program builds any other way, a socket included
   (`WebSocket.connectAtOrigin`); the stdlib's own calls and the targets the
-  operator sets pass. `SKY_HTTP_EGRESS=origins` may only turn it on.
+  operator sets pass, and so does a URL given to a stdlib module as
+  configuration (`Provider.compatible url`, `Store.withEndpoint url`): keep
+  those out of user data. `SKY_HTTP_EGRESS=origins` may only turn it on.
 - **Dependencies.** A Go module or crate with a known vulnerability. The
   release gate scans every lockfile, and `sky audit` scans your app.
 

@@ -27,6 +27,10 @@ package rt
 
 import "sync/atomic"
 
+// spaSpawnDetach removes a latest-wins call's context from a Task.spawn
+// goroutine (spa_rpc_latest_server.go sets it); a no-op in the wasm client.
+var spaSpawnDetach = func() func() { return func() {} }
+
 // spaLatestRpcNames is the installed App.withLatestRpc list, as a set.
 var spaLatestRpcNames atomic.Pointer[map[string]bool]
 

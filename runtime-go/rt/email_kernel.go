@@ -26,6 +26,7 @@ import (
 	"net/smtp"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -441,6 +442,12 @@ func sendSes(cfgArg any, m emailMsg) any {
 	if region == "" || key == "" || secret == "" {
 		return Err[any, any](ErrInvalidInput("email.send/Ses: region+key+secret required"))
 	}
+	// The region names the host (email.<region>.amazonaws.com): a region
+	// that is not a region name ("x.evil.example/") would send the signed
+	// request, and the mail, to another host (v0.35.8).
+	if !sesRegionValid(region) {
+		return Err[any, any](ErrInvalidInput("email.send/Ses: the region is not an AWS region name (for example eu-west-2): " + strconv.Quote(region)))
+	}
 	body := map[string]any{
 		"FromEmailAddress": m.From,
 		"Destination": map[string]any{
@@ -643,4 +650,19 @@ func emailEndpoint(provider, def string) string {
 		return v
 	}
 	return def
+}
+
+// sesRegionValid reports an AWS region name: lower-case letters, digits and
+// "-", starting with a letter, at most 32 characters.
+func sesRegionValid(r string) bool {
+	if r == "" || len(r) > 32 || r[0] < 'a' || r[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	return true
 }

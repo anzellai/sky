@@ -149,3 +149,89 @@ func TestLatestRpcBuilderValidatesNames(t *testing.T) {
 		t.Fatalf("a bad name: %v", err)
 	}
 }
+
+func latestReq(rid, page string) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/_rpc/Search?rid="+rid, nil)
+	r.Header.Set(spaRpcKeyHeader, page)
+	return r
+}
+
+// A call the client issued before the running one (it arrived late) does not
+// cancel the newer one: it is superseded from the start. A re-send of the
+// running call (the same request id) supersedes nothing.
+func TestLatestRpcOrdersByIssueNotArrival(t *testing.T) {
+	latestSetup(t, "Search")
+	page := strings.Repeat("12", 16)
+	newer := spaLatestBegin(latestReq("n-5", page), "/_rpc/Search")
+	defer newer.end()
+	older := spaLatestBegin(latestReq("n-4", page), "/_rpc/Search")
+	if older == nil || !older.superseded.Load() || older.ctx.Err() == nil {
+		t.Fatalf("a late older call was not superseded from the start: %+v", older)
+	}
+	older.end()
+	if newer.superseded.Load() {
+		t.Fatal("a late older call cancelled the newer one")
+	}
+	if retry := spaLatestBegin(latestReq("n-5", page), "/_rpc/Search"); retry != nil || newer.superseded.Load() {
+		t.Fatal("a re-send of the running call superseded it")
+	}
+	// A new page load (another nonce) is newer by arrival.
+	reload := spaLatestBegin(latestReq("m-1", page), "/_rpc/Search")
+	defer reload.end()
+	if !newer.superseded.Load() {
+		t.Fatal("a call after a reload did not supersede the running one")
+	}
+}
+
+// The superseded answer keeps the security headers and a Set-Cookie.
+func TestLatestRpcSupersededAnswerKeepsSecurityHeaders(t *testing.T) {
+	latestSetup(t, "Search")
+	c := spaLatestBegin(latestReq("h-1", strings.Repeat("34", 16)), "/_rpc/Search")
+	defer c.end()
+	c.superseded.Store(true)
+	rec := httptest.NewRecorder()
+	w := c.writer(rec)
+	w.Header().Set("Content-Security-Policy", "default-src 'self'")
+	w.Header().Set("Set-Cookie", "a=b")
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"x":1}`))
+	if rec.Code != http.StatusConflict || rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("Set-Cookie") == "" || rec.Header().Get("Content-Type") != "" || rec.Body.Len() != 0 {
+		t.Fatalf("superseded answer: %d %v %q", rec.Code, rec.Header(), rec.Body.String())
+	}
+}
+
+// A Task.spawn the arm starts outlives the call: a newer call does not stop it.
+func TestLatestRpcSpawnOutlivesTheCall(t *testing.T) {
+	latestSetup(t, "Search")
+	c := spaLatestBegin(latestReq("s-1", strings.Repeat("56", 16)), "/_rpc/Search")
+	defer c.end()
+	restore := c.enter()
+	defer restore()
+	done := make(chan bool, 1)
+	release := make(chan struct{})
+	task := func() any {
+		<-release
+		done <- spaSupersedeContext() == nil
+		return Ok[any, any](struct{}{})
+	}
+	_ = anyTaskInvoke(Task_spawn(task))
+	c.superseded.Store(true)
+	c.cancel()
+	close(release)
+	if !<-done {
+		t.Fatal("the spawned task still carries the latest-wins context")
+	}
+}
+
+func TestSesRegionIsARegionName(t *testing.T) {
+	for _, r := range []string{"eu-west-2", "us-east-1"} {
+		if !sesRegionValid(r) {
+			t.Fatalf("%q refused", r)
+		}
+	}
+	for _, r := range []string{"x.evil.example/", "eu-west-2.attacker", "", "EU", "a/b", strings.Repeat("a", 40)} {
+		if sesRegionValid(r) {
+			t.Fatalf("%q accepted", r)
+		}
+	}
+}

@@ -1879,7 +1879,11 @@ withPublicEgress appVal =
 -- own network still works, and the two combine. The operator's
 -- `SKY_HTTP_EGRESS=origins` turns the same check on, and never turns off
 -- what this builder set. A Sky.Spa client's requests run in the browser,
--- where the page's `connect-src` decides.
+-- where the page's `connect-src` decides. A URL you give a stdlib module as
+-- configuration (`Provider.compatible url`, `Store.withEndpoint url`) is not
+-- checked: keep it out of user data. The setting is for the whole process,
+-- installed when the app starts (a request made before `App.run` is not
+-- covered).
 withOriginsOnly : App fallback seed page model msg key -> App fallback seed page model msg key
 withOriginsOnly appVal =
     withSecurity_ "originsOnly" "on" appVal
@@ -1896,7 +1900,9 @@ withOriginsOnly appVal =
 --
 -- Name only a Msg whose server arm may stop part way: a read or a search. A
 -- cancelled arm stops at its next outbound call or statement, so a write it
--- already made stays made. A Msg not listed runs every call to the end (the
+-- already made stays made (inside `Db.transaction`, an arm that catches the
+-- error commits what ran before it). A `Task.spawn` the arm starts is not
+-- stopped. A Msg not listed runs every call to the end (the
 -- default). Sky.Live runs the events of a session one at a time and ignores
 -- the list.
 withLatestRpc : List String -> App fallback seed page model msg key -> App fallback seed page model msg key
@@ -1995,6 +2001,16 @@ securityBlank_ =
 installSecurity_ : List ( String, String ) -> Task Error ()
 installSecurity_ =
     Ffi.kernel "Std_App_installSecurity"
+
+
+-- The terminal and desktop backends install the security builders the app
+-- set (`withOriginsOnly`, `withPublicEgress`, …) before they run, as the
+-- Sky.Live and Sky.Spa backends do. Before v0.35.8 they installed none, so
+-- an outbound builder did nothing on `terminal:cli`, `terminal:tui` and
+-- Sky.Webview.
+installThen_ : List Config -> Task Error () -> Task Error ()
+installThen_ configs run =
+    installSecurity_ (securityIn_ configs) |> Task.andThen (\_ -> run)
 
 
 -- Mark a Live api route as taking a cross-site cookie POST (`crossSitePost`).
@@ -2768,7 +2784,7 @@ runSpaBoot_ (App a) =
 -- canvas + the `withOnKey`/`withGuard` builders into the `Tui.config` chain.
 runTui : App fallback seed page model msg key -> Task Error ()
 runTui (App a) =
-    applyBase_ a.base (runTuiBoot_ (App a))
+    applyBase_ a.base (installThen_ a.configs (runTuiBoot_ (App a)))
 
 
 runTuiBoot_ : App fallback seed page model msg key -> Task Error ()
@@ -2879,7 +2895,7 @@ runTuiBoot_ (App a) =
 -- old `Std.Cli.program` escape hatch.
 runCli : App fallback seed page model msg key -> Task Error ()
 runCli (App a) =
-    applyBase_ a.base (runCliBoot_ (App a))
+    applyBase_ a.base (installThen_ a.configs (runCliBoot_ (App a)))
 
 
 runCliBoot_ : App fallback seed page model msg key -> Task Error ()
@@ -2967,7 +2983,11 @@ runCliBoot_ (App a) =
 -- taken from [`withWindow`] / a `DesktopConfig` via [`withConfig`].
 runWebview : App fallback () page model msg key -> Task Error ()
 runWebview (App a) =
-    applyBase_ a.base (guardTerminalView_ a.viewImpl (runWebviewBoot_ (App a)))
+    applyBase_
+        a.base
+        (installThen_
+            a.configs
+            (guardTerminalView_ a.viewImpl (runWebviewBoot_ (App a))))
 
 
 runWebviewBoot_ : App fallback () page model msg key -> Task Error ()

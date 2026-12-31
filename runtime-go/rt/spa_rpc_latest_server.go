@@ -11,10 +11,25 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 )
+
+func init() { spaSpawnDetach = spaDetachSupersede }
+
+// spaDetachSupersede removes the latest-wins context from the calling
+// goroutine (a Task.spawn): work an arm spawns outlives its call, and a newer
+// call does not stop it. It returns the function that restores the stamp.
+func spaDetachSupersede() func() {
+	prev := CurrentTraceContext()
+	if prev.Value(spaSupersedeKey{}) == nil {
+		return func() {}
+	}
+	SetGoroutineTraceContext(context.WithValue(prev, spaSupersedeKey{}, nil))
+	return func() { SetGoroutineTraceContext(prev) }
+}
 
 // spaSupersededHeader marks the answer of a superseded call.
 const spaSupersededHeader = "X-Sky-Rpc-Superseded"
@@ -26,7 +41,12 @@ type spaSupersedeKey struct{}
 
 // spaLatestCall is one running latest-wins RPC.
 type spaLatestCall struct {
-	key        string
+	key string
+	// nonce and seq come from the request id (`<nonce>-<seq>`, one nonce per
+	// page load, seq rising per RPC: spa_rpcqueue.go). They order two calls
+	// of one page by the order the client issued them, not by arrival.
+	nonce      string
+	seq        int
 	ctx        context.Context
 	cancel     context.CancelFunc
 	superseded atomic.Bool
@@ -65,9 +85,26 @@ func spaRpcMsgName(route string) string {
 	return route[i+1:]
 }
 
+// spaRidOrder splits a request id `<nonce>-<seq>`. ok is false for any other
+// shape.
+func spaRidOrder(rid string) (nonce string, seq int, ok bool) {
+	i := strings.LastIndexByte(rid, '-')
+	if i <= 0 || i == len(rid)-1 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(rid[i+1:])
+	if err != nil || n < 0 {
+		return "", 0, false
+	}
+	return rid[:i], n, true
+}
+
 // spaLatestBegin registers a latest-wins call and cancels the call it
-// replaces. nil when the route is not latest-wins or the request names no
-// page.
+// replaces. nil when the route is not latest-wins, the request names no page,
+// or it re-sends the running call (the same request id: a retry, which the
+// dedupe cache answers). A call the client issued BEFORE the running one
+// (it arrived late) is registered already superseded: it runs no work that
+// counts and answers 409, and the running call goes on.
 func spaLatestBegin(r *http.Request, route string) *spaLatestCall {
 	StackGuard()
 	if !spaLatestRpcOn(spaRpcMsgName(route)) {
@@ -77,10 +114,24 @@ func spaLatestBegin(r *http.Request, route string) *spaLatestCall {
 	if key == "" {
 		return nil
 	}
+	nonce, seq, ordered := spaRidOrder(r.URL.Query().Get("rid"))
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &spaLatestCall{key: key, ctx: ctx, cancel: cancel}
+	c := &spaLatestCall{key: key, nonce: nonce, seq: seq, ctx: ctx, cancel: cancel}
 	spaLatest.mu.Lock()
 	old := spaLatest.m[key]
+	if old != nil && ordered && old.nonce == nonce {
+		if seq == old.seq {
+			spaLatest.mu.Unlock()
+			cancel()
+			return nil
+		}
+		if seq < old.seq {
+			spaLatest.mu.Unlock()
+			c.superseded.Store(true)
+			cancel()
+			return c
+		}
+	}
 	spaLatest.m[key] = c
 	spaLatest.mu.Unlock()
 	if old != nil {
@@ -130,9 +181,11 @@ func (w *spaLatestWriter) WriteHeader(code int) {
 	w.wrote = true
 	if w.call.superseded.Load() {
 		w.discard = true
+		// The body is dropped, so its headers go; the security headers and
+		// any Set-Cookie the arm wrote stay.
 		h := w.ResponseWriter.Header()
-		for k := range h {
-			delete(h, k)
+		for _, k := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Etag", "Last-Modified"} {
+			h.Del(k)
 		}
 		h.Set(spaSupersededHeader, "1")
 		h.Set("Cache-Control", "no-store")
