@@ -16,6 +16,32 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **`sky check --security` reports fewer false findings** (#564, #565,
+  #566). A stdlib constructor (`Just`, `Ok`) given to a project helper no
+  longer makes every match on it a value the page sends: a page value is
+  now a constructor of a message type the view builds, and a program with
+  no page (a CLI, a `Task` program, an `[app] target = "terminal:…"` app)
+  has none. A tuple keeps the taint of each part and a record of each
+  field, through a destructuring `let`, a `case` and a function result, so
+  SQL text with a separate parameter list is not reported, and logging one
+  field of a record does not report a revealed secret in another. A helper
+  is analysed like inline code: `go ("/static/" ++ name)` with `go to =
+  Server.redirect to` is a local redirect. A one-way digest
+  (`Crypto.sha256`, `sha512`, `hmacSha256`, `hmacSha512`, and the legacy
+  `sha1`, `md5`) of a secret is not the secret. Request data given as argv
+  to a fixed script (`Process.run "node" [ "tools/x.js", name ]`) is not
+  command injection. The rules are in `docs/security/check-security.md`.
+- **`sky check --security` runs in seconds on a large project** (#567).
+  The function summaries are computed with a worklist, callees first, and a
+  definition is analysed again only when a summary it uses grows; a
+  recursion that only makes a call path longer ends at once. A generated
+  program of 7,000 definitions is analysed inside a time budget that a
+  test checks.
+
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
 
 ### Added

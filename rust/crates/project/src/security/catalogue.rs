@@ -719,6 +719,33 @@ pub const SANITISERS: &[(&str, &str)] = &[
     ("Std.Html", "escapeAttr"),
 ];
 
+/// One-way digests. Their result is not the text of a secret, so a digest of
+/// a revealed secret in a log (`String.left 8 (Crypto.sha256 (Secret.reveal
+/// t))`) is not `sky/secret-in-log`. Untrusted data stays untrusted through
+/// them. An encryption, an encoding (`Encoding.base64Encode`) or a slice of
+/// the text is not a digest: the secret can be read back from it.
+pub const DIGESTS: &[(&str, &str)] = &[
+    ("Sky.Core.Crypto", "sha256"),
+    ("Sky.Core.Crypto", "sha512"),
+    ("Sky.Core.Crypto", "sha1"),
+    ("Sky.Core.Crypto", "md5"),
+    ("Sky.Core.Crypto", "legacySha1"),
+    ("Sky.Core.Crypto", "legacyMd5"),
+    ("Sky.Core.Crypto", "hmacSha256"),
+    ("Sky.Core.Crypto", "hmacSha512"),
+];
+
+/// The interpreters of [`SHELLS`] that read a first argument that is not a
+/// flag as the path of a script file (`node tools/convert.js input`): with a
+/// fixed first argument (a literal or a constant), the rest is argv to that
+/// script, not code. `env`, `cmd`, `powershell`, `deno`, `bun` and
+/// `osascript` are not here: their first argument can be another program, a
+/// command or a subcommand that runs code.
+pub const SCRIPT_FILE_INTERPRETERS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "csh", "tcsh", "python", "python3", "node",
+    "perl", "ruby", "php", "lua",
+];
+
 /// Builders that close `sky/ssrf` for every outbound request: the public-only
 /// check (`withPublicEgress`) and strict mode (`withOriginsOnly`, v0.35.8,
 /// which refuses every request not built with `Http.atOrigin`). When the
@@ -766,6 +793,8 @@ pub struct Catalogue {
     pub sinks: Vec<Sink>,
     pub record_sinks: Vec<RecordSink>,
     pub sanitisers: Vec<(&'static str, &'static str)>,
+    /// One-way digests: their result is not the text of a secret.
+    pub digests: Vec<(&'static str, &'static str)>,
     pub ffi_packages: Vec<&'static str>,
     /// Report hard-coded secrets.
     pub hardcoded_secrets: bool,
@@ -777,6 +806,7 @@ impl Default for Catalogue {
             sinks: SINKS.to_vec(),
             record_sinks: RECORD_SINKS.to_vec(),
             sanitisers: SANITISERS.to_vec(),
+            digests: DIGESTS.to_vec(),
             ffi_packages: FFI_PACKAGES.to_vec(),
             hardcoded_secrets: true,
         }

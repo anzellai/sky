@@ -52,12 +52,16 @@ the source.
   `uploads` and the rest. The `path` of an upload is the server's own
   temporary file, so it is not untrusted.
 - **A value the page sends.** In a Sky.Live or Sky.Spa app, the payload of a
-  message the page fills in. That is a constructor given unapplied to a
-  `Std.Ui`, `Std.Html`, `Std.Live` or `Std.App` call or to a view helper of
-  the project (`Ui.onInput SetName`, `Ui.onSubmit SignIn`), or applied in a
-  lambda there to the lambda's own parameter (`\s -> SetName s`). A message
-  the server builds (`Ui.onClick (Delete id)`, the result of a task) is not
-  a source.
+  message the page fills in. That is a constructor of a message type of the
+  page (the `msg` of an `Html msg`, an `Element msg` or an `Attribute msg`
+  the program builds), given unapplied to a `Std.Ui`, `Std.Html`,
+  `Std.Live` or `Std.App` call or to a view helper of the project
+  (`Ui.onInput SetName`, `Ui.onSubmit SignIn`), or applied in a lambda there
+  to the lambda's own parameter (`\s -> SetName s`). A message the server
+  builds (`Ui.onClick (Delete id)`, the result of a task) is not a source.
+  A stdlib constructor (`Just`, `Ok`, `Err`) is never one, wherever it is
+  passed. A program with no page has no such values: a CLI, a `Task`
+  program, and an app built for a terminal (`[app] target = "terminal:…"`).
 - **The text of a secret.** The result of `Secret.reveal`. Only
   `sky/secret-in-log` reads it.
 
@@ -67,13 +71,27 @@ The environment is not a source. The operator sets it.
 
 - Through `let`, `case`, `if`, records, lists, tuples, pipes (`|>`, `<|`),
   bind lines (`p <- e`), lambdas and local functions.
+- **Part by part** for tuples and records. Each part of a tuple and each
+  field of a record keeps its own taint, through a destructuring `let` or
+  `case`, a record update, `Tuple.first` / `Tuple.second`, and the results
+  and parameters of the project's functions. So `( sql, params ) = search
+  q`, where only the parameter list holds `q`, does not taint `sql`, and
+  logging `config.name` does not report the revealed `config.token` next to
+  it. A list, a `Maybe` and a custom type keep one taint for all their
+  values.
 - Through a stdlib function partly applied or passed as a value: a `let`
   name or a top-level value bound to one (`run = Db.execRaw db`, then
   `run sql`; `readCsv = Csv.parseStreamFromFile`), or one given to a stdlib
   function (`List.map (Db.execRaw db) queries`, `Task.andThen File.readFile`).
 - Through the project's own functions, in any module. Each function is
-  summarised once: which parameters reach its result and which sinks. A call
-  applies the summary, and the report shows the call as a step.
+  summarised once: which parts of which parameters reach its result and
+  which sinks. A call applies the summary to its own arguments, so a helper
+  is analysed like inline code: a redirect to a literal local path stays
+  local through `go to = Server.redirect to` (and through a helper of a
+  helper), and the report shows each call as a step. The summaries are
+  computed callees first, and a definition is analysed again only when a
+  summary it uses grows, so the time grows close to linearly with the
+  program.
 - Through a stdlib call the check does not name: its result carries the data
   of its arguments.
 
@@ -91,6 +109,12 @@ What stops a flow:
   input. So does the result of a Go FFI call.
 - **A sanitiser:** `Path.safeJoin`, `File.resolveWithin`,
   `String.htmlEscape`, `Html.escapeHtml`, `Html.escapeAttr`.
+- **A one-way digest, for a secret only:** `Crypto.sha256`, `sha512`,
+  `hmacSha256`, `hmacSha512`, and the legacy `sha1`, `md5`, `legacySha1`,
+  `legacyMd5`. A digest of a revealed secret in a log is not
+  `sky/secret-in-log`. Request and page data stay untrusted through a
+  digest. A slice (`String.left`), an encoding or an encryption of a secret
+  is still the secret.
 
 ### The rules
 
@@ -113,7 +137,13 @@ reaches the arguments of a shell or a script interpreter (`sh`, `bash`,
 `cmd`, `powershell`, `python3`, `node`, `perl`, `ruby`, `php` and the others,
 by the base name of the program, through `Process.run` or
 `Process.command … |> Process.withArgs`). An argument of a fixed program that
-is not a shell or an interpreter is not reported.
+is not a shell or an interpreter is not reported. Nor is argv to a fixed
+script: when the first argument of `sh`, `bash`, `python3`, `node`, `perl`,
+`ruby`, `php`, `lua` or another shell is a literal or a constant that is not
+a flag (`Process.run "node" [ "tools/convert.js", name ]`), the rest is data
+for that script. A flag first (`-c`, `-e`) is code. `env`, `cmd`,
+`powershell`, `pwsh`, `deno`, `bun` and `osascript` have no such exemption:
+their first argument can be a program, a command or a subcommand.
 
 Fix: use a fixed program, do not run a shell, and give each value as its own
 argument.
@@ -202,6 +232,9 @@ text. To build HTML text, escape each value with `String.htmlEscape`.
 
 Untrusted data is the target of `Server.redirect`. A target that starts with
 a literal path on this site (`"/notes?id=" ++ id`) is not reported.
+This holds through the project's helpers: with `go to = Server.redirect
+to`, the call `go ("/files/" ++ name)` is not reported, and `go next` with
+request data is reported at the redirect in `go`.
 
 Fix: `Server.redirectLocal`, which sends a target that is not a path on this
 site to `/`.
