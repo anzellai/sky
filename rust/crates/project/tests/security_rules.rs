@@ -1293,3 +1293,299 @@ handle db req =
     );
     check("audit-sink", &src);
 }
+
+// ── Precision: no page, tuple and record parts, helpers, digests ────────────
+
+/// A test with its own `sky.toml` lines.
+fn check_with_toml(tag: &str, src: &str, toml_extra: &str) {
+    let p = Project::new(tag, src, toml_extra);
+    let r = security::analyse(&repo_root(), &p.dir).unwrap_or_else(|e| panic!("{tag}: {e}\n{src}"));
+    let mut want = expected(src);
+    want.sort();
+    assert_eq!(
+        got(&r),
+        want,
+        "{tag}: findings differ\nfindings: {:#?}\nsource:\n{src}",
+        r.findings
+    );
+}
+
+/// anzellai/sky#564: `Just` passed to a project helper does not make every
+/// `Just p` of the program a value the page sends. A stdlib constructor is
+/// never a page constructor, and a program with no page has no page values.
+#[test]
+fn stdlib_constructor_given_to_a_helper_is_no_page_value() {
+    let src = format!(
+        r#"{HEADER}
+wrap : (String -> Maybe String) -> String -> Maybe String
+wrap f s =
+    f s
+
+
+lookup : String -> Task Error String
+lookup key =
+    case Dict.get key (Dict.fromList [ ( "a", "/etc/hostname" ) ]) of
+        Just path ->
+            File.readFile path
+
+        Nothing ->
+            Task.succeed ""
+
+
+main =
+    let
+        _ = wrap Just "x"
+    in
+    Task.run (lookup "a")
+"#
+    );
+    check("no-page-stdlib-ctor", &src);
+}
+
+/// The page values that stay: a message constructor of the page given to a
+/// project view helper, to a file read and to a redirect through a helper.
+/// The same program built for a terminal has no page, so it reports nothing.
+#[test]
+fn page_constructor_through_a_view_helper_and_no_page_on_a_terminal() {
+    let src = |mark: &str| {
+        format!(
+            r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.File as File
+import Sky.Core.Process as Process
+import Sky.Core.Error exposing (Error)
+import Sky.Http.Server as Server
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type alias Model =
+    {{ path : String, note : String }}
+
+
+type Msg
+    = SetPath String
+    | RunIt String
+    | Loaded (Result Error String)
+
+
+go : String -> Server.Response
+go to =
+    Server.redirect to{mark}
+
+
+field : (String -> Msg) -> Ui.Element Msg
+field toMsg =
+    Ui.input [ Ui.onInput toMsg ]
+
+
+init _ =
+    ( {{ path = "", note = "" }}, Cmd.none )
+
+
+update msg model =
+    case msg of
+        SetPath p ->
+            let
+                _ = go p
+            in
+            ( {{ model | path = p }}, Cmd.perform (File.readFile p) Loaded ){mark2}
+
+        RunIt cmd ->
+            ( model, Cmd.perform (Process.run cmd []) Loaded ){mark3}
+
+        Loaded _ ->
+            ( model, Cmd.none )
+
+
+view model =
+    Ui.column [] [ field SetPath, Ui.input [ Ui.onInput RunIt ] ]
+
+
+main =
+    App.run (App.app {{ init = init, update = update, view = view, subscriptions = \_ -> Sub.none }})
+"#,
+            mark = mark,
+            mark3 = if mark.is_empty() {
+                ""
+            } else {
+                " -- expect sky/command-injection"
+            },
+            mark2 = if mark.is_empty() {
+                ""
+            } else {
+                " -- expect sky/path-traversal"
+            }
+        )
+    };
+    check("page-helper", &src(" -- expect sky/open-redirect"));
+    check_with_toml(
+        "page-terminal",
+        &src(""),
+        "\n[app]\ntarget = \"terminal:tui\"\n",
+    );
+}
+
+/// anzellai/sky#565: a tuple keeps the taint of each part, through a
+/// function result and a destructuring `let`; a record keeps the taint of
+/// each field, through a result, a parameter and an update.
+#[test]
+fn tuple_parts_and_record_fields_keep_their_own_taint() {
+    let src = server(
+        r#"search : String -> ( String, List Db.SqlValue )
+search q =
+    ( "SELECT id FROM t WHERE name ILIKE ?", [ Db.SqlString ("%" ++ q ++ "%") ] )
+
+
+unsafeSearch : String -> ( String, List Db.SqlValue )
+unsafeSearch q =
+    ( "SELECT id FROM t WHERE name = '" ++ q ++ "'", [] )
+
+
+creds : String -> { token : String, name : String }
+creds k =
+    { token = Secret.reveal (Secret.fromEnv k), name = "svc" }
+
+
+logName : { token : String, name : String } -> Task Error ()
+logName c =
+    Log.info c.name
+
+
+logToken : { token : String, name : String } -> Task Error ()
+logToken c =
+    Log.info c.token -- expect sky/secret-in-log
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        ( sql, params ) = search req.body
+        ( bad, none ) = unsafeSearch req.body
+        c = creds "K"
+        renamed = { c | name = "other" }
+    in
+    Db.query db sql params
+        |> Task.andThen (\_ -> Db.query db bad none) -- expect sky/sql-injection
+        |> Task.andThen (\_ -> Log.info c.name)
+        |> Task.andThen (\_ -> Log.info renamed.name)
+        |> Task.andThen (\_ -> Log.info renamed.token) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> logName c)
+        |> Task.andThen (\_ -> logToken c)
+        |> Task.map (\_ -> Server.text "ok")"#,
+    );
+    check("tuple-record-parts", &src);
+}
+
+/// anzellai/sky#566: a helper is analysed like inline code. A redirect to a
+/// literal path through a helper (and a helper of a helper) is local; a
+/// request value through the same helpers is reported at the redirect.
+#[test]
+fn literal_path_exemption_holds_through_helpers() {
+    let src = server(
+        r#"go : String -> Response
+go to =
+    Server.redirect to -- expect sky/open-redirect
+
+
+goTwice : String -> Response
+goTwice to =
+    go to
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        file = Maybe.withDefault "" (Server.param "file" req)
+        next = Maybe.withDefault "/" (Server.queryParam "next" req)
+    in
+    if file == "a" then
+        Task.succeed (go ("/static/dl/" ++ file))
+
+    else if file == "b" then
+        Task.succeed (goTwice ("/static/dl/" ++ file))
+
+    else if file == "c" then
+        Task.succeed (goTwice next)
+
+    else
+        Task.succeed (go next)"#,
+    );
+    check("redirect-helpers", &src);
+}
+
+/// anzellai/sky#566: a one-way digest of a secret is not the secret. The
+/// secret itself, and a slice of it, still are.
+#[test]
+fn a_digest_ends_the_taint_of_a_secret() {
+    let src = server(
+        r#"logDigest : Secret.Secret -> Task Error ()
+logDigest token =
+    Log.info ("token digest " ++ String.left 8 (Crypto.sha256 (Secret.reveal token)))
+
+
+digestOf : String -> String
+digestOf s =
+    Crypto.hmacSha256 "salt" s
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        t = Secret.fromEnv "T"
+    in
+    logDigest t
+        |> Task.andThen (\_ -> Log.info (digestOf (Secret.reveal t)))
+        |> Task.andThen (\_ -> Log.info (String.left 4 (Secret.reveal t))) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Db.execRaw db (Crypto.sha256 req.body)) -- expect sky/sql-injection
+        |> Task.map (\_ -> Server.text "ok")"#,
+    )
+    .replace(
+        "import Std.Log as Log\n",
+        "import Std.Log as Log\nimport Sky.Core.Crypto as Crypto\n",
+    );
+    check("digest", &src);
+    // The falsifier: with no digest listed, the digest of a secret is the
+    // secret again.
+    let mut cat = Catalogue::default();
+    cat.digests.clear();
+    let r = run_with("digest-mut", &src, &cat);
+    assert!(
+        r.findings
+            .iter()
+            .filter(|f| f.rule == catalogue::SECRET_IN_LOG)
+            .count()
+            > 1,
+        "with no digests the digest lines must be reported: {:#?}",
+        r.findings
+    );
+}
+
+/// anzellai/sky#566: request text given as argv to a fixed script of an
+/// interpreter is data, not code. Code for the interpreter (`-e`), a script
+/// path from the request and a program name from the request are reported.
+#[test]
+fn interpreter_argv_after_a_fixed_script_is_data() {
+    let src = server(
+        r#"convertScript : String
+convertScript =
+    "tools/convert.js"
+
+
+handle : Db -> Handler
+handle db req =
+    Process.run "node" [ convertScript, req.body ]
+        |> Task.andThen (\_ -> Process.run "node" [ "tools/convert.js", req.body ])
+        |> Task.andThen (\_ -> Process.command "python3" |> Process.withArgs [ "tools/x.py", req.body ] |> Process.runCommand |> Task.map (\_ -> ""))
+        |> Task.andThen (\_ -> Process.run "node" [ "-e", req.body ]) -- expect sky/command-injection
+        |> Task.andThen (\_ -> Process.run "node" [ req.body ]) -- expect sky/command-injection
+        |> Task.andThen (\_ -> Process.run "env" [ "tools/x", req.body ]) -- expect sky/command-injection
+        |> Task.andThen (\_ -> Process.run req.body []) -- expect sky/command-injection
+        |> Task.map Server.text"#,
+    );
+    check("interpreter-argv", &src);
+}

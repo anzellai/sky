@@ -99,6 +99,8 @@ pub struct Report {
     /// The number of project modules and definitions analysed.
     pub modules: usize,
     pub definitions: usize,
+    /// The time the taint analysis took (load and type-check not counted).
+    pub analysis_time: std::time::Duration,
 }
 
 /// Load, type-check and analyse the project at `project_dir` with the shipped
@@ -131,7 +133,8 @@ pub fn analyse_with(
         .iter()
         .map(|m| (*m, db.source_file(*m).text(&db).to_string()))
         .collect();
-    Ok(run(&db, &check_ids, &texts, &files, cat))
+    let no_page = terminal_target(project_dir);
+    Ok(run(&db, &check_ids, &texts, &files, cat, no_page))
 }
 
 /// The analysis over a loaded, checked program.
@@ -141,9 +144,12 @@ fn run(
     texts: &BTreeMap<ModuleId, String>,
     files: &BTreeMap<ModuleId, String>,
     cat: &Catalogue,
+    no_page: bool,
 ) -> Report {
     let src = Sources { texts, files };
-    let mut out = engine::Engine::new(db, project, &src, cat).run();
+    let started = std::time::Instant::now();
+    let mut out = engine::Engine::new(db, project, &src, cat, no_page).run();
+    let analysis_time = started.elapsed();
     if cat.hardcoded_secrets {
         out.findings.extend(secrets::scan(db, project, &src));
     }
@@ -160,6 +166,7 @@ fn run(
     let mut report = Report {
         modules: project.len(),
         definitions: out.definitions,
+        analysis_time,
         bad_suppressions: marks.bad.clone(),
         ..Report::default()
     };
@@ -318,4 +325,30 @@ fn relative(base: &Path, p: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// The project builds for a terminal (`[app] target = "terminal…"` in
+/// `sky.toml`): it has no page, so no value is one the page sends.
+fn terminal_target(project_dir: &Path) -> bool {
+    let Ok(toml) = std::fs::read_to_string(project_dir.join("sky.toml")) else {
+        return false;
+    };
+    let mut in_app = false;
+    for line in toml.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_app = line == "[app]";
+            continue;
+        }
+        if !in_app {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim() == "target" {
+                let v = v.trim().trim_matches(['"', '\'']);
+                return v == "terminal" || v.starts_with("terminal:");
+            }
+        }
+    }
+    false
 }
