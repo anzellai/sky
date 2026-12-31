@@ -1,0 +1,25 @@
+-- gate: reject
+-- defect: a `let` destructure binds a name that a later `=` line defines again
+-- rust: reject [E1002] the name is defined more than once in this `let`
+--
+-- Issue #563, destructure form. `( a, b ) = …` binds `a`, and `a = …` in the
+-- same block defines it again. (One pattern that binds a name twice, such as
+-- `( a, a ) = …`, is `[E1003]`: `let_destructure_binds_a_name_twice.sky`.)
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+f : Int -> String
+f n =
+    let
+        ( a, b ) = ( n, n + 1 )
+        c = a + b
+        a = 0
+    in
+        String.fromInt c
+
+
+main =
+    println (f 1)

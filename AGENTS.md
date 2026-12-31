@@ -101,6 +101,8 @@ Core syntax you must get right:
   at every depth: `Ok (Just v)` with `Err e` misses `Ok Nothing`, and a
   `case ( msg, page )` must cover every pair; `[E3001]` shows a missing value,
   add that branch or a `_ ->`).
+  A name is defined once per `let` block (`[E1002]` names both lines,
+  v0.35.7); an inner `let`, lambda or `case` arm may shadow it.
   A let-bound function is polymorphic, like a top-level one (let-generalisation
   under the value restriction, `docs/language/types.md`). Local functions of one
   `let` may call each other (mutual recursion), in any source order. Tail calls

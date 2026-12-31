@@ -4,7 +4,7 @@ Type: fix
 
 ## Goal
 
-Fix issues #554, #555, #556, #557 and #558, found while building a small
+Fix issues #554, #555, #556, #557, #558 and #563, found while building a small
 task-board app on v0.35.5, and a Sky.Spa split defect found while measuring
 it, in one patch release (v0.35.7). Each fix has a test that fails on the old
 code. No Argon2id parameter changes, no breaking change.
@@ -77,6 +77,11 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   within 500 ms, the runtime runs `debug.FreeOSMemory` (a GC, then the
   free pages go back to the OS), at most once per 2 s
   (`auth_argon2_release.go`). The Argon2id parameters are unchanged.
+- #563: `check_let_duplicates` (`hir/src/resolve.rs`, at the start of
+  `resolve_let`) walks the `=`, destructure and bind lines of one block in
+  source order; a name defined twice is `[E1002]` with both spans, an
+  annotation line does not count, and a destructure pattern that binds a
+  name twice is `[E1003]`. Inner scopes may still shadow.
 - Split: a top-level def that builds a server-internal constructor (matched
   by identity), and its callers, are tainted, so the client copy drops them
   and the backend keeps them. If `init` calls one, the client dispatches
@@ -125,6 +130,9 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   the settle window cancels the release),
   `runtime-go/rt/live_session_memory_test.go` (gate: 160 KiB live heap per
   session of a 200-element page).
+- `rust/crates/ty/tests/reject/corpus/let_duplicate_name*.sky` and
+  `let_destructure_binds_a_name_twice.sky` (six reject-corpus files), and
+  `rust/crates/hir/tests/let_duplicate_name.rs`.
 - `rust/crates/project/tests/spa_server_chain.rs`
   (`a_pure_helper_building_a_server_internal_msg_stays_on_the_server`).
 
@@ -140,6 +148,7 @@ Measured on main d09b876f4 (Sky 0.35.5), go1.27.5, darwin/arm64 (Apple M1,
   `spa_server_chain` with
   `a_pure_helper_building_a_server_internal_msg_stays_on_the_server`).
 - `cargo test -p sky --test spa_split_flow` passes.
+- `cargo test -p ty --test reject` and `cargo test -p hir --test let_duplicate_name` pass.
 - rust-ci, piv/validate and a dispatched `release.yml` on the branch are
   green on the final head.
 
@@ -194,3 +203,7 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   backend broker stays registered after `App.stop` (a publish to it
   reaches nobody; the list grows by one per serve/stop cycle, which a
   process does a few times at most).
+- 2026-12-31: #563 added to this release (a bug found during it): a name
+  defined twice in one `let` block is `[E1002]`. A scan of every `.sky`
+  file and doc block in the repository found no existing code that relies
+  on it; the CHANGELOG has a Migration note.

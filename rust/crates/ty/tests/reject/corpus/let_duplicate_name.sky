@@ -1,0 +1,28 @@
+-- gate: reject
+-- defect: one `let` block defines the same name on two `=` lines
+-- rust: reject [E1002] the name is defined more than once in this `let`
+--
+-- Issue #563: up to v0.35.6 this compiled, and `y` read the LATER `x`, so
+-- `f 1` gave 1000. Elm refuses a name defined twice in one let block. The
+-- resolver now reports both lines. A name in an inner `let` that shadows an
+-- outer one stays legal (`let_inner_shadow_is_accepted` in
+-- `hir/tests/let_duplicate_name.rs`), and so does an annotation line followed
+-- by its define. Renaming the second `x` makes this file compile.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+f : Int -> String
+f n =
+    let
+        x = n + 1
+        y = x * 10
+        x = 100
+    in
+        String.fromInt y
+
+
+main =
+    println (f 1)

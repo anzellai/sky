@@ -1,0 +1,25 @@
+-- gate: reject
+-- defect: a bind line and a later `=` line of one `let` define the same name
+-- rust: reject [E1002] the name is defined more than once in this `let`
+--
+-- Issue #563, mixed form. `x <- m` then `x = 5` in the same block read the
+-- same confusing way as two `=` lines: which `x` does `y` see?
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+import Sky.Core.Maybe as Maybe
+
+
+f : Maybe Int -> Maybe Int
+f m =
+    let
+        x <- m
+        y = x + 1
+        x = 5
+    in
+        Just (x + y)
+
+
+main =
+    println (String.fromInt (Maybe.withDefault 0 (f (Just 1))))

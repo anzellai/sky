@@ -1,0 +1,22 @@
+-- gate: reject
+-- defect: one `let` destructure pattern binds the same name twice
+-- rust: reject [E1003] a variable bound more than once in the same pattern
+--
+-- Issue #563, pattern form. A pattern is linear: `( a, a ) = …` binds `a`
+-- twice, and a later line could not say which half it reads.
+module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Std.Log exposing (println)
+
+
+f : Int -> String
+f n =
+    let
+        ( a, a ) = ( n, n + 1 )
+    in
+        String.fromInt a
+
+
+main =
+    println (f 1)

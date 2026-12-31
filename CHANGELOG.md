@@ -66,12 +66,26 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   does not warn, and nor does a type only such codecs describe. A codec that
   is also decoded, stored or composed still warns, and the message names
   only what the checker proves.
+- **A `let` block that defines one name twice is refused (#563).** It was
+  accepted, and an earlier line silently read the later value (`x = n + 1`,
+  `y = x * 10`, `x = 100` gave `y = 1000`). Now it is `[E1002]`, naming both
+  lines, for `=` lines, bind lines, local functions and destructured names,
+  and a `let` pattern that binds one name twice is `[E1003]`. Shadowing a
+  name in an inner `let`, lambda or `case` arm is unchanged.
 - **A Sky.Spa client no longer keeps a helper that builds a server-internal
   Msg.** A pure top-level helper that returned `Cmd.perform task SignedIn`,
   where `SignedIn` settles on the server, stayed in the generated client
   after the split removed `SignedIn` from its Msg type, so `sky build
   --target web:app` failed with `[E1001] Undefined name` in generated code.
   Such a helper (and its callers) now stays on the server.
+
+### Migration
+
+- A `let` block that defines the same name twice no longer compiles
+  (`[E1002]`, #563). Such code read the later value on an earlier line, so
+  it was already wrong; rename the second binding. No example, stdlib
+  module or template in this repository had one.
+
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
 
 ### Added
