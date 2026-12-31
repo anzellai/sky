@@ -19,6 +19,7 @@ package argon2mem
 import (
 	"encoding/binary"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/crypto/blake2b"
@@ -185,17 +186,32 @@ func processBlocks(B []block, time, memory, threads uint32, mode int) {
 			processBlockXOR(&B[offset], &B[prev], &B[newOffset])
 			index, offset = index+1, offset+1
 		}
-		wg.Done()
 	}
 
+	// Sky change: each lane's goroutine recovers, and a panic in one is
+	// raised again here, on the caller's goroutine, where the runtime's
+	// recovery classifies it (rt's gate: no goroutine starts without a
+	// recover).
+	var failed atomic.Pointer[any]
 	for n := uint32(0); n < time; n++ {
 		for slice := uint32(0); slice < syncPoints; slice++ {
 			var wg sync.WaitGroup
 			for lane := uint32(0); lane < threads; lane++ {
 				wg.Add(1)
-				go processSegment(n, slice, lane, &wg)
+				go func(n, slice, lane uint32) {
+					defer wg.Done()
+					defer func() {
+						if r := recover(); r != nil {
+							failed.CompareAndSwap(nil, &r)
+						}
+					}()
+					processSegment(n, slice, lane, &wg)
+				}(n, slice, lane)
 			}
 			wg.Wait()
+			if r := failed.Load(); r != nil {
+				panic(*r)
+			}
 		}
 	}
 
