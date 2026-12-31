@@ -2963,6 +2963,10 @@ func authEnsureSchema(d *SkyDb) error {
 	return nil
 }
 
+// authEmailTaken is the Conflict message of a register on an email that has
+// an account. It names no table, column or SQL.
+const authEmailTaken = "an account with this email already exists"
+
 func authRegisterBody(capDb, capEmail, capPw any) any {
 	{
 		d, ok := capDb.(*SkyDb)
@@ -2989,7 +2993,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 				hr.OkValue,
 				time.Now().Unix(),
 			).Scan(&id); err != nil {
-				return Err[any, any](ErrFfi("auth.register: " + err.Error()))
+				return Err[any, any](authWriteError("auth.register", err, authEmailTaken))
 			}
 			return Ok[any, any](int(id))
 		}
@@ -2999,7 +3003,7 @@ func authRegisterBody(capDb, capEmail, capPw any) any {
 			time.Now().Unix(),
 		)
 		if err != nil {
-			return Err[any, any](ErrFfi("auth.register: " + err.Error()))
+			return Err[any, any](authWriteError("auth.register", err, authEmailTaken))
 		}
 		id, _ := res.LastInsertId()
 		return Ok[any, any](int(id))

@@ -1,0 +1,78 @@
+//go:build !js
+
+package rt
+
+// #554: a Std.Auth write that hits a unique key (an email that is taken) is
+// a Conflict with no SQL text, on SQLite and on PostgreSQL. Any other
+// database fault stays an Ffi error.
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func assertRegisterConflict(t *testing.T, d *SkyDb, email string) {
+	t.Helper()
+	p3MustRegister(t, d, email, "correct horse battery")
+	r := p3Run(t, Auth_register(d, email, "another good password"))
+	if r.Tag == 0 {
+		t.Fatalf("a second register of %s must fail", email)
+	}
+	rendered, _ := renderSkyError(r.ErrValue)
+	if k := errKindOf(r.ErrValue); !strings.EqualFold(k, "Conflict") {
+		t.Fatalf("a taken email must be Conflict, got %q (%s)", k, rendered)
+	}
+	low := strings.ToLower(rendered)
+	for _, sqlText := range []string{"unique", "constraint", "users.email", "2067", "23505", "insert", "duplicate key"} {
+		if strings.Contains(low, sqlText) {
+			t.Fatalf("the Conflict message must carry no SQL text (%q): %s", sqlText, rendered)
+		}
+	}
+}
+
+func TestAuthRegisterTakenEmailIsConflictSqlite(t *testing.T) {
+	assertRegisterConflict(t, openFileAuthDbP3(t), "taken@example.com")
+}
+
+func TestAuthRegisterTakenEmailIsConflictPostgres(t *testing.T) {
+	dsn := requirePostgresDSN(t)
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.Ping(); err != nil {
+		t.Fatalf("postgres unreachable at SKY_TEST_POSTGRES_DSN: %v", err)
+	}
+	drop := func() { _, _ = conn.Exec(`DROP TABLE IF EXISTS users, sky_auth_attempts CASCADE`) }
+	drop()
+	t.Cleanup(drop)
+	assertRegisterConflict(t, &SkyDb{conn: conn, driver: "pgx"}, "taken@example.com")
+}
+
+// A fault that is not a unique key (the table is gone) stays Ffi: the
+// classifier must not turn every write error into a Conflict.
+func TestAuthWriteErrorKeepsOtherFaultsFfi(t *testing.T) {
+	if k := errKindOf(authWriteError("auth.register", errors.New("disk I/O error"), "taken")); !strings.EqualFold(k, "Ffi") {
+		t.Fatalf("a non-unique fault must stay Ffi, got %q", k)
+	}
+	d := openFileAuthDbP3(t)
+	if _, err := d.conn.Exec(`CREATE TABLE t (k TEXT UNIQUE)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.conn.Exec(`INSERT INTO t VALUES ('a')`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.conn.Exec(`INSERT INTO t VALUES ('a')`)
+	if !dbIsUniqueViolation(err) {
+		t.Fatalf("SQLite unique violation not classified: %v", err)
+	}
+	_, err = d.conn.Exec(`INSERT INTO missing VALUES ('a')`)
+	if dbIsUniqueViolation(err) {
+		t.Fatalf("a missing table is not a unique violation: %v", err)
+	}
+}

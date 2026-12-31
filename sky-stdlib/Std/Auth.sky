@@ -82,6 +82,10 @@ import Sky.Core.Task as Task
 -- the freshly-assigned user id. The password is a `Secret`:
 --
 --     Auth.register db form.email (Secret.fromString form.password)
+--
+-- An email that already has an account fails as `Conflict` (the message
+-- names no table, column or SQL). A `case err of Error Conflict _ -> …`
+-- tells "email taken" from a database fault (`Ffi`).
 register : Db -> String -> Secret -> Task Error Int
 register =
     Ffi.kernel "Auth_register"

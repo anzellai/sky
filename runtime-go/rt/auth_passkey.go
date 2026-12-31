@@ -338,7 +338,7 @@ func Passkey_finishRegistration(dbArg, rpID, rpName, origins, idArg, credName, r
 				if _, err := d.conn.Exec(fmt.Sprintf("INSERT INTO sky_auth_passkeys (credential_id, user_id, name, data, created_at, last_used_at) VALUES (%s, %s, %s, %s, %s, %s)", // #nosec G201 -- dialect placeholders only
 					d.placeholder(1), d.placeholder(2), d.placeholder(3), d.placeholder(4), d.placeholder(5), d.placeholder(6)),
 					credID, uid, name, string(data), now, now); err != nil {
-					return Err[any, any](ErrConflict("Passkey.finishRegistration: the credential is already registered"))
+					return Err[any, any](authWriteError("Passkey.finishRegistration", err, "the credential is already registered"))
 				}
 				return Ok[any, any](credID)
 			})
