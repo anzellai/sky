@@ -216,3 +216,7 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   patch must not do. Fixed: a later bind line never counts as a duplicate;
   the case moved to the accept corpus. The Migration note now says exactly
   what fails, `[E1003]` included.
+- 2026-12-31: design review round 6 APPROVE. Noted: a second definition
+  with no reader above it was not a wrong answer before and is refused now,
+  as a duplicate top-level name is; the Migration note says when the old
+  code was wrong. Two annotation lines of one name stay unchecked.

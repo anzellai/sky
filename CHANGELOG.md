@@ -86,8 +86,8 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 - A `let` block whose later `=` line, local function or destructure
   repeats a name no longer compiles (`[E1002]`, #563), and a `let` pattern
   that binds one name twice (`( y, y ) = …`) is `[E1003]`. Every line of
-  that segment read the later value, so such code was already wrong; rename
-  the second binding. Rebinding with a bind line still compiles. No example,
+  that segment read the later value, so such code was wrong whenever a line
+  above the second definition read the name; rename the second binding. Rebinding with a bind line still compiles. No example,
   stdlib module, template or app in this repository had one.
 
 ## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
