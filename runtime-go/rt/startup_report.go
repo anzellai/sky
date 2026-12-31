@@ -99,7 +99,8 @@ func startupReportLines(consoleURL string, bind listenerBind, production bool, g
 			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOKEN=$(openssl rand -base64 32)  · SKY_ADMIN_TOKEN for /_sky/metrics", ""),
 			fmt.Sprintf("  %-11s  SKY_CONSOLE_TOTP_SECRET=$(head -c 20 /dev/urandom | base32)  (optional; or oidc)", ""))
 		// Audit events (v0.34.2) need no setting here: with no Audit.install
-		// they go to stdout. Where to keep them is in AGENTS.md's production
+		// they go to stdout (a terminal loop, which owns the screen, sends
+		// them to stderr or a file and names it on exit: audit_terminal.go). Where to keep them is in AGENTS.md's production
 		// gate and docs/security/audit-log.md, not in this block, which
 		// TestTheDevBlockStaysShort caps at six lines.
 	}

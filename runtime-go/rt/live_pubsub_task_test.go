@@ -1,7 +1,10 @@
+//go:build !js
+
 package rt
 
 import (
 	"testing"
+	"time"
 )
 
 // Cycle 4 PT — Task-shaped Std.PubSub.publish.
@@ -11,20 +14,90 @@ import (
 // active broker, with the same `int` delivery count that runCmd's
 // publish arm sees inside the update loop.
 
-// Test_PubSubPublishTask_NoLiveApp — when no Live.app has been
-// registered in the process, PubSub_publish returns an Err with the
-// Unavailable code. CLI tools / unit tests that never start a
-// Live.app see this; production deploys never should.
+// Test_PubSubPublishTask_NoLiveApp — with no Live.app and no TEA loop in
+// the process (a Task program), a publish reaches nobody: Ok 0, as for a
+// topic nobody subscribes to (#555; it was Err Unavailable).
 func Test_PubSubPublishTask_NoLiveApp(t *testing.T) {
 	unregisterProcessBroker()
 	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "")
 
-	taskFn := PubSub_publish("any-topic", "payload").(func() any)
-	result := taskFn()
+	for _, task := range []any{PubSub_publish("any-topic", "payload"), PubSub_publishNoEcho("any-topic", "payload")} {
+		result := task.(func() any)()
+		if !isResultOk(result) || resultOkValue(result).(int) != 0 {
+			t.Fatalf("expected Ok 0 with no subscriber in the process, got: %v", result)
+		}
+	}
+}
 
-	// Decode the SkyResult shape — Err carries the Error value.
+// With a cross-instance broker configured and no Live.app to publish
+// through, the event would never reach the other instances: that stays an
+// Err that names the cause, never a silent 0.
+func Test_PubSubPublishTask_BrokerUrlWithNoLiveApp(t *testing.T) {
+	unregisterProcessBroker()
+	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "redis://127.0.0.1:1")
+
+	result := PubSub_publish("any-topic", "payload").(func() any)()
 	if !isResultErr(result) {
-		t.Fatalf("expected Err, got Ok with value: %v", result)
+		t.Fatalf("expected Err with a broker URL and no Live.app, got: %v", result)
+	}
+	// SKY_LIVE_BROKER=inprocess forces in-process delivery: no Err.
+	t.Setenv("SKY_LIVE_BROKER", "inprocess")
+	if r := PubSub_publish("any-topic", "payload").(func() any)(); !isResultOk(r) {
+		t.Fatalf("expected Ok with SKY_LIVE_BROKER=inprocess, got: %v", r)
+	}
+	t.Setenv("SKY_LIVE_BROKER", "")
+	// The Err delivers nothing, so a retry cannot deliver twice.
+	msgCh := make(chan any, 4)
+	loop := newTeaLoop(msgCh, nil, nil, nil)
+	loop.subs.update(func(_ any) any { return Sub_subscribeTopic("any-topic", func(p any) any { return p }) }, nil)
+	defer loop.attach()()
+	if r := PubSub_publish("any-topic", "payload").(func() any)(); !isResultErr(r) {
+		t.Fatalf("expected Err, got: %v", r)
+	}
+	select {
+	case m := <-msgCh:
+		t.Fatalf("an Err publish must deliver nothing, the loop got %v", m)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// #555: a Task-shaped publish reaches a terminal / desktop TEA loop's
+// Sub.subscribeTopic subscriber (Sky.Tui, Sky.Cli, Sky.Webview), and a
+// detached loop gets nothing more.
+func Test_PubSubPublishTask_ReachesTeaLoopSubscriber(t *testing.T) {
+	unregisterProcessBroker()
+	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "")
+
+	msgCh := make(chan any, 4)
+	loop := newTeaLoop(msgCh, nil, nil, nil)
+	loop.subs.update(func(_ any) any {
+		return Sub_subscribeTopic("board", func(p any) any { return "Got:" + AsString(p) })
+	}, nil)
+	detach := loop.attach()
+
+	result := PubSub_publish("board", "task-1").(func() any)()
+	if !isResultOk(result) || resultOkValue(result).(int) != 1 {
+		t.Fatalf("expected Ok 1, got: %v", result)
+	}
+	select {
+	case queued := <-msgCh:
+		msg, ok := loop.resolve(queued)
+		if !ok || msg != "Got:task-1" {
+			t.Fatalf("the loop must resolve the payload to its Msg, got %v %v", msg, ok)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the publish never reached the loop")
+	}
+	if r := PubSub_publish("other", "x").(func() any)(); resultOkValue(r).(int) != 0 {
+		t.Fatalf("a topic the loop does not subscribe to reaches nobody: %v", r)
+	}
+
+	detach()
+	if r := PubSub_publish("board", "task-2").(func() any)(); resultOkValue(r).(int) != 0 {
+		t.Fatalf("a detached loop gets nothing: %v", r)
 	}
 }
 
@@ -176,4 +249,29 @@ func isResultErr(v any) bool {
 func resultOkValue(v any) any {
 	r := v.(SkyResult[any, any])
 	return r.OkValue
+}
+
+// #555: on a Sky.Spa backend (`--target web:app`) there is no Live.app; a
+// Task-shaped publish (an App.api handler, a server arm's Task) must reach
+// the clients its broker streams to, not fail and not vanish.
+func Test_PubSubPublishTask_ReachesSpaBackendBroker(t *testing.T) {
+	unregisterProcessBroker()
+	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "")
+
+	b := Spa_newBroker("").(Broker)
+	ch, cancel := b.Subscribe("board")
+	defer cancel()
+	result := PubSub_publish("board", `{"id":1}`).(func() any)()
+	if !isResultOk(result) || resultOkValue(result).(int) != 1 {
+		t.Fatalf("expected Ok 1 through the Spa broker, got: %v", result)
+	}
+	select {
+	case ev := <-ch:
+		if ev.Payload != `{"id":1}` {
+			t.Fatalf("payload: %v", ev.Payload)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Spa broker's subscriber never got the publish")
+	}
 }

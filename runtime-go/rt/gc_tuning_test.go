@@ -71,11 +71,11 @@ func TestTheAppAndPostgresDoNotEachClaimTheWholeMachine(t *testing.T) {
 		//     implementation that forgot PostgreSQL entirely still fits on
 		//     every machine above ~640MiB, so the weaker form reports `ok`
 		//     while the two provisioners double-claim the box.
-		want := (ram - gcOSReserveBytes - pgSharedBuffersFor(ram) - gcPostgresWorkingSetBytes) /
+		want := (ram - gcOSReserveBytes - gcArgon2ReserveBytes() - pgSharedBuffersFor(ram) - gcPostgresWorkingSetBytes) /
 			gcAppShareDenominator * gcAppShareNumerator
 		if uint64(tun.memoryLimitBytes) != want {
-			t.Fatalf("RAM %s: app limit is %s; the machine less the OS (%s), the cluster's shared_buffers (%s) and its working set (%s), three-quartered, is %s",
-				humanRAM(ram), humanRAM(uint64(tun.memoryLimitBytes)), humanRAM(gcOSReserveBytes),
+			t.Fatalf("RAM %s: app limit is %s; the machine less the OS (%s), the Argon2id memory (%s), the cluster's shared_buffers (%s) and its working set (%s), three-quartered, is %s",
+				humanRAM(ram), humanRAM(uint64(tun.memoryLimitBytes)), humanRAM(gcOSReserveBytes), humanRAM(gcArgon2ReserveBytes()),
 				humanRAM(pgSharedBuffersFor(ram)), humanRAM(gcPostgresWorkingSetBytes), humanRAM(want))
 		}
 
@@ -561,3 +561,21 @@ func confBytesSetting(t *testing.T, conf, key string) uint64 {
 
 // guard against an accidental overflow in the arithmetic above.
 var _ = math.MaxInt64
+
+// #558: Argon2id memory is outside the Go heap, so the soft limit holds it
+// back: the limit with it is the limit of a machine that much smaller.
+func TestTheLimitHoldsBackTheArgon2Memory(t *testing.T) {
+	const ram = 4 << 30
+	env := gcEnvironment{serverless: true}
+	got, ok := gcMemoryLimitFor(ram, env)
+	if !ok {
+		t.Fatal("4 GiB must get a limit")
+	}
+	want := (ram - gcArgon2ReserveBytes()) / gcAppShareDenominator * gcAppShareNumerator
+	if got != want {
+		t.Fatalf("limit %d, want %d (ram less %d of Argon2id memory)", got, want, gcArgon2ReserveBytes())
+	}
+	if gcArgon2ReserveBytes() == 0 {
+		t.Fatal("the Argon2id reserve must not be zero")
+	}
+}

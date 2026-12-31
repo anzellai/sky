@@ -74,6 +74,8 @@ func cliProgramRun(cfg any) any {
 	// ticks. The main loop serialises every update.
 	msgCh := make(chan any, 64)
 	loop := newTeaLoop(msgCh, updateFn, guardFn, dur)
+	// A Task-shaped PubSub.publish reaches this loop's subscribers (#555).
+	defer loop.attach()()
 
 	// Sky.Cli doesn't modify terminal state (no raw mode, no alt-
 	// screen) so there's nothing to teardown — but we still install

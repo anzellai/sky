@@ -1,0 +1,68 @@
+{
+ "tabs": 20,
+ "rss0_mb": 35.83,
+ "rss_tabs_mb": 264.52,
+ "rss_tabs_after_gc_mb": 424.91,
+ "per_tab_rss_mb": 11.43,
+ "live_heap0_mb": 3.17,
+ "live_heap_tabs_mb": 27.37,
+ "per_tab_live_heap_mb": 1.21,
+ "profile_inuse_mb": 27.37,
+ "per_tab_by_part_mb": {
+  "kept view tree": 1.1,
+  "session model": 0.02,
+  "SSE / connection buffers": 0.04,
+  "session store copy": 0.11,
+  "other": 0.1
+ },
+ "top_sites": [
+  [
+   5.31,
+   "strings.(*Builder).WriteString+0xcff < rt.renderVNodeInto+0xc68 < rt.renderChildInto+0x37b"
+  ],
+  [
+   3.1,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   3.09,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   1.68,
+   "sky-app/rt/telemetry.newLogRing+0x57 < sky-app/rt/telemetry.NewStore+0x140 < sky-app/rt/telemetry.Default+0xfb"
+  ],
+  [
+   1.41,
+   "rt.(*VNode).setEvent+0x65b < rt.applyHtmlAttrShape+0x534 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   1.25,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ],
+  [
+   1.2,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ],
+  [
+   1.2,
+   "rt.appendHtmlChildren+0xff < rt.htmlShapeToVNode+0x357 < rt.appendHtmlChildren+0x2cb"
+  ],
+  [
+   0.94,
+   "main.Std_Ui_buildStyleStringWith+0x307 < main.Std_Ui_renderNodeAs+0x36f < main.Std_Ui_renderElementIn+0x34f"
+  ],
+  [
+   0.58,
+   "rt.(*VNode).setAttr+0x33b < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ],
+  [
+   0.5,
+   "rt.assignSkyIDs+0x53f < rt.assignSkyIDs+0x54f < rt.assignSkyIDs+0x54f"
+  ],
+  [
+   0.49,
+   "rt.(*VNode).setAttr+0x2f3 < rt.applyHtmlAttrShape+0x2e0 < rt.applyHtmlAttrADT+0xe7"
+  ]
+ ]
+}

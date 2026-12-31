@@ -233,16 +233,20 @@ func Test_PubSubPublishNoEcho_ServerSideDeliversAll(t *testing.T) {
 	}
 }
 
-// Test_PubSubPublishNoEcho_NoLiveApp — same Err(Unavailable) path as
-// PubSub_publish when no Live.app is registered.
+// Test_PubSubPublishNoEcho_NoLiveApp — the same as PubSub_publish: with no
+// Live.app and no TEA loop it reaches nobody (Ok 0, #555), and with a
+// cross-instance broker configured it is Err(Unavailable).
 func Test_PubSubPublishNoEcho_NoLiveApp(t *testing.T) {
 	unregisterProcessBroker()
 	t.Cleanup(unregisterProcessBroker)
+	t.Setenv("SKY_LIVE_BROKER_URL", "")
 
-	taskFn := PubSub_publishNoEcho("any-topic", "payload").(func() any)
-	result := taskFn()
-
-	if !isResultErr(result) {
-		t.Fatalf("expected Err, got Ok with value: %v", result)
+	result := PubSub_publishNoEcho("any-topic", "payload").(func() any)()
+	if !isResultOk(result) || resultOkValue(result).(int) != 0 {
+		t.Fatalf("expected Ok 0, got: %v", result)
+	}
+	t.Setenv("SKY_LIVE_BROKER_URL", "redis://127.0.0.1:1")
+	if r := PubSub_publishNoEcho("any-topic", "payload").(func() any)(); !isResultErr(r) {
+		t.Fatalf("expected Err with a broker URL and no Live.app, got: %v", r)
 	}
 }

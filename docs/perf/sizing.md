@@ -105,6 +105,19 @@ factor. Counted in physical cores, throughput scales at **79–80% efficiency
 per doubling** (same run) — a larger instance is a legitimate route when
 sized on cores.
 
+**Password hashing is a burst cost, not a per-session cost (v0.35.6).** One
+Std.Auth Argon2id hash needs 19 MiB while it runs. It runs outside the Go
+heap, at most one hash per CPU (and 128 MiB) at once, and the memory goes
+back to the OS as the hashes finish. Before v0.35.6 it was on the Go heap,
+where `GOGC=400` multiplied it: a task-board app on an Apple M1 held
+**664.5 MB** after 50 users signed up and made 20 calls each, and **16.58 MB**
+per signed-in tab; on v0.35.6 the same load leaves **109.9 MB** (90.9 MB
+15 s later) and **8.37 MB** per tab, of which **1.21 MB** is live heap (the
+kept view tree 0.82 MB, the kept HTML 0.33 MB, the model 0.02 MB, for a
+board of 101 tasks). The same app as `web:app` adds **1.87 MB** per tab on
+the server and **14.3 MB** of wasm memory in each browser tab. Median of 3
+runs each, `docs/perf/runs/signin-memory-20261231/`.
+
 **The GC default is derived, not configured.** At startup the runtime sizes
 `GOMEMLIMIT` from detected machine memory — the cgroup limit first, so a
 container is not sized to its host — after subtracting the OS and, under

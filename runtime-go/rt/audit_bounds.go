@@ -66,12 +66,37 @@ type auditStdoutSink struct {
 	mu   sync.Mutex
 	seq  int64
 	prev string
+	// w, when set, is the writer in place of stdout (the stderr sink of a
+	// terminal loop, auditTerminalSinkIfActive). It never diverts again.
+	w io.Writer
 }
 
-func (s *auditStdoutSink) describe() string { return "stdout" }
+func (s *auditStdoutSink) out() io.Writer {
+	if s.w != nil {
+		return s.w
+	}
+	return auditStdout
+}
+
+func (s *auditStdoutSink) describe() string {
+	if s.w != nil {
+		return "stderr"
+	}
+	if t := auditTerminalSinkIfActive(); t != nil {
+		return t.describe()
+	}
+	return "stdout"
+}
 
 func (s *auditStdoutSink) write(evs []auditEvent) error {
 	StackGuard()
+	// A terminal loop (Sky.Tui, Sky.Cli) owns the screen: a line on stdout
+	// would draw over it (#556). Its events go to the terminal sink.
+	if s.w == nil {
+		if t := auditTerminalSinkIfActive(); t != nil {
+			return t.write(evs)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.prev == "" {
@@ -91,7 +116,7 @@ func (s *auditStdoutSink) write(evs []auditEvent) error {
 		if err != nil {
 			return err
 		}
-		if err := logWriteLine(auditStdout, string(b)); err != nil {
+		if err := logWriteLine(s.out(), string(b)); err != nil {
 			return err
 		}
 		s.seq, s.prev = s.seq+1, h

@@ -193,6 +193,8 @@ func tuiProgramRun(cfg any) any {
 	msgCh := make(chan any, 64)
 	eofCh := make(chan struct{})
 	loop := newTeaLoop(msgCh, updateFn, guardFn, dur)
+	// A Task-shaped PubSub.publish reaches this loop's subscribers (#555).
+	defer loop.attach()()
 	loop.suspendable = tuiCanSuspend
 	var jobs tuiJobControl
 

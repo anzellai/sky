@@ -223,6 +223,16 @@ func gcMemoryLimitFor(ram uint64, env gcEnvironment) (uint64, bool) {
 		budget -= gcOSReserveBytes
 	}
 
+	// Std.Auth's Argon2id hashes run outside the Go heap (#558,
+	// auth_argon2_memory.go), so the soft limit does not see them: hold back
+	// the most they can map at once (argon2Gate), or a heap near its limit
+	// plus a burst of sign-ins could pass a container's hard limit.
+	if reserve := gcArgon2ReserveBytes(); budget > reserve {
+		budget -= reserve
+	} else {
+		return 0, false
+	}
+
 	if reserve := gcPostgresReserveFor(ram, env); reserve > 0 {
 		if budget <= reserve {
 			return 0, false
@@ -316,4 +326,10 @@ var gcStartupDecision gcTuning
 func init() {
 	gcStartupDecision = gcTuningFor(detectMachine(), gcEnvironmentFromAmbient())
 	applyGCTuning(gcStartupDecision)
+}
+
+// gcArgon2ReserveBytes is the memory concurrent Argon2id hashes may map
+// outside the Go heap.
+func gcArgon2ReserveBytes() uint64 {
+	return uint64(argon2Gate.capacity) * 1024
 }

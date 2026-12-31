@@ -84,7 +84,12 @@ var spaSSEPad = func() string {
 // OVERRIDES the baked arg. An undialable URL degrades to in-process (logged),
 // and SKY_LIVE_BROKER=inprocess forces local.
 func Spa_newBroker(urlArg any) any {
-	return maybeOverrideBroker(newTopicRegistry(0), spaBrokerArgURL(urlArg))
+	b := maybeOverrideBroker(newTopicRegistry(0), spaBrokerArgURL(urlArg))
+	// A Task-shaped PubSub.publish (a server arm's Task, an App.api
+	// handler, a job) reaches the clients this broker streams to, as a
+	// Cmd.publish does (#555).
+	registerProcessTopicBroker(b)
+	return b
 }
 
 // spaBrokerArgURL extracts the baked broker URL from the kernel arg. Only a

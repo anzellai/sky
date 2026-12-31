@@ -122,8 +122,9 @@ insertTodo db claims payload =
 
 
 -- Task-shaped publish.  Returns the subscriber count, but the route
--- never refuses the request when no Live.app is listening — the
--- publish failure is logged + swallowed via Task.onError.
+-- never refuses the request when the publish fails (a cross-instance
+-- broker with no Live.app here) — the failure is logged + swallowed via
+-- Task.onError.
 publishTodoCreated : Todo -> Task Error Response
 publishTodoCreated todo =
     PubSub.publish "todos.created" (encodeTodo todo)

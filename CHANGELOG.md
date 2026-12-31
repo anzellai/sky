@@ -16,6 +16,64 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.6 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
+
+### Fixed
+
+- **A burst of sign-ins no longer leaves a Sky app at hundreds of MB
+  (#558).** Each Std.Auth Argon2id hash needs 19 MiB. It was on the Go heap,
+  so while hashes ran the GC goal was that memory times five (`GOGC=400`),
+  and an idle process never reached the goal to give it back. Hashes now run
+  in memory outside the Go heap (`rt/argon2mem` is x/crypto's Argon2id,
+  checked against its output, with the same parameters), at most one per CPU
+  and 128 MiB at once, and the memory is unmapped as the hashes finish. The
+  `GOMEMLIMIT` the runtime derives holds that memory back. On a
+  task-board app (Apple M1, 50 users signing up and making 20 calls each,
+  median of 3): 664.5 MB after the load is now 109.9 MB (90.9 MB 15 s
+  later), and 16.58 MB per signed-in tab is now 8.37 MB, of which 1.21 MB is
+  live heap. As `web:app` the same app adds 1.87 MB per tab on the server
+  (`docs/perf/runs/signin-memory-20261231/`, `docs/perf/sizing.md`). Two
+  gates hold it: a burst of 12 hashes may grow the Go heap by at most
+  16 MiB, and a Sky.Live session of a 200-element page may keep at most
+  160 KiB of live heap. Stored hashes verify as before.
+- **`Auth.register` on an email that has an account fails as `Conflict`,
+  with no SQL text (#554),** on SQLite and PostgreSQL. It was `Ffi` with the
+  driver's `UNIQUE constraint failed: users.email` message. The unique-key
+  violation is read from the driver's typed error. The same holds for
+  `Totp.enrol`, the recovery codes and `Passkey.finishRegistration`, which
+  turned every insert error into `Conflict`: now only a unique key is a
+  `Conflict`, and any other fault stays `Ffi`.
+- **`PubSub.publish` works outside Sky.Live (#555).** A Task-shaped
+  publish (`PubSub.publish`, `publishTo`, `publishNoEcho`) now reaches the
+  `Sub.subscribeTopic` / `Sub.subscribeTo` subscribers of a `terminal:tui`,
+  `terminal:cli` or `desktop` loop and the clients of a Sky.Spa backend
+  (`web:app`), as it reaches Sky.Live sessions, so one source behaves the
+  same on every target. With no subscriber in the process (a Task program)
+  it is `Ok 0`. It is `Err Unavailable` only when a cross-instance broker is
+  configured (`SKY_LIVE_BROKER_URL`) and no Sky.Live app or Sky.Spa backend
+  runs in the process to publish through it.
+- **A terminal app's audit events no longer draw over its screen (#556).**
+  With no `Audit.install`, while a `terminal:tui` or `terminal:cli` loop
+  runs, the runtime's own events (`auth.register`, …) go to stderr when it
+  is redirected, else to a rotated file of the run's own under
+  `~/.sky/audit/terminal/` (the newest 16 runs kept), also when stdout is
+  redirected. The loop names the
+  file when it gives the screen back. Every event is still written before
+  its action counts as done, and one that cannot be written fails its
+  action (`docs/security/audit-log.md`).
+- **`[E2021]` no longer calls a response codec "a stored row or session
+  state" (#557).** A top-level `Codec` used only with `Codec.toJson` /
+  `toValue` / `toXml` (a response body that hands a token to the client)
+  does not warn, and nor does a type only such codecs describe. A codec that
+  is also decoded, stored or composed still warns, and the message names
+  only what the checker proves.
+- **A Sky.Spa client no longer keeps a helper that builds a server-internal
+  Msg.** A pure top-level helper that returned `Cmd.perform task SignedIn`,
+  where `SignedIn` settles on the server, stayed in the generated client
+  after the split removed `SignedIn` from its Msg type, so `sky build
+  --target web:app` failed with `[E1001] Undefined name` in generated code.
+  Such a helper (and its callers) now stays on the server.
+
 ## v0.35.5 — Sky.Spa memory after sign-in, a smaller wasm client (2026-12-30)
 
 ### Fixed
