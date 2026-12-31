@@ -26,8 +26,8 @@ use std::path::Path;
 /// gate). 144 with Std.Session (v0.33.0, measured 2026-12-04 by the
 /// `stdlib-bodies` gate). 147 with Std.Audit (#410), Std.Auth.Totp and
 /// Std.Auth.Passkey (#411) (v0.34.0, measured 2026-12-11 by the
-/// `stdlib-bodies` gate).
-pub const EXPECTED_MODULES: u64 = 147;
+/// `stdlib-bodies` gate). 148 with Sky.Core.Http.Origin (v0.35.6).
+pub const EXPECTED_MODULES: u64 = 148;
 
 /// `(passed, assertions, detail)`. One assertion per module checked.
 pub fn check_body(root: &Path) -> (bool, u64, String) {

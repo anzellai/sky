@@ -909,7 +909,7 @@
       "tier": "T1"
     },
     "stdlib-bodies": {
-      "expected_assertions": 147,
+      "expected_assertions": 148,
       "falsifier_mutation": "stdlib-bodies.record-missing-field",
       "falsifier_proven": true,
       "summary": "every sky-stdlib module body type-checks (a build trusts stdlib signatures)",
