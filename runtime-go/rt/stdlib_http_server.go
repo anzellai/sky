@@ -213,11 +213,19 @@ func httpRequestDo(method, url, body string, headers any, timeoutMs int, followR
 	ctx, cancel := httpOutboundContext()
 	defer cancel()
 	ctx = withEgressPolicy(ctx, egress)
+	// An Http.atOrigin request: refused before it is sent (and before a test-mode
+	// mock answers) when its URL does not have its origin.
+	if err := egressOriginRefusalOf(egress, url); err != nil {
+		return egressRefusalErr("Http.request", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	if err != nil {
 		return Err[any, any](ErrNetwork("http.request: " + redactURLError(err, url)))
 	}
 	applyHttpHeaders(req, headers)
+	if err := egressOriginHeaderRefusal(egress, req.URL, req.Header); err != nil {
+		return egressRefusalErr("Http.request", err)
+	}
 	client := skyHTTPClient()
 	if timeoutMs >= 0 || !followRedirects || maxRedirects != 10 {
 		client = httpClientFor(timeoutMs, followRedirects, maxRedirects)

@@ -16,7 +16,7 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
-## v0.35.6 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
+## v0.35.7 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
 
 ### Fixed
 
@@ -72,6 +72,79 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
   after the split removed `SignedIn` from its Msg type, so `sky build
   --target web:app` failed with `[E1001] Undefined name` in generated code.
   Such a helper (and its callers) now stays on the server.
+## v0.35.6 — an outbound host from config or a literal: `Origin` and `Http.atOrigin` (2026-12-31)
+
+### Added
+
+- **`Sky.Core.Http.Origin` and `Http.atOrigin`.** An `Origin` is the
+  scheme, host and port of an outbound request (RFC 6454), made only from
+  a variable (`Origin.fromEnv "PAYMENTS_URL"`, or
+  `Origin.fromEnvOr "PAYMENTS_URL" (Origin.fromString "http://127.0.0.1:8095")`
+  for a local default) or a string literal (`Origin.fromString
+  "https://api.example.com"`). `Http.atOrigin origin [ "v1", "payments",
+  id ]` builds the request, with each path segment percent-encoded, and
+  `Http.withQuery [ ( "q", text ) ]` adds an encoded query. Configuration
+  per environment stays one plain variable per upstream: no allow list to
+  keep in step. The runtime refuses such a request (`PermissionDenied`,
+  domain failure `http` / `EgressRefused`) when its URL leaves the origin
+  (for example after `withUrl`), when a path segment is `.`, `..` or empty,
+  when it carries a routing header (`l5d-dst-override`,
+  `X-Envoy-Original-Dst-Host`, `X-Forwarded-Host`, `Forwarded` and others),
+  and when a redirect goes to another origin. The connect-time checks stay:
+  metadata addresses are always refused, and DNS rebinding is still caught.
+- **The start-up check.** A program with `Origin.fromEnv "<literal>"` checks
+  each such variable before it serves anything, after the run-once modes
+  (`--sky-ai-export`, a `SKY_DB_OP` migration). A missing or invalid value
+  stops it with exit 1 and one line per variable that names it and the
+  reason, never the value. A name computed at run time is checked when it is
+  first read: a request built from an invalid origin is refused with a
+  message that names the variable. `sky test` (`SKY_TEST_MODE`) and a wasm
+  client skip the start-up step.
+- **`[E2023]` INVALID ORIGIN.** `Origin.fromString` takes a valid origin
+  literal only: an invalid literal, a computed argument and the function
+  used as a value are compile errors
+  (`docs/errors/E2023-invalid-origin.md`). The compiler and the runtime read
+  one case table, so their rules cannot drift.
+- **`sky check --security`: a request built with `Http.atOrigin` is not
+  `sky/ssrf`.** New `sky/ssrf` sinks close the ways around the URL sinks:
+  the `url` field of an `HttpRequest` or `WebSocketCfg` record literal or
+  record update (`{ req | url = x }`, also through a helper with an open
+  record type), the positional constructors `Http.HttpRequest` and
+  `WebSocket.WebSocketCfg`, and the variable name of `Origin.fromEnv` /
+  `fromEnvOr` (that one fires even with `Http.publicOnly`). The `sky/ssrf`
+  fix text now reads "build the request with `Http.atOrigin` from an
+  `Origin` (config or literal); for URLs that users supply,
+  `Http.publicOnly`".
+- **The secure way to use Sky, in `AGENTS.md`, `CLAUDE.md` and the project
+  templates.** One "what to use" row per rule family (outbound HTTP, SQL,
+  commands, file paths, HTML, redirects, Go FFI) and a "Security in the
+  development loop" section: run `sky check` and `sky check --security` on
+  every change and before every commit, fix each finding or record a
+  reviewed reason, never merge with an open finding, and upload the SARIF
+  report in CI.
+
+### Migration
+
+- `HttpEgress` has a new field, `origin : Maybe Origin`. Code that builds
+  an `HttpEgress` record by hand (or calls the positional `Http.HttpEgress`
+  constructor) adds `origin = Nothing`; code that uses `Http.defaultEgress`
+  (as both examples that build an `HttpRequest` literal do) is unchanged.
+- An `HttpRequest` now holds an opaque `Origin`, so it is no longer
+  `Encodable`: keep the URL text, not the request, in a model, a codec or a
+  job payload.
+- A program that adopts `Origin.fromEnv` needs each variable set wherever
+  it runs (a `.env` file for `sky run`, the deployment values), or it stops
+  at start-up and names the variable.
+- New `sky/ssrf` findings can appear on code that did not change, where
+  request data reaches the `url` of a request record or a positional
+  constructor. Fix each with `Http.atOrigin` or `Http.publicOnly`.
+
+### Later
+
+- A strict mode (`App.withOriginsOnly`, `SKY_HTTP_EGRESS=origins`) that
+  refuses every request not built from an `Origin`. It needs a stdlib-only
+  request path for the stdlib's own calls first. Today
+  `SKY_HTTP_EGRESS=origins` is an unknown value and turns on public-only.
 
 ## v0.35.5 — Sky.Spa memory after sign-in, a smaller wasm client (2026-12-30)
 

@@ -102,7 +102,7 @@ for a value that must not be written out. There the warning does not ask for a
   A field named for the digest or the sealed value (`tokenDigest`,
   `tokenSealed`) is not a credential name, so the warning goes away.
 
-- **A codec the program only sends** (v0.35.6). A top-level `name : Codec T`
+- **A codec the program only sends** (v0.35.7). A top-level `name : Codec T`
   whose every use is the codec argument of `Codec.toJson`, `Codec.toValue` or
   `Codec.toXml` (a JSON response that hands a bearer token to the client)
   does not warn, and nor does a type only such codecs describe. A Codec

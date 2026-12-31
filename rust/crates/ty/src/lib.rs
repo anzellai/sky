@@ -30,6 +30,7 @@ mod infer;
 pub mod nominal;
 pub mod numeric;
 mod obligations;
+pub mod origin_literal;
 pub mod pubsub_topic;
 pub mod re2_syntax;
 pub mod reject_corpus;

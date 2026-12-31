@@ -2294,7 +2294,7 @@ func normaliseSqlValue(v any) any {
 //
 // Memory: one Argon2id hash holds m KiB while it runs. argon2Gate caps the
 // memory all concurrent hashes may hold at argon2MemoryBudgetKiB (128 MiB,
-// six default hashes at once) and at one default hash per CPU (v0.35.6); a
+// six default hashes at once) and at one default hash per CPU (v0.35.7); a
 // login burst waits rather than exhausting the host. A hash bigger than the
 // whole budget runs alone. When the last hash of a burst finishes, the
 // freed memory goes back to the OS (auth_argon2_release.go).

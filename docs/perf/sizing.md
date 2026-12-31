@@ -105,7 +105,7 @@ factor. Counted in physical cores, throughput scales at **79–80% efficiency
 per doubling** (same run) — a larger instance is a legitimate route when
 sized on cores.
 
-**Password hashing is a burst cost, not a per-session cost (v0.35.6).** One
+**Password hashing is a burst cost, not a per-session cost (v0.35.7).** One
 Std.Auth Argon2id hash needs 19 MiB of Go heap while it runs, at most one
 hash per CPU (and 128 MiB) at once. With `GOGC=400` the GC goal is five
 times the live heap with the hashes in it, so a burst of sign-ins peaks at

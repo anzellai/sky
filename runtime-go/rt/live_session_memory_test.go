@@ -5,7 +5,7 @@ package rt
 // #558: the memory one Sky.Live session keeps (its model, its kept view
 // tree, its handlers, its store copy) has a limit. A task-board page of 40
 // rows, each with three buttons (200 elements), is the measured shape: it
-// keeps 124 KiB (v0.35.6, Apple M1; the app of #558 keeps about 34 KiB of
+// keeps 124 KiB (v0.35.7, Apple M1; the app of #558 keeps about 34 KiB of
 // live heap per signed-in tab). A change that keeps more per session (a
 // second copy of the tree, the rendered HTML, a buffer per session) goes
 // over the limit and fails here.

@@ -17,14 +17,14 @@
 #            (lower/src/lower.rs:246-266).
 
 [corpus]
-n_min = 1075
+n_min = 1077
 n_iso = 61
 n_iso_ceiling = 62
 n_iso_static = 218
 n_iso_static_ceiling = 300
-class_v = 1074
+class_v = 1076
 class_d = 1
-family_S = 233
+family_S = 235
 family_L = 625
 family_E = 10
 family_R = 207
@@ -4046,6 +4046,32 @@ axes       = { edge = "empty", surface = "secret" }
 coordinate = "mandate: stdlib behaviour at its edge classes"
 expect     = "accept"
 stdout     = "0"
+
+[[case]]
+id         = "stdlib_edge/nominal-origin"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "nominal", surface = "origin" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "https://a.example|http://127.0.0.1:8095/v1/a%2Fb%20c"
+
+[[case]]
+id         = "stdlib_edge/empty-origin"
+family     = "S"
+stratum    = "stdlib_edge"
+mode       = "behavioural"
+isolation  = "batch"
+class      = "V"
+witness    = "value"
+axes       = { edge = "empty", surface = "origin" }
+coordinate = "mandate: stdlib behaviour at its edge classes"
+expect     = "accept"
+stdout     = "https://a.example/"
 
 [[case]]
 id         = "stdlib_edge/nominal-image"

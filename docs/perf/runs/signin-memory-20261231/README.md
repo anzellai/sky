@@ -19,7 +19,7 @@ The variants, web target (`fp-*-web.*`):
 - **v0.35.5**: the release before.
 - **gate only**: one default Argon2id hash per CPU (within 128 MiB), stock
   golang.org/x/crypto/argon2.
-- **gate + release (shipped in v0.35.6)**: the gate, and when the gate
+- **gate + release (shipped in v0.35.7)**: the gate, and when the gate
   empties for 500 ms the runtime runs `debug.FreeOSMemory`.
 - **off-heap copy (measured, not kept)**: a copy of x/crypto's argon2
   (v0.62.0) that ran in caller memory, mapped outside the Go heap and
@@ -42,7 +42,7 @@ off-heap copy): footprint 70 / 74 MB 1 s after the load, 32 / 45 MB with 20
 tabs (1.1 / 1.75 MB per tab), peak RSS 678.7 / 180.3 MB, sign-up p95 831 /
 859 ms, 0 failed requests, 14.3 MB of wasm memory in each browser tab. On
 v0.35.5 the app did not build for `web:app` (a split defect, fixed in
-v0.35.6) and every API write failed there (#555), so a copy with the
+v0.35.7) and every API write failed there (#555), so a copy with the
 sign-in helper written into each arm ran one 5-tab run: 680.9 MB RSS after
 the load, 24.13 MB per tab, 20.0 MB of wasm per tab (`dbg-webapp.*`).
 

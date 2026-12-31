@@ -121,7 +121,7 @@ across the process at once (six default hashes), and no more default hashes
 than the process has CPUs. Further sign-ins wait for a slot, so a burst
 cannot exhaust the host. A hasher above 128 MiB runs alone. When the last
 hash of a burst finishes and no other starts within half a second, the
-runtime collects and returns the freed memory to the OS (v0.35.6), so a
+runtime collects and returns the freed memory to the OS (v0.35.7), so a
 burst of sign-ins does not leave the process large.
 
 ### Tokens
@@ -145,7 +145,7 @@ If you don't already have a users table, `Auth.register` / `Auth.login` create o
 
 | Function | Type | Notes |
 |---|---|---|
-| `Auth.register` | `Db -> String -> Secret -> Task Error Int` | Creates `users` table on first call. Returns user id. An email that has an account fails as `Conflict`, with no SQL text (v0.35.6). |
+| `Auth.register` | `Db -> String -> Secret -> Task Error Int` | Creates `users` table on first call. Returns user id. An email that has an account fails as `Conflict`, with no SQL text (v0.35.7). |
 | `Auth.login` | `Db -> String -> Secret -> Task Error Int` | Returns the authenticated user id on success. One refusal for an unknown email, a wrong password and a disabled account. Per-email ceiling only. |
 | `Auth.loginWith` | `LoginOptions -> Db -> String -> Secret -> Task Error Int` | `login` with per-address limits: `Auth.loginOptions \|> Auth.fromClient ip \|> Auth.withAttemptLimit n windowSeconds` |
 | `Auth.setRole` | `Db -> Int -> String -> Task Error ()` | Promote / demote. |

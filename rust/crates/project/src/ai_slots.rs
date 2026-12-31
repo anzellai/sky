@@ -414,7 +414,7 @@ pub fn device_slots_for_entry(
 
 /// Every module the entry reaches through `import`, with its file and source.
 /// Every module when no module is the entry.
-fn reached_sources(
+pub(crate) fn reached_sources(
     project_dir: &Path,
     extra_roots: &[PathBuf],
     entry: &str,

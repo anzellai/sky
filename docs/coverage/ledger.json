@@ -475,7 +475,7 @@
       "tier": "T2"
     },
     "corpus-2": {
-      "expected_assertions": 214,
+      "expected_assertions": 215,
       "falsifier_mutation": "corpus-2.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 1 of 4: each case built + run; values compared against the generator's own",
@@ -513,7 +513,7 @@
       "tier": "T2"
     },
     "corpus-3": {
-      "expected_assertions": 214,
+      "expected_assertions": 215,
       "falsifier_mutation": "corpus-3.wrong-expected-value",
       "falsifier_proven": true,
       "summary": "behavioural corpus shard 2 of 4: each case built + run; values compared against the generator's own",
@@ -611,7 +611,7 @@
       "tier": "T2"
     },
     "corpus-manifest": {
-      "expected_assertions": 1075,
+      "expected_assertions": 1077,
       "falsifier_mutation": "corpus-manifest.drift",
       "falsifier_proven": true,
       "summary": "the generator and corpus/manifest.toml declare the same membership",
@@ -644,7 +644,7 @@
       "tier": "T2"
     },
     "coverage-ledger": {
-      "expected_assertions": 220,
+      "expected_assertions": 221,
       "falsifier_mutation": "coverage-ledger.drop-a-sole-owner-import",
       "falsifier_proven": true,
       "summary": "the coverage ledger is current, and no surface got weaker unaccounted",
@@ -672,7 +672,7 @@
       "tier": "T1"
     },
     "fmt-clean": {
-      "expected_assertions": 418,
+      "expected_assertions": 419,
       "falsifier_mutation": "fmt-clean.unformat-a-tracked-file",
       "falsifier_proven": true,
       "summary": "every tracked .sky file in sky-stdlib/, sky-bundled/, apps/, examples/ and templates/ is already `sky fmt`-clean",
@@ -735,7 +735,7 @@
       "tier": "T1"
     },
     "kernel-shape": {
-      "expected_assertions": 419,
+      "expected_assertions": 421,
       "falsifier_mutation": "kernel-shape.flip-string-length",
       "falsifier_proven": true,
       "summary": "every stdlib kernel returns the shape its Sky annotation says, and each typed twin's Go result is the annotation's Go type",
@@ -858,7 +858,7 @@
       "tier": "T1"
     },
     "sky-suites": {
-      "expected_assertions": 1556,
+      "expected_assertions": 1564,
       "falsifier_mutation": "sky-suites.break-expectation",
       "falsifier_proven": true,
       "summary": "root tests/ Sky.Test suites (pure seams: patterns, TEA, routing, Std.Db, Std.Ui)",
@@ -909,7 +909,7 @@
       "tier": "T1"
     },
     "stdlib-bodies": {
-      "expected_assertions": 147,
+      "expected_assertions": 148,
       "falsifier_mutation": "stdlib-bodies.record-missing-field",
       "falsifier_proven": true,
       "summary": "every sky-stdlib module body type-checks (a build trusts stdlib signatures)",
@@ -1036,6 +1036,12 @@
           "examples/00-standard-libs"
         ]
       },
+      "Sky.Core.Http.Origin": {
+        "path": "tests/Core",
+        "units": [
+          "tests/Core"
+        ]
+      },
       "Std.Admission": {
         "path": "rust/crates/sky/tests/spa_split_flow.rs",
         "units": [
@@ -1160,13 +1166,13 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3620,
-    "stdlib_modules": 147,
-    "surfaces_covered": 204,
-    "surfaces_covered_pct": 94.4,
+    "stdlib_entries": 3627,
+    "stdlib_modules": 148,
+    "surfaces_covered": 205,
+    "surfaces_covered_pct": 94.5,
     "surfaces_equal": 16,
-    "surfaces_stronger": 200,
-    "surfaces_total": 216,
+    "surfaces_stronger": 201,
+    "surfaces_total": 217,
     "surfaces_weaker": 0,
     "units_by_role": {
       "Conformance": 1,
@@ -5327,6 +5333,11 @@
             "strength": 3
           },
           {
+            "by": "tests/Core (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          },
+          {
             "by": "tests/conformance (gate `conformance`)",
             "class": "Falsified",
             "strength": 4
@@ -5373,6 +5384,11 @@
             "strength": 2
           },
           {
+            "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          },
+          {
             "by": "tests/conformance (scripts/conformance.sh: counted Sky.Test assertions)",
             "class": "Asserted",
             "strength": 3
@@ -5382,6 +5398,34 @@
       },
       "description": "the Sky.Core.Http public API",
       "id": "stdlib.Sky.Core.Http",
+      "verdict": "stronger"
+    },
+    {
+      "category": "stdlib",
+      "cover_new": {
+        "class": "Falsified",
+        "evidence": [
+          {
+            "by": "tests/Core (gate `sky-suites`)",
+            "class": "Falsified",
+            "strength": 4
+          }
+        ],
+        "strength": 4
+      },
+      "cover_today": {
+        "class": "None",
+        "evidence": [
+          {
+            "by": "tests/Core — NO PRE-OVERHAUL RUNNER: scripts/conformance.sh globs tests/*Test.sky relative to tests/conformance, so tests/<Sub>/*Test.sky was never executed",
+            "class": "None",
+            "strength": 0
+          }
+        ],
+        "strength": 0
+      },
+      "description": "the Sky.Core.Http.Origin public API",
+      "id": "stdlib.Sky.Core.Http.Origin",
       "verdict": "stronger"
     },
     {
@@ -21537,8 +21581,9 @@
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
-      "count": 2,
+      "count": 3,
       "modules": [
+        "Sky.Core.Http.Origin",
         "Std.Audit",
         "Std.Crypto.Kx.Hybrid"
       ]
@@ -21646,6 +21691,13 @@
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
+          ]
+        },
+        "Sky.Core.Http.Origin": {
+          "count": 2,
+          "symbols": [
+            "fromEnv",
+            "fromEnvOr"
           ]
         },
         "Sky.Core.Io": {
@@ -23183,7 +23235,7 @@
           ]
         }
       },
-      "count": 1022,
+      "count": 1024,
       "pct_of_denominator": 28.2
     },
     "symbols_unreferenced_strict": {
@@ -23280,6 +23332,14 @@
             "withMaxRedirects",
             "withMinRemaining",
             "withUrl"
+          ]
+        },
+        "Sky.Core.Http.Origin": {
+          "count": 3,
+          "symbols": [
+            "Origin",
+            "fromEnv",
+            "fromEnvOr"
           ]
         },
         "Sky.Core.Http.Stream": {
@@ -24953,7 +25013,7 @@
           ]
         }
       },
-      "count": 1144,
+      "count": 1147,
       "pct_of_denominator": 31.6
     }
   },
@@ -27156,12 +27216,12 @@
       "db_drivers": [],
       "gate": "sky-suites",
       "id": "tests/Core",
-      "modules_imported": 12,
+      "modules_imported": 14,
       "path": "tests/Core",
-      "refs_generous": 81,
-      "refs_qualified": 79,
+      "refs_generous": 87,
+      "refs_qualified": 84,
       "role": "SkySuite",
-      "sky_files": 7,
+      "sky_files": 8,
       "sky_toml_sections": []
     },
     {

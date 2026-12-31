@@ -174,7 +174,7 @@ the events to a rotated JSON Lines file instead of stdout. v0.34.0 wrote
 them to `sky_audit_events` in the database Std.Auth was given and to
 `.sky/audit/audit.jsonl`; see [the migration notes](../migration/v0.34.md).
 
-**Terminal apps** (v0.35.6). A Sky.Tui or Sky.Cli loop (`--target
+**Terminal apps** (v0.35.7). A Sky.Tui or Sky.Cli loop (`--target
 terminal:tui` / `terminal:cli`) draws on the terminal that stdout is, so a
 JSON line there is drawn over the UI. While such a loop runs, the default
 log writes the runtime's own events to stderr when stderr is redirected

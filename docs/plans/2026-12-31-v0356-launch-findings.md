@@ -1,4 +1,4 @@
-# v0.35.6 fixes: sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit, [E2021]
+# v0.35.7 fixes: sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit, [E2021]
 
 Type: fix
 
@@ -6,7 +6,7 @@ Type: fix
 
 Fix issues #554, #555, #556, #557 and #558, found while building a small
 task-board app on v0.35.5, and a Sky.Spa split defect found while measuring
-it, in one patch release (v0.35.6). Each fix has a test that fails on the old
+it, in one patch release (v0.35.7). Each fix has a test that fails on the old
 code. No Argon2id parameter changes, no breaking change.
 
 ## Facts
@@ -174,9 +174,13 @@ checkout outside this tree and macOS `ps` RSS is noisy.
   446 MB on v0.35.5, 622 MB with the gate only, 76 MB with the gate and
   the release, 76 MB with the copy; sign-up p95 851, 835, 842, 795 ms.
   macOS `ps` RSS keeps returned pages, so `phys_footprint` is the figure.
-  The branch history moved to `fix/v0.35.6-launch-findings-v3` so that no
+  The branch history moved to `fix/v0.35.7-launch-findings-v3` so that no
   commit holds the copy or a scanner finding.
 - 2026-12-31: design review round 3 APPROVE. Taken: a test for a client
   `init` that calls such a helper (the Design said the split refuses it;
   the split keeps both in the client, which is correct, and the Design now
   says so).
+- 2026-12-31: main took v0.35.6 for another change (#553), so this
+  release is v0.35.7: the branch merges main, the CHANGELOG heading and
+  the workspace version say 0.35.7, and the docs that name the release
+  say v0.35.7.

@@ -236,6 +236,12 @@ const EXPECTED_COLLISIONS: &[&str] = &[
 /// qualifies it. Listed so the set is reviewed, and so a rename that would
 /// avoid a clash is considered before the release rather than after.
 const EXPECTED_NEW_MODULE_OVERLAPS: &[&str] = &[
+    // v0.35.6: Sky.Core.Http.Origin, a new module read qualified
+    // (`Origin.fromEnv "API_URL"`). `fromEnv` / `fromString` / `toString` are
+    // the names Secret, Regex, Bytes, Decimal and Money use for the same jobs.
+    "value fromEnv",
+    "value fromString",
+    "value toString",
     // v0.34.0: Std.Audit (#410), Std.Auth.Totp and Std.Auth.Passkey (#411).
     // New modules, read qualified (`Audit.record`, `Totp.verify`,
     // `Passkey.remove`). The audit words (`event`, `record`, `Outcome`,

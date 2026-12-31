@@ -243,15 +243,16 @@ func Sky_Core_Error_TypeInfo(p0 string, p1 string) Sky_Core_Error_TypeInfo_R {
 }
 
 type Sky_Core_Http_HttpEgress_R struct {
-	PublicOnly    bool     `sky:"publicOnly,bool"`
-	AllowPrivate  bool     `sky:"allowPrivate,bool"`
-	SecretHeaders []string `sky:"secretHeaders,[]string"`
+	PublicOnly    bool             `sky:"publicOnly,bool"`
+	AllowPrivate  bool             `sky:"allowPrivate,bool"`
+	SecretHeaders []string         `sky:"secretHeaders,[]string"`
+	Origin        rt.SkyMaybe[any] `sky:"origin,rt.SkyMaybe[any]"`
 }
 
 func init() { rt.RegisterGobType(Sky_Core_Http_HttpEgress_R{}) }
 
-func Sky_Core_Http_HttpEgress(p0 bool, p1 bool, p2 []string) Sky_Core_Http_HttpEgress_R {
-	return Sky_Core_Http_HttpEgress_R{PublicOnly: p0, AllowPrivate: p1, SecretHeaders: p2}
+func Sky_Core_Http_HttpEgress(p0 bool, p1 bool, p2 []string, p3 rt.SkyMaybe[any]) Sky_Core_Http_HttpEgress_R {
+	return Sky_Core_Http_HttpEgress_R{PublicOnly: p0, AllowPrivate: p1, SecretHeaders: p2, Origin: p3}
 }
 
 type Sky_Core_Http_HttpRequest_R struct {
@@ -10525,7 +10526,7 @@ func Sky_Core_Http_defaultRequest(v_0 string) Sky_Core_Http_HttpRequest_R {
 var Sky_Core_Http_defaultEgress__caf rt.LazyCaf[Sky_Core_Http_HttpEgress_R]
 
 func Sky_Core_Http_defaultEgress__cafInit() Sky_Core_Http_HttpEgress_R {
-	return Sky_Core_Http_HttpEgress_R{PublicOnly: false, AllowPrivate: false, SecretHeaders: []string{}}
+	return Sky_Core_Http_HttpEgress_R{PublicOnly: false, AllowPrivate: false, SecretHeaders: []string{}, Origin: rt.Nothing[any]()}
 }
 
 func Sky_Core_Http_defaultEgress() Sky_Core_Http_HttpEgress_R {

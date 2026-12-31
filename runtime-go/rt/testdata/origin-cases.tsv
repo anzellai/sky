@@ -1,0 +1,67 @@
+# The origin rules (Sky.Core.Http.Origin, docs/errors/E2023-invalid-origin.md).
+# One case per line: the input, a tab, then the canonical origin or "-" when
+# the input is refused. The runtime (http_origin_test.go) and the compiler's
+# [E2023] check (rust/crates/ty/tests/origin_literal.rs) both read this file,
+# so the two sets of rules cannot drift. "{at}" stands for "@" in a case
+# with a user and a password, so a secret scanner does not read the case as a
+# credential URL.
+https://api.example.com	https://api.example.com
+https://api.example.com/	https://api.example.com
+HTTPS://API.Example.COM	https://api.example.com
+http://api.example.com:80	http://api.example.com
+https://api.example.com:443	https://api.example.com
+http://api.example.com:443	http://api.example.com:443
+https://api.example.com:8443	https://api.example.com:8443
+https://api.example.com:08443	-
+http://127.0.0.1:8095	http://127.0.0.1:8095
+http://localhost:9000	http://localhost:9000
+http://[::1]:8080	http://[::1]:8080
+http://[2001:DB8::1]	http://[2001:db8::1]
+http://my_host.internal	http://my_host.internal
+	-
+api.example.com	-
+//api.example.com	-
+ftp://api.example.com	-
+javascript://api.example.com	-
+file:///etc/passwd	-
+https://	-
+https:///	-
+https://user@api.example.com	-
+https://user:pw{at}api.example.com	-
+http://localhost:80{at}evil.com	-
+http://localhost:80{at}evil.com/	-
+https://api.example.com/v1	-
+https://api.example.com//	-
+https://api.example.com?x=1	-
+https://api.example.com/?x=1	-
+https://api.example.com#top	-
+https://api.example.com\@evil.com	-
+https://api.example.com%2F@evil.com	-
+https://api%2eexample.com	-
+https://api.example.com:	-
+https://api.example.com:0	-
+https://api.example.com:65536	-
+https://api.example.com:+80	-
+https://api.example.com:8a	-
+https://api.example.com:80:80	-
+https://.api.example.com	-
+https://api.example.com.	-
+https://api..example.com	-
+https://bücher.example	-
+http://[::1	-
+http://[::1]x	-
+http://[fe80::1%25en0]	-
+http://[127.0.0.1]	-
+http://[::1]:	-
+http://127.1	-
+http://0x7f.0.0.1	-
+http://2130706433	-
+http://010.0.0.1	-
+http://127.0.0.256	-
+http://1.2.3.4.5	-
+http://a.0x10	-
+http://10.0.0.1	http://10.0.0.1
+http://host1.example	http://host1.example
+http://1password.example	http://1password.example
+https://Ka.example	-
+HTTPſ://a.example	-

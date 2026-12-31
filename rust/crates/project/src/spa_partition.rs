@@ -138,6 +138,12 @@ const EFFECT_KERNELS: &[&str] = &[
     // v0.33.0: `Egress_requestMetadata`, the stdlib-only path to a cloud
     // metadata server (Std.Ai.Cloud.Google, Std.Ai.Store). Server only.
     "Egress",
+    // v0.35.6: `Sky.Core.Http.Origin` (`Origin_fromEnv` reads the server's
+    // environment; `Origin_url` / `Origin_appendQuery` build an
+    // `Http.atOrigin` request, whose origin check runs in the server runtime
+    // only). Server only, so an `Http.atOrigin` call in a web:app runs on the
+    // server.
+    "Origin",
     "Random",
     "Uuid",
     "Log",

@@ -132,7 +132,7 @@ from:
   `Sub.subscribeTo` subscribers of a terminal or desktop loop
   (`--target terminal:tui`, `terminal:cli`, `desktop`) in this process.
   A process with no subscriber (a Task program, a pure HTTP server) gets
-  `Ok 0` (v0.35.6; it was `Err Unavailable`). It errors with
+  `Ok 0` (v0.35.7; it was `Err Unavailable`). It errors with
   `Unavailable` only when a cross-instance broker is configured
   (`SKY_LIVE_BROKER_URL`, `Sky.Config.withLiveBroker`) and no Sky.Live app
   runs in this process to publish through it.
@@ -255,7 +255,7 @@ channel:
 The Task resolves with the count of subscribers that received the
 broadcast (the same `int` `Cmd.publish` gets in its internal path),
 counting the clients of a Sky.Spa backend (`--target web:app`) and the
-subscribers of a terminal or desktop loop in the same process too (v0.35.6;
+subscribers of a terminal or desktop loop in the same process too (v0.35.7;
 on a Sky.Spa backend it was `Err Unavailable`). With no subscriber in the process it is `Ok 0`. It errors
 with `Unavailable` only when a cross-instance broker is configured and no
 Sky.Live app runs in this process to publish through it.

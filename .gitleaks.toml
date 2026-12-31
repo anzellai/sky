@@ -148,10 +148,10 @@ paths = ['''^runtime-go/rt/jwt_strict_test\.go$''']
 commits = ["202928a5d82187b0d7f9d402c72930446b64cada"]
 
 [[allowlists]]
-description = "`var argon2Key = argon2.IDKey`, a function seam named argon2Key, not a key"
+description = "`var argon2Key = argon2.IDKey` (on the branches fix/v0.35.6-launch-findings and -v2 `= argon2IDKeyOffHeap`), a function seam named argon2Key, not a key; the two branch commits reviewed 2026-12-31 (release run 52993173617)"
 condition = "AND"
 paths = ['''^runtime-go/rt/db_auth\.go$''']
-commits = ["9353baccf34f31d7c7b797b4e004cb2eb3980806"]
+commits = ["9353baccf34f31d7c7b797b4e004cb2eb3980806", "9aa7521cd472487450eba99d43cfc0955c8f7805", "f5aaa05c3c8d1a5fc4b7662fd3a17efaee0c87d8"]
 
 [[allowlists]]
 description = "a fixed per-page RPC key in a dedupe test, not a secret"

@@ -988,7 +988,7 @@
           "observed": "PROVEN",
           "phases_s": {
             "baseline": 7.811262917,
-            "mutated": 3.5666881249999998,
+            "mutated": 3.566688125,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -1094,10 +1094,10 @@
     "canary": {
       "baseline": {
         "assertions": 1,
-        "elapsed_s": 0.030319333,
+        "elapsed_s": 0.035270708,
         "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
-      "cold": true,
+      "cold": false,
       "evidence": [
         {
           "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
@@ -1106,8 +1106,8 @@
           "mutation": "canary.noop",
           "observed": "VACUOUS",
           "phases_s": {
-            "baseline": 0.030319333,
-            "mutated": 0.03032575,
+            "baseline": 0.035270708,
+            "mutated": 0.033399167,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
@@ -1122,8 +1122,8 @@
       "observed": "VACUOUS",
       "outcome": "as-declared",
       "platform": "macos",
-      "proven_at_unix": 1798536998,
-      "reuse_digest": "ae2482e65120c1244e705b5445d8fdb61782c762",
+      "proven_at_unix": 1798730009,
+      "reuse_digest": "22f2bc1f3f7bb9276e55e84261f006618b62c5c2",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "cli-verbs": {
@@ -1732,42 +1732,37 @@
     },
     "corpus-manifest": {
       "baseline": {
-        "assertions": 1075,
-        "elapsed_s": 0.025324546,
-        "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28"
+        "assertions": 1077,
+        "elapsed_s": 0.033955625,
+        "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0"
       },
-      "cold": true,
+      "cold": false,
       "evidence": [
         {
-          "env": "e381e6e73c7d2401b935c3fb03be566173dc1c28",
-          "mutated_assertions": 1075,
+          "env": "8d5b2b780ec1a56ff0b1cb27556a283c9b6f88a0",
+          "mutated_assertions": 1077,
           "mutated_timed_out": false,
           "mutation": "corpus-manifest.drift",
           "observed": "PROVEN",
           "phases_s": {
-            "baseline": 0.025324546,
-            "mutated": 0.025328913,
+            "baseline": 0.033955625,
+            "mutated": 0.035197459,
             "rebuild": 0.0,
             "revert_rebuild": 0.0
           }
         }
       ],
-      "inputs_files": 192,
-      "inputs_hash": "a9d53a764360668c1239c75a8c560c2a10192812",
+      "inputs_files": 193,
+      "inputs_hash": "34c60c97b187a0fb47b42a5756d0a5788b29c821",
       "mutation": "corpus-manifest.drift",
       "mutations": [
         "corpus-manifest.drift"
       ],
       "observed": "PROVEN",
       "outcome": "as-declared",
-      "platform": "linux",
-      "proven_at_unix": 1798273766,
-      "reuse_digest": "2edb381d9bccb917c64c3321d948dedfb02fc9b7",
-      "run": {
-        "attempt": 1,
-        "id": "51917648055",
-        "job": "gate-falsifiers-2"
-      },
+      "platform": "macos",
+      "proven_at_unix": 1798730009,
+      "reuse_digest": "b6c28a2818eabe95daf9645cb90b63312dbab819",
       "toolchain": "rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13); go=go1.27.5"
     },
     "corpus-reject": {

@@ -267,6 +267,9 @@ pub const SURFACES: &[Surface] = &[
     sf("encoding", "Sky.Core.Encoding"),
     sf("crypto", "Sky.Core.Crypto"),
     sf("secret", "Sky.Core.Secret"),
+    // `Sky.Core.Http.Origin` (v0.35.6): the canonical text of a literal origin
+    // and the URL that `Http.atOrigin` builds are pure values.
+    sf2("origin", "Sky.Core.Http.Origin", &["Sky.Core.Http as Http"]),
     sf("math", "Sky.Core.Math"),
     sf("basics", "Sky.Core.Basics"),
     sf("tostring", "Sky.Core.ToString"),
@@ -902,6 +905,8 @@ pub const ASSERTED_MODULES: &[&str] = &[
     "Sky.Core.Dict",
     "Sky.Core.Encoding",
     "Sky.Core.Error",
+    // v0.35.6: Sky.Core.Http.Origin lands covered, not dark.
+    "Sky.Core.Http.Origin",
     "Sky.Core.Json.Decode",
     "Sky.Core.Json.Encode",
     "Sky.Core.Jwt",
@@ -1628,6 +1633,7 @@ pub fn battery(slug: &str, edge: &str) -> Vec<Check> {
         "encoding" => encoding_battery(edge),
         "crypto" => crypto_battery(edge),
         "secret" => secret_battery(edge),
+        "origin" => origin_battery(edge),
         "math" => math_battery(edge),
         "basics" => basics_battery(edge),
         "tostring" => tostring_battery(edge),
@@ -5647,6 +5653,33 @@ fn secret_battery(edge: &str) -> Vec<Check> {
             &["Secret.reveal", "Secret.unsafeFromString"],
             "String.length (Secret.reveal (Secret.unsafeFromString \"\"))",
             0,
+        )],
+        _ => vec![],
+    }
+}
+
+// --- Sky.Core.Http.Origin --------------------------------------------------
+
+fn origin_battery(edge: &str) -> Vec<Check> {
+    match edge {
+        "nominal" => vec![
+            s(
+                &["Origin.toString", "Origin.fromString"],
+                "Origin.toString (Origin.fromString \"HTTPS://A.Example:443/\")",
+                "https://a.example",
+            ),
+            s(
+                &["Origin.fromString"],
+                "(Http.atOrigin (Origin.fromString \"http://127.0.0.1:8095\") [ \"v1\", \"a/b c\" ]).url",
+                "http://127.0.0.1:8095/v1/a%2Fb%20c",
+            ),
+        ],
+        // The default port is dropped and a path-free origin with no segment
+        // is the origin and "/".
+        "empty" => vec![s(
+            &["Origin.fromString"],
+            "(Http.atOrigin (Origin.fromString \"https://a.example\") []).url",
+            "https://a.example/",
         )],
         _ => vec![],
     }
