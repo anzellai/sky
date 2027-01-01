@@ -16,6 +16,28 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## Unreleased
+
+### Fixed
+
+- **`sky check --security`: flows that v0.35.8 still got wrong.** A view
+  whose message type is open (an unannotated view or helper) lost every
+  page source that went through a helper; it now takes any constructor of
+  the project there. A tuple or record part that was flattened (in a list,
+  or nested deeper than four levels) no longer lets a later field read pick
+  a part of a parameter out of it again, and a curried function or a field
+  accessor given to a container call no longer keeps the parts of its
+  data, so a moved field is still found. A partly applied stdlib function
+  gets the data of the call that runs it. A revealed secret as the message
+  of `Crypto.hmacSha256` / `hmacSha512` is reported again; the key is still
+  dropped. A custom type of the project with no text in its constructors
+  (`type Role = Viewer | Admin`) no longer carries text, and one named like
+  a stdlib type is judged by its own constructors. The secret text that
+  `String.replace` removes is not in the result, a fold gives its function
+  the element and the accumulator apart, and the request parameter of a
+  function given to `App.withRequest` no longer gets the data of the whole
+  app. See `docs/security/check-security.md`.
+
 ## v0.35.8 — strict mode for outbound requests, latest-wins Sky.Spa calls, a precise and fast `sky check --security` (2026-12-31)
 
 ### Added

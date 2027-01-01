@@ -54,7 +54,9 @@ the source.
 - **A value the page sends.** In a Sky.Live or Sky.Spa app, the payload of a
   message the page fills in. That is a constructor of a message type of the
   page (the `msg` of an `Html msg`, an `Element msg` or an `Attribute msg`
-  the program builds), given unapplied to a `Std.Ui`, `Std.Html`,
+  the program builds, or the `msg` of a `Cmd msg` or a `Sub msg`; any
+  constructor of the project only when no such type is known and a view
+  leaves `msg` open), given unapplied to a `Std.Ui`, `Std.Html`,
   `Std.Live` or `Std.App` call or to a view helper of the project
   (`Ui.onInput SetName`, `Ui.onSubmit SignIn`), or applied in a lambda there
   to the lambda's own parameter (`\s -> SetName s`). A message the server
@@ -78,7 +80,30 @@ The environment is not a source. The operator sets it.
   q`, where only the parameter list holds `q`, does not taint `sql`, and
   logging `config.name` does not report the revealed `config.token` next to
   it. A list, a `Maybe` and a custom type keep one taint for all their
-  values.
+  values. Once a tuple or a record is kept as one taint (in a list, nested
+  deeper than four levels, or more than eight parts of one parameter in
+  one value), a field read of it does not pick a part of a parameter out of
+  it again: the data stays in the value whole.
+- Part by part through a `Task`, `Maybe`, `Result`, `List`, `Array`,
+  `Dict`, `Set` or `Tuple` call only when each function given to it is a
+  lambda or a project function that takes every argument the call gives
+  it. A field accessor, a curried function or a function value
+  (`Maybe.map .inner`, `List.foldl (\x -> \acc -> ...)`) can return any
+  part of a record, so after one the parts are no longer kept apart. Any
+  other stdlib call gives its function arguments, and returns, its data
+  with no parts.
+- Through a fold (`List.foldl`, `List.foldr`, `Dict.foldl`, `Array.foldl`,
+  `Array.foldr`) with a lambda or a project function of the fold's arity:
+  the element parameters get the collection's data and the last parameter
+  gets the accumulator's. The result is the start value and what the
+  function returns, so a mask folded over a list of secrets is clean.
+- A function given to a stdlib call gets the data of the other arguments,
+  except at a parameter of type `Request` when no other argument can hold
+  a request: only the HTTP runtime makes one (`App.withRequest onRequest
+  app` does not give the app's data to the request of `onRequest`). A
+  partly applied stdlib function given as an argument gets the data of the
+  call that runs it. No stdlib opaque value holds a request today; the check
+  relies on that.
 - Through a stdlib function partly applied or passed as a value: a `let`
   name or a top-level value bound to one (`run = Db.execRaw db`, then
   `run sql`; `readCsv = Csv.parseStreamFromFile`), or one given to a stdlib
@@ -93,14 +118,19 @@ The environment is not a source. The operator sets it.
   summary it uses grows, so the time grows close to linearly with the
   program.
 - Through a stdlib call the check does not name: its result carries the data
-  of its arguments.
+  of its arguments. One exception: the text of a secret that `String.replace`
+  removes (its first argument, a mask) is not in the result. Request or page
+  data there still is: it chooses what is removed.
 
 What stops a flow:
 
 - **A type that cannot carry text.** A value of type `Int`, `Float`, `Bool`,
-  `Char` or `()`, or a `Maybe`, `List`, `Result`, `Dict`, `Set` or `Task` of
-  those, is clean. So `String.toInt`, `String.length` and a comparison end a
-  flow.
+  `Char` or `()`, a custom type of the project whose constructors hold none
+  of the types that carry text (`type Role = Viewer | Admin`), or a `Maybe`,
+  `List`, `Result`, `Dict`, `Set` or `Task` of those, is clean. So
+  `String.toInt`, `String.length`, a comparison and a lookup of a fixed role
+  end a flow. A stdlib type that hides its data (`Secret`, `Decoder a`)
+  still carries it.
 - **A typed view.** An `Html msg`, an `Element msg` or an `Attribute msg`
   escapes every text it holds. Raw HTML enters a view only through
   `Html.raw`, which is a sink.
@@ -109,10 +139,12 @@ What stops a flow:
   input. So does the result of a Go FFI call.
 - **A sanitiser:** `Path.safeJoin`, `File.resolveWithin`,
   `String.htmlEscape`, `Html.escapeHtml`, `Html.escapeAttr`.
-- **A one-way digest, for a secret only:** `Crypto.sha256`, `sha512`,
-  `hmacSha256`, `hmacSha512`, and the legacy `sha1`, `md5`, `legacySha1`,
-  `legacyMd5`. A digest of a revealed secret in a log is not
-  `sky/secret-in-log`. Request and page data stay untrusted through a
+- **A one-way digest, for a secret only:** `Crypto.sha256`, `sha512`, and
+  the legacy `sha1`, `md5`, `legacySha1`, `legacyMd5`, and the key of
+  `hmacSha256` and `hmacSha512`. A digest of a revealed secret in a log is
+  not `sky/secret-in-log`. The message of an HMAC is not dropped: a MAC
+  under a known key tests the message, so a revealed secret there is still
+  reported. Request and page data stay untrusted through a
   digest. A slice (`String.left`), an encoding or an encryption of a secret
   is still the secret.
 
@@ -307,6 +339,10 @@ whole path. It does not follow:
   above (for example `Audit.verifyFile`);
 - implicit flows (a branch on untrusted data that picks a constant);
 - a URL in an attribute (`Attr.href`) with a `javascript:` scheme.
+- a function inside a container value (`Maybe (a -> b)`, a list of
+  functions) given to a container call: the parts of the data stay apart;
+- a page whose message type is never concrete in the program, when the
+  program has a `Cmd` or a `Sub` of another message type of the project.
 
 For outbound requests, it does not follow:
 

@@ -1971,3 +1971,44 @@ main =
         |> Task.andThen (\_ -> Log.info (unwrapDeep { key = Secret.reveal (Secret.fromEnv "K"), cell = "c" })) -- expect sky/secret-in-log"#);
     check("flattened-part", &src);
 }
+
+/// More than eight parts of one parameter in one value widen to the whole
+/// parameter, somewhere in the value: a later field read still finds the
+/// data of the part it reads.
+#[test]
+fn many_parts_of_a_parameter_keep_the_flow() {
+    let src = cli(r#"type alias Item =
+    { key : String }
+
+
+type alias Bag =
+    { a : Item, b : Item, c : Item, d : Item, e : Item, f : Item, g : Item, h : Item, i : Item }
+
+
+choose : Int -> Bag -> String
+choose n bag =
+    let
+        it =
+            case n of
+                1 -> bag.a
+                2 -> bag.b
+                3 -> bag.c
+                4 -> bag.d
+                5 -> bag.e
+                6 -> bag.f
+                7 -> bag.g
+                8 -> bag.h
+                _ -> bag.i
+    in
+    it.key
+
+
+empty : Item
+empty =
+    { key = "" }
+
+
+main =
+    Log.info (choose 1 { a = { key = Secret.reveal (Secret.fromEnv "K") }, b = empty, c = empty, d = empty, e = empty, f = empty, g = empty, h = empty, i = empty }) -- expect sky/secret-in-log"#);
+    check("many-parts", &src);
+}

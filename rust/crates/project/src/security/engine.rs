@@ -104,6 +104,18 @@ enum Origin {
     Src(usize),
     /// Parameter `i`, the part [`Engine::projs`]`[p]` of it.
     Param(usize, u32),
+    /// The data of part `p` of parameter `i`, somewhere inside the value: a
+    /// part of a tuple or a record that was flattened. A field read does not
+    /// step into it, because the value is no longer that part.
+    Whole(usize, u32),
+}
+
+/// `o` as data somewhere inside a flattened value.
+fn frozen(o: Origin) -> Origin {
+    match o {
+        Origin::Param(i, p) => Origin::Whole(i, p),
+        other => other,
+    }
 }
 
 type Taint = BTreeSet<Origin>;
@@ -138,13 +150,22 @@ impl Val {
         out
     }
 
+    /// The origins of the parts of a tuple or a record are frozen
+    /// ([`Origin::Whole`]): once flattened, a parameter part no longer
+    /// stands for the value itself, so a later field read must not step
+    /// into it (`{ l1 = { l2 = p } }` flattened, then `.l1`, is not `p.l1`).
     fn flat_into(&self, out: &mut Taint) {
         match self {
             Val::Flat(t) => out.extend(t.iter().copied()),
-            Val::Tuple(xs) => xs.iter().for_each(|x| x.flat_into(out)),
+            Val::Tuple(xs) => {
+                let mut inner = Taint::new();
+                xs.iter().for_each(|x| x.flat_into(&mut inner));
+                out.extend(inner.into_iter().map(frozen));
+            }
             Val::Record(fs, rest) => {
-                out.extend(rest.iter().copied());
-                fs.values().for_each(|x| x.flat_into(out));
+                let mut inner: Taint = rest.clone();
+                fs.values().for_each(|x| x.flat_into(&mut inner));
+                out.extend(inner.into_iter().map(frozen));
             }
         }
     }
@@ -291,6 +312,9 @@ pub(crate) struct Engine<'a> {
     request_params: HashMap<DefId, BTreeSet<usize>>,
     /// Constructors the page fills in.
     page_ctors: HashSet<DefId>,
+    /// Each custom type declared in the project: its type variables and the
+    /// payload types of its constructors.
+    unions: Rc<Unions>,
     /// The program has no page (a terminal target): no page sources.
     no_page: bool,
     /// The program refuses private addresses for every request.
@@ -309,6 +333,8 @@ struct Cx<'b> {
     body: &'b Body,
     types: &'b ty::BodyTypes,
     facts: ty::TypeMemo<Facts>,
+    /// The custom types of the project ([`Engine::unions`]).
+    unions: Rc<Unions>,
     env: HashMap<LocalId, Val>,
     letfns: HashMap<LocalId, LetFn>,
     /// The expression each plain `let` binder (or parameter of a local
@@ -331,20 +357,22 @@ struct Cx<'b> {
 
 impl Cx<'_> {
     fn expr_facts(&mut self, e: ExprId) -> Option<Facts> {
-        self.facts.expr(self.types, e, facts_of)
+        let unions = &self.unions;
+        self.facts.expr(self.types, e, |t| facts_of(t, unions))
     }
 
     fn local_carries(&mut self, l: LocalId) -> bool {
+        let unions = &self.unions;
         self.facts
-            .local(self.types, l, facts_of)
+            .local(self.types, l, |t| facts_of(t, unions))
             .is_none_or(|f| f.carries)
     }
 }
 
 /// The facts of a type the analysis reads, computed once per distinct type.
-fn facts_of(t: &Ty) -> Facts {
+fn facts_of(t: &Ty, unions: &Unions) -> Facts {
     Facts {
-        carries: carries(t),
+        carries: carries_in(t, unions, &mut Vec::new()),
         shaped: shaped(t),
         fun: matches!(t, Ty::Fun(..)),
         effect: is_effect(t),
@@ -413,6 +441,7 @@ impl<'a> Engine<'a> {
             summaries: HashMap::new(),
             request_params: HashMap::new(),
             page_ctors: HashSet::new(),
+            unions: Rc::new(union_payloads(db, project)),
             no_page,
             public_egress: false,
             sources: Vec::new(),
@@ -561,6 +590,7 @@ impl<'a> Engine<'a> {
         // `Element msg` and `Attribute msg` the program builds. A program
         // with no page has none.
         let mut page_msgs: HashSet<String> = HashSet::new();
+        let mut open_msgs = false;
         let ids: Vec<DefId> = self.defs.iter().map(|(_, d)| *d).collect();
         if !self.no_page {
             for d in &ids {
@@ -575,11 +605,12 @@ impl<'a> Engine<'a> {
                 });
                 for e in firsts {
                     if let Some(t) = dd.types.expr(e) {
-                        msg_types(&t, &mut page_msgs, 0);
+                        msg_types(&t, &mut page_msgs, &mut open_msgs, 0);
                     }
                 }
             }
         }
+        let page = (page_msgs, open_msgs);
         for d in &ids {
             let Some(dd) = self.data.get(d) else { continue };
             let body = dd.body.clone();
@@ -618,7 +649,7 @@ impl<'a> Engine<'a> {
                             }
                         }
                     }
-                    Expr::Call(..) | Expr::Binop { .. } if !page_msgs.is_empty() => {
+                    Expr::Call(..) | Expr::Binop { .. } if !page.0.is_empty() || page.1 => {
                         let Some((head, args)) = flatten(&body, e) else {
                             continue;
                         };
@@ -627,7 +658,7 @@ impl<'a> Engine<'a> {
                                 self.mark_page_ctors(
                                     &body,
                                     &types,
-                                    &page_msgs,
+                                    &page,
                                     a,
                                     &HashSet::new(),
                                     false,
@@ -665,7 +696,7 @@ impl<'a> Engine<'a> {
     fn page_ctor(
         &self,
         types: &ty::BodyTypes,
-        page_msgs: &HashSet<String>,
+        page_msgs: &(HashSet<String>, bool),
         c: &hir::CtorRef,
         at: ExprId,
     ) -> bool {
@@ -683,7 +714,10 @@ impl<'a> Engine<'a> {
             let next = (**r).clone();
             t = next;
         }
-        matches!(&t, Ty::App(n, _) if page_msgs.contains(n.as_str()))
+        // With no message type known and a view whose message type is open
+        // (unannotated), any constructor of the project may be one.
+        (page_msgs.0.is_empty() && page_msgs.1)
+            || matches!(&t, Ty::App(n, _) if page_msgs.0.contains(n.as_str()))
     }
 
     /// Mark the constructors in `e` that the page fills in: one given
@@ -693,7 +727,7 @@ impl<'a> Engine<'a> {
         &mut self,
         body: &Body,
         types: &ty::BodyTypes,
-        page_msgs: &HashSet<String>,
+        page_msgs: &(HashSet<String>, bool),
         e: ExprId,
         lambda: &HashSet<LocalId>,
         callee: bool,
@@ -760,7 +794,7 @@ impl<'a> Engine<'a> {
     /// The origin of part `seg` of a value of origin `o`.
     fn step(&mut self, o: Origin, seg: &Seg) -> Origin {
         match o {
-            Origin::Src(_) => o,
+            Origin::Src(_) | Origin::Whole(..) => o,
             Origin::Param(i, p) => {
                 let cur = &self.projs[p as usize];
                 if cur.segs.len() >= MAX_PATH {
@@ -873,6 +907,11 @@ impl<'a> Engine<'a> {
                         q.no_secret = true;
                         Some(Origin::Param(*i, self.proj_id(q)))
                     }
+                    Origin::Whole(i, p) => {
+                        let mut q = self.projs[*p as usize].clone();
+                        q.no_secret = true;
+                        Some(Origin::Whole(*i, self.proj_id(q)))
+                    }
                 })
                 .collect()
         };
@@ -924,7 +963,10 @@ impl<'a> Engine<'a> {
     fn subst_taint(&mut self, t: &Taint, args: &[Val]) -> Val {
         // One parameter part keeps the shape of the argument (`f x = x`).
         // Several are text built from them: their shapes do not combine.
-        let params = t.iter().filter(|o| matches!(o, Origin::Param(..))).count();
+        let params = t
+            .iter()
+            .filter(|o| matches!(o, Origin::Param(..) | Origin::Whole(..)))
+            .count();
         let mut out = Val::default();
         let mut srcs = Taint::new();
         for o in t {
@@ -936,6 +978,13 @@ impl<'a> Engine<'a> {
                     if let Some(a) = args.get(*i) {
                         let v = self.resolve(a, *p);
                         let v = if params > 1 { Val::Flat(v.flat()) } else { v };
+                        out = self.join(out, v);
+                    }
+                }
+                Origin::Whole(i, p) => {
+                    if let Some(a) = args.get(*i) {
+                        let v = self.resolve(a, *p);
+                        let v = Val::Flat(v.flat().into_iter().map(frozen).collect());
                         out = self.join(out, v);
                     }
                 }
@@ -964,6 +1013,7 @@ impl<'a> Engine<'a> {
             body,
             types: &types,
             facts: self.facts.remove(&d).unwrap_or_default(),
+            unions: self.unions.clone(),
             env: HashMap::new(),
             letfns: HashMap::new(),
             let_bodies: HashMap::new(),
@@ -1036,6 +1086,8 @@ impl<'a> Engine<'a> {
     fn normalise(&self, t: &mut Taint) {
         let mut by_param: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
         for o in t.iter() {
+            // A frozen part is left as it is: it cannot widen to a part
+            // that a field read steps into.
             if let Origin::Param(i, p) = o {
                 by_param.entry(*i).or_default().push(*p);
             }
@@ -1047,11 +1099,21 @@ impl<'a> Engine<'a> {
             if parts.len() < 2 {
                 continue;
             }
-            if parts.contains(&0) || parts.len() > MAX_PARTS {
+            if parts.contains(&0) {
                 for p in &parts {
                     t.remove(&Origin::Param(i, *p));
                 }
                 t.insert(Origin::Param(i, 0));
+                continue;
+            }
+            // Too many parts: the data of the whole parameter, somewhere in
+            // the value. Not `Param(i, 0)`, which a field read would step
+            // into as if the value were the parameter itself.
+            if parts.len() > MAX_PARTS {
+                for p in &parts {
+                    t.remove(&Origin::Param(i, *p));
+                }
+                t.insert(Origin::Whole(i, 0));
                 continue;
             }
             for q in &parts {
@@ -1457,7 +1519,7 @@ impl<'a> Engine<'a> {
         for ((o, site), via) in &s.sinks {
             let t = match o {
                 Origin::Src(_) => [*o].into_iter().collect(),
-                Origin::Param(i, p) => {
+                Origin::Param(i, p) | Origin::Whole(i, p) => {
                     let Some(a) = args.get(*i) else { continue };
                     self.resolve(a, *p).flat()
                 }
@@ -1505,7 +1567,7 @@ impl<'a> Engine<'a> {
                         self.record(site, *s, via);
                     }
                 }
-                Origin::Param(..) => {
+                Origin::Param(..) | Origin::Whole(..) => {
                     cx.summary
                         .sinks
                         .entry((*o, site.clone()))
@@ -1569,24 +1631,67 @@ impl<'a> Engine<'a> {
     ) -> Val {
         let (module, name) = callee;
         let body = cx.body;
+        if let Some(v) = self.fold_call(cx, (module, name), args) {
+            // A fold that builds an effect is an effect, as below.
+            if cx.expr_facts(e).is_some_and(|f| f.effect) {
+                return Val::default();
+            }
+            return v;
+        }
+        // A container call keeps the shape of its data. Any other stdlib
+        // function may give a part of a record to its function arguments and
+        // return one, so there the data is flat.
+        let keep = catalogue::keeps_shape(module);
         // The value arguments first. A function argument runs with their
         // taint.
         let mut vals: Vec<Option<Val>> = vec![None; args.len()];
         let mut values = Val::default();
+        let mut value_args = Vec::new();
+        // The shape stays only when the check follows each function
+        // argument exactly: a lambda or a project function that takes every
+        // argument the call gives it. A function value (`.inner`, a local
+        // function, a curried lambda) may return any part of its input.
+        let mut exact = true;
         for (i, a) in args.iter().enumerate() {
             if self.is_function_arg(cx, *a) {
                 continue;
             }
             let v = self.eval(cx, *a);
+            if cx.expr_facts(*a).is_none_or(|f| f.fun)
+                && !matches!(body.exprs[*a], Expr::Var(Res::Ctor(_)))
+            {
+                exact = false;
+            }
             values = self.join(values, v.clone());
             vals[i] = Some(v);
+            value_args.push(*a);
         }
+        // A partly applied function gets the data of the call that runs it.
+        for x in extra {
+            values = self.join(values, x.clone());
+        }
+        let given_values = if keep {
+            values.clone()
+        } else {
+            Val::Flat(values.flat())
+        };
+        let mut gives_request: Option<bool> = (!extra.is_empty()).then_some(true);
         let mut results = Val::default();
         for (i, a) in args.iter().enumerate() {
             if vals[i].is_some() {
                 continue;
             }
             let partial = self.partial_stdlib(cx, *a);
+            let arity = match &body.exprs[*a] {
+                _ if partial.is_some() => None,
+                Expr::Lambda { params, .. } => Some(params.len()),
+                Expr::Var(Res::Def(d)) => self.data.get(d).map(|x| x.params),
+                _ => None,
+            };
+            let arrows = cx.types.expr(*a).map(|t| arrows(&t));
+            if !matches!((arity, arrows), (Some(n), Some(k)) if n >= k) {
+                exact = false;
+            }
             let r = match body.exprs[*a].clone() {
                 _ if partial.is_some() => {
                     // A stdlib function partly applied, or passed bare
@@ -1594,10 +1699,17 @@ impl<'a> Engine<'a> {
                     // File.readFile`): it runs with the other arguments'
                     // taint as its missing argument.
                     let (h, m, n, hargs) = partial.expect("checked");
-                    self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[values.clone()])
+                    self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[given_values.clone()])
                 }
                 Expr::Lambda { params, body: b } => {
-                    let given: Vec<Val> = params.iter().map(|_| values.clone()).collect();
+                    let given = self.given_for(
+                        cx,
+                        *a,
+                        params.len(),
+                        &given_values,
+                        &value_args,
+                        &mut gives_request,
+                    );
                     self.eval_lambda(cx, *a, &params, b, &given)
                 }
                 Expr::Var(Res::Def(d)) => {
@@ -1608,7 +1720,14 @@ impl<'a> Engine<'a> {
                         ),
                         None => (0, String::new()),
                     };
-                    let given: Vec<Val> = (0..n.max(1)).map(|_| values.clone()).collect();
+                    let given = self.given_for(
+                        cx,
+                        *a,
+                        n.max(1),
+                        &given_values,
+                        &value_args,
+                        &mut gives_request,
+                    );
                     let range = body.expr_span(*a).map(|s| s.range).unwrap_or((0, 0));
                     self.apply_summary(cx, d, &given, None, range, &label)
                 }
@@ -1692,7 +1811,27 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let out = self.join(values, results);
+        // The arguments whose secret text is not in the result (the text
+        // `String.replace` removes, the key of an HMAC).
+        let mut out = Val::default();
+        let all = vals.len() + extra.len();
+        for i in 0..all {
+            let v = match vals.get(i) {
+                Some(v) => v.clone().unwrap_or_default(),
+                None => extra[i - vals.len()].clone(),
+            };
+            let free = i < args.len()
+                && self
+                    .cat
+                    .secret_free_args
+                    .iter()
+                    .any(|(m, n, at)| *at == i && catalogue::same(module, name, m, n));
+            let v = if free { self.no_secret(&v) } else { v };
+            out = self.join(out, v);
+        }
+        if !(keep && exact) {
+            out = Val::Flat(out.flat());
+        }
         if self
             .cat
             .digests
@@ -1702,6 +1841,105 @@ impl<'a> Engine<'a> {
             return self.no_secret(&out);
         }
         out
+    }
+
+    /// What a function argument `a` of a stdlib call gets for each of its
+    /// `n` parameters: the value arguments' data, except at a parameter of
+    /// type `Request`, which only the HTTP runtime fills in, when no value
+    /// argument can hold a request (`App.withRequest onRequest app`).
+    fn given_for(
+        &mut self,
+        cx: &mut Cx,
+        a: ExprId,
+        n: usize,
+        values: &Val,
+        value_args: &[ExprId],
+        gives_request: &mut Option<bool>,
+    ) -> Vec<Val> {
+        let mut fresh = cx
+            .types
+            .expr(a)
+            .map(|t| request_positions(&t))
+            .unwrap_or_default();
+        if !fresh.is_empty() {
+            let holds = *gives_request.get_or_insert_with(|| {
+                value_args.iter().any(|x| {
+                    cx.types
+                        .expr(*x)
+                        .is_none_or(|t| holds_request(&t, &self.unions, &mut Vec::new()))
+                })
+            });
+            if holds {
+                fresh.clear();
+            }
+        }
+        (0..n)
+            .map(|i| {
+                if fresh.contains(&i) {
+                    Val::default()
+                } else {
+                    values.clone()
+                }
+            })
+            .collect()
+    }
+
+    /// `List.foldl f init xs` and the other folds, with `f` a lambda or a
+    /// project function of the fold's arity: `f` runs with the collection's
+    /// data at its element parameters and the accumulator's at its last one,
+    /// until the accumulator stops growing. The result is the accumulator:
+    /// `init` and what `f` returns. `None` for any other call.
+    fn fold_call(&mut self, cx: &mut Cx, callee: (&str, &str), args: &[ExprId]) -> Option<Val> {
+        let (module, name) = callee;
+        let want = catalogue::FOLDS
+            .iter()
+            .find(|(m, n, _)| catalogue::same(module, name, m, n))
+            .map(|(_, _, k)| *k)?;
+        if args.len() != 3 {
+            return None;
+        }
+        let body = cx.body;
+        let f = args[0];
+        let arity = match &body.exprs[f] {
+            Expr::Lambda { params, .. } => params.len(),
+            Expr::Var(Res::Def(d)) if self.data.contains_key(d) => self.data[d].params,
+            _ => return None,
+        };
+        // A function of another arity (`\s -> String.append s`, a curried
+        // helper) takes the default rule.
+        if arity != want {
+            return None;
+        }
+        let init = self.eval(cx, args[1]);
+        let coll = self.eval(cx, args[2]);
+        let elem = Val::Flat(coll.flat());
+        let mut acc = init.clone();
+        for _ in 0..MAX_VISITS {
+            let mut given: Vec<Val> = (0..arity - 1).map(|_| elem.clone()).collect();
+            given.push(acc.clone());
+            let r = match body.exprs[f].clone() {
+                Expr::Lambda { params, body: b } => self.eval_lambda(cx, f, &params, b, &given),
+                Expr::Var(Res::Def(d)) => {
+                    let label = self
+                        .db
+                        .def_loc(d)
+                        .map(|l| format!("{}.{}", self.db.module_name(l.module), l.name.as_str()))
+                        .unwrap_or_default();
+                    let range = body.expr_span(f).map(|s| s.range).unwrap_or((0, 0));
+                    self.apply_summary(cx, d, &given, None, range, &label)
+                }
+                _ => return None,
+            };
+            let next = self.join(acc.clone(), r);
+            let next = self.normal(next.capped());
+            if next == acc {
+                return Some(acc);
+            }
+            acc = next;
+        }
+        // Still growing at the limit: all the data, with no shape.
+        let all = self.join(acc, coll);
+        Some(Val::Flat(all.flat()))
     }
 
     /// An argument that is a function: a lambda, or a project definition
@@ -2033,27 +2271,42 @@ impl<'a> Engine<'a> {
 
 /// The message types of the page in `t`: `msg` of an `Html msg`, an
 /// `Element msg` or an `Attribute msg`.
-fn msg_types(t: &Ty, out: &mut HashSet<String>, depth: usize) {
+/// A `Cmd msg` or a `Sub msg` names the same message type: the update takes
+/// it with the page's messages, and it shows where an unannotated view keeps
+/// `msg` open. A view whose message type is still a type variable marks
+/// `open` true.
+fn msg_types(t: &Ty, out: &mut HashSet<String>, open: &mut bool, depth: usize) {
     if depth > 16 {
         return;
     }
     match t {
         Ty::App(n, args) => {
-            if matches!(last(n.as_str()), "Html" | "Element" | "Attribute") {
+            if matches!(last(n.as_str()), "Cmd" | "Sub") {
                 if let Some(Ty::App(m, _)) = args.first() {
                     out.insert(m.as_str().to_string());
                 }
             }
+            if matches!(last(n.as_str()), "Html" | "Element" | "Attribute") {
+                match args.first() {
+                    Some(Ty::App(m, _)) => {
+                        out.insert(m.as_str().to_string());
+                    }
+                    Some(Ty::Var(_)) => *open = true,
+                    _ => {}
+                }
+            }
             for a in args {
-                msg_types(a, out, depth + 1);
+                msg_types(a, out, open, depth + 1);
             }
         }
         Ty::Fun(a, b) => {
-            msg_types(a, out, depth + 1);
-            msg_types(b, out, depth + 1);
+            msg_types(a, out, open, depth + 1);
+            msg_types(b, out, open, depth + 1);
         }
-        Ty::Record(fs, _) => fs.iter().for_each(|(_, x)| msg_types(x, out, depth + 1)),
-        Ty::Tuple(xs) => xs.iter().for_each(|x| msg_types(x, out, depth + 1)),
+        Ty::Record(fs, _) => fs
+            .iter()
+            .for_each(|(_, x)| msg_types(x, out, open, depth + 1)),
+        Ty::Tuple(xs) => xs.iter().for_each(|x| msg_types(x, out, open, depth + 1)),
         _ => {}
     }
 }
@@ -2220,10 +2473,101 @@ fn last(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
-/// Whether a value of type `t` can carry text.
-pub(super) fn carries(t: &Ty) -> bool {
+/// Each custom type declared in the project, by its qualified name: its
+/// type arguments as declared (`Pair a`: `[a]`) and the payload types of its
+/// constructors.
+type Unions = HashMap<String, (Vec<Ty>, Vec<Ty>)>;
+
+/// The [`Unions`] of the modules of `project`. A stdlib type is left out:
+/// many are opaque (`type Secret = Secret_OPAQUE`), with a constructor that
+/// shows none of the data they hold. A bare name could meet a stdlib type of
+/// the same name, so only a qualified one (`Main.Role`) is kept.
+fn union_payloads(db: &dyn TyDb, project: &[ModuleId]) -> Unions {
+    let world = db.type_world();
+    let mut out: Unions = HashMap::new();
+    for (def, scheme) in world.ctors_by_def().iter() {
+        if !db
+            .def_loc(*def)
+            .is_some_and(|l| project.contains(&l.module))
+        {
+            continue;
+        }
+        let ty = scheme.to_ty();
+        let mut t = &ty;
+        let mut payload: Vec<Ty> = Vec::new();
+        while let Ty::Fun(a, b) = t {
+            payload.push((**a).clone());
+            t = b;
+        }
+        if let Ty::App(name, vars) = t {
+            if !name.as_str().contains('.') {
+                continue;
+            }
+            let entry = out
+                .entry(name.as_str().to_string())
+                .or_insert_with(|| (vars.clone(), Vec::new()));
+            entry.1.extend(payload);
+        }
+    }
+    out
+}
+
+/// `t` with each type variable of `vars` replaced by the type at the same
+/// position of `args`.
+fn subst_ty(t: &Ty, vars: &[Ty], args: &[Ty]) -> Ty {
+    base::ensure_stack(|| match t {
+        Ty::Var(_) => vars
+            .iter()
+            .position(|v| v == t)
+            .and_then(|i| args.get(i))
+            .cloned()
+            .unwrap_or_else(|| t.clone()),
+        Ty::Fun(a, b) => Ty::Fun(
+            Box::new(subst_ty(a, vars, args)),
+            Box::new(subst_ty(b, vars, args)),
+        ),
+        Ty::App(n, xs) => Ty::App(
+            n.clone(),
+            xs.iter().map(|x| subst_ty(x, vars, args)).collect(),
+        ),
+        Ty::Record(fs, row) => Ty::Record(
+            fs.iter()
+                .map(|(n, x)| (n.clone(), subst_ty(x, vars, args)))
+                .collect(),
+            row.clone(),
+        ),
+        Ty::Tuple(xs) => Ty::Tuple(xs.iter().map(|x| subst_ty(x, vars, args)).collect()),
+        Ty::Unit => Ty::Unit,
+        Ty::Error => Ty::Error,
+    })
+}
+
+/// Whether a value of type `t` can carry text. A custom type of the project
+/// carries text when a payload of one of its constructors does (`type Role =
+/// Viewer | Admin` does not); it is read before the names below, so a
+/// project type named `Attribute` is judged by its own constructors. Any
+/// other type not named here (a stdlib or kernel type, opaque or not)
+/// carries text. The same type again on the walk adds nothing (a regular
+/// recursion); the same type at other arguments (a nested recursion) stops
+/// the walk and carries.
+fn carries_in(t: &Ty, unions: &Unions, seen: &mut Vec<Ty>) -> bool {
     base::ensure_stack(|| match t {
         Ty::Unit => false,
+        Ty::App(n, args) if unions.contains_key(n.as_str()) => {
+            if seen.contains(t) {
+                return false;
+            }
+            if seen.iter().any(|x| matches!(x, Ty::App(m, _) if m == n)) {
+                return true;
+            }
+            let (vars, payload) = &unions[n.as_str()];
+            seen.push(t.clone());
+            let r = payload
+                .iter()
+                .any(|p| carries_in(&subst_ty(p, vars, args), unions, seen));
+            seen.pop();
+            r
+        }
         Ty::App(n, args) => match last(n.as_str()) {
             "Int" | "Float" | "Bool" | "Char" | "Order" | "Error" | "Never" => false,
             // Typed views escape every text they hold. Raw HTML enters only
@@ -2231,14 +2575,66 @@ pub(super) fn carries(t: &Ty) -> bool {
             "Html" | "Element" | "Attribute" => false,
             "String" => true,
             "Maybe" | "List" | "Result" | "Dict" | "Set" | "Array" | "Task" => {
-                args.iter().any(carries)
+                args.iter().any(|a| carries_in(a, unions, seen))
             }
             _ => true,
         },
-        Ty::Record(fields, _) => fields.iter().any(|(_, t)| carries(t)),
-        Ty::Tuple(xs) => xs.iter().any(carries),
+        Ty::Record(fields, _) => fields.iter().any(|(_, t)| carries_in(t, unions, seen)),
+        Ty::Tuple(xs) => xs.iter().any(|x| carries_in(x, unions, seen)),
         Ty::Fun(..) | Ty::Var(_) | Ty::Error => true,
     })
+}
+
+/// Whether a value of type `t` can hold a request record: in a type
+/// argument, a field, a tuple, a function or the payload of a custom type of
+/// the project. A type variable at the call cannot: the callee is generic in
+/// it, so it cannot give a value of it to a parameter of type `Request`. No
+/// stdlib opaque type holds a request today; a new one that does must be
+/// named here.
+fn holds_request(t: &Ty, unions: &Unions, seen: &mut Vec<Ty>) -> bool {
+    base::ensure_stack(|| {
+        if is_request(t) {
+            return true;
+        }
+        match t {
+            Ty::Var(_) | Ty::Unit => false,
+            Ty::Error => true,
+            Ty::App(n, xs) => {
+                if xs.iter().any(|x| holds_request(x, unions, seen)) {
+                    return true;
+                }
+                if seen.iter().any(|x| matches!(x, Ty::App(m, _) if m == n)) {
+                    return !seen.contains(t);
+                }
+                match unions.get(n.as_str()) {
+                    Some((vars, payload)) => {
+                        seen.push(t.clone());
+                        let r = payload
+                            .iter()
+                            .any(|p| holds_request(&subst_ty(p, vars, xs), unions, seen));
+                        seen.pop();
+                        r
+                    }
+                    None => false,
+                }
+            }
+            Ty::Tuple(xs) => xs.iter().any(|x| holds_request(x, unions, seen)),
+            Ty::Record(fs, _) => fs.iter().any(|(_, x)| holds_request(x, unions, seen)),
+            Ty::Fun(a, b) => holds_request(a, unions, seen) || holds_request(b, unions, seen),
+        }
+    })
+}
+
+/// The number of arguments a function of type `t` takes before it returns
+/// a value that is not a function.
+fn arrows(t: &Ty) -> usize {
+    let mut n = 0;
+    let mut t = t;
+    while let Ty::Fun(_, b) = t {
+        n += 1;
+        t = b;
+    }
+    n
 }
 
 /// A stdlib effect: `Task …`, `Cmd …` or `Sub …`.

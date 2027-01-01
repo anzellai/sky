@@ -79,16 +79,25 @@ False findings that remain:
 
 ## Design
 
-1. Open message types. `msg_types` also records when a view type has a type
-   variable as its message (`open`). With `open`, `page_ctor` accepts any
-   constructor of the project. Stdlib constructors stay excluded, and a
-   program with no page still has none.
+1. Message types from commands too. `msg_types` also reads the message type
+   of every `Cmd msg` and `Sub msg` the program builds: the update takes
+   those with the page's messages, and an update's `Cmd.perform ... Saved`
+   names the type where an unannotated view keeps `msg` open. It also
+   records when a view type has a type variable as its message (`open`).
+   Only when no message type is found anywhere and a view is open does
+   `page_ctor` accept any constructor of the project. Stdlib constructors
+   stay excluded, and a program with no page still has none. (A first form,
+   "any project constructor whenever a view is open", made a false page
+   source in the platform app: an i18n argument constructor.)
 2. Frozen parts. A new origin `Whole(i, p)`: the data of part `p` of
    parameter `i`, somewhere inside the value. `flat_into` freezes every
    parameter origin that comes from inside a tuple or a record part.
    `step` leaves a `Whole` as it is. At a call, a `Whole` resolves to the
    argument's part, flattened and frozen again. `normalise` does not merge a
-   `Whole` into a `Param`. Sinks read it like a `Param`.
+   `Whole` into a `Param`, and it widens more than `MAX_PARTS` parts of one
+   parameter to `Whole(i, 0)`, not `Param(i, 0)` (a field read would step
+   into that as if the value were the parameter). Sinks read a `Whole` like
+   a `Param`.
 3. Shapes at stdlib calls. A call keeps the shape of its data only when its
    module is a container module (`Task`, `Maybe`, `Result`, `List`,
    `Array`, `Dict`, `Set`, `Tuple`, and the bind line), and each function
@@ -136,6 +145,11 @@ False findings that remain:
 
 ## Risks and rollback
 
+- Known gaps that stay (main has them too), recorded in the docs: a
+  function inside a container value (`Maybe (a -> b)`) does not clear the
+  shape; a page whose message type is never concrete, in a program with a
+  `Cmd` of another project type, is not followed; a stdlib opaque type that
+  held a `Request` would pass decision 8 (none does today).
 - Missed flows. Decisions 1 to 4 only add data (more origins, or origins
   that no longer narrow). Decisions 5 to 8 remove data, each with a
   true-positive case in its test: a payload that holds text and an opaque
@@ -167,6 +181,7 @@ tests:
 - `an_enumeration_does_not_carry_text` (7)
 - `a_fold_follows_the_element_and_the_accumulator` (9)
 - `a_request_callback_does_not_take_the_app_taint` (10)
+- `many_parts_of_a_parameter_keep_the_flow` (2, the `MAX_PARTS` widening)
 - `a_parameter_deeper_than_the_path_cap_keeps_the_flow` (a guard that
   passes on main and stays green)
 
@@ -174,22 +189,24 @@ tests:
 
 - `cd rust && cargo test -p project` and `cargo test -p sky --test
   check_security_flow` pass.
-- The nine new defect tests (all of the list but the guard) fail with
+- The ten new defect tests (all of the list but the guard) fail with
   main's `rust/crates/project/src` and pass with the branch's: after the
   commit, `git checkout origin/main -- rust/crates/project/src`, run
   `cargo test -p project --test security_rules`, then
   `git checkout HEAD -- rust/crates/project/src`. The run is recorded.
 - `cargo fmt --all -- --check`; `cargo clippy -p project --no-deps
-  --all-targets` has no warning in the security files.
+  --all-targets 2>&1 | grep -c "src/security/\|tests/security_"` prints 0.
 - `python3 -I piv.pyz validate` passes.
 - Every check of the pull request is green at its head (`gh pr checks
   570`), and the release workflow dispatched on the branch is green for the
   same head.
 - With a release build of the branch head and of main, on `git archive`
   copies: the #564 repro has 0 findings; no app (cn-scan, hive-poc,
-  hive-portal, pearl, attest at 431a151 after `sky install`) has a finding
-  (file, line, rule) that main does not have, or each new one is reviewed
-  and recorded as a true flow; the platform app takes at most 1.5 times
+  hive-portal and its CLI, pearl, the engineering-standards repository,
+  attest at 431a151 after `sky install`) has a finding (file, line, rule)
+  that main does not have, or each new one is in a table in the progress
+  log (file, line, rule, why it is a true flow); the hive-team-kit holds no
+  Sky program, so it is not measured; the platform app takes at most 1.5 times
   main's time and less than 4 GB. The numbers go in the progress log, with
   the binary's commit.
 
@@ -197,3 +214,8 @@ tests:
 
 - 2027-01-01: cycle 2 planned on main 1a456b32d. The branch was rebuilt from
   main; the cycle-1 commits are replaced.
+- 2027-01-01: design review cycle 2 round 1: CHANGES (one blocker: the
+  `MAX_PARTS` widening to `Param(i, 0)` loses a flow). Fixed with
+  `Whole(i, 0)` and `many_parts_of_a_parameter_keep_the_flow`, which fails
+  without the fix. Decision 1 changed during the round after a downstream
+  false page source; the plan now states the new rule.
