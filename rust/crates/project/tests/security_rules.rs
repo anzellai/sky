@@ -1569,7 +1569,8 @@ handle db req =
         t = Secret.fromEnv "T"
     in
     logDigest t
-        |> Task.andThen (\_ -> Log.info (digestOf (Secret.reveal t)))
+        -- A MAC under a known key tests the message: a secret there stays one.
+        |> Task.andThen (\_ -> Log.info (digestOf (Secret.reveal t))) -- expect sky/secret-in-log
         |> Task.andThen (\_ -> Log.info (String.left 4 (Secret.reveal t))) -- expect sky/secret-in-log
         |> Task.andThen (\_ -> Db.execRaw db (Crypto.sha256 req.body)) -- expect sky/sql-injection
         |> Task.map (\_ -> Server.text "ok")"#,
@@ -1618,4 +1619,355 @@ handle db req =
         |> Task.map Server.text"#,
     );
     check("interpreter-argv", &src);
+}
+
+// ── Precision after v0.35.8 (PR #570): flows the analyser still got wrong ──
+
+/// A CLI program with the module header of the flow tests below.
+fn cli(body: &str) -> String {
+    format!(
+        "{HEADER}import Sky.Core.Crypto as Crypto\nimport Sky.Core.System as System\nimport Sky.Core.Json.Decode as Decode\n\n\n{body}\n"
+    )
+}
+
+/// A custom type whose constructors hold no text cannot carry text.
+#[test]
+fn an_enumeration_does_not_carry_text() {
+    let src = server(
+        r#"type Role
+    = Viewer
+    | Admin
+
+
+roleOf : String -> Maybe Role
+roleOf s =
+    Dict.get s (Dict.fromList [ ( "admin", Admin ), ( "viewer", Viewer ) ])
+
+
+type Named
+    = Named String
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        dir =
+            roleOf req.body
+                |> Maybe.map (\r -> if r == Admin then "/srv/a" else "/srv/v")
+                |> Maybe.withDefault "/srv/v"
+        named =
+            Just (Named req.body)
+                |> Maybe.map (\_ -> "/srv/n")
+                |> Maybe.withDefault "/srv/n"
+    in
+    File.readFile dir
+        |> Task.andThen (\_ -> File.readFile named) -- expect sky/path-traversal
+        |> Task.map (\_ -> Server.text "ok")"#,
+    );
+    check("enum", &src);
+}
+
+/// A secret used as the search text of `String.replace` (a mask), or as the
+/// key of an HMAC, is not in the result. As the replacement, or as the
+/// message of an HMAC, it is.
+#[test]
+fn a_mask_and_an_hmac_key_do_not_reveal_the_secret() {
+    let src = cli(r#"key : Secret.Secret
+key =
+    Secret.fromEnv "KEY"
+
+
+mask : String -> String
+mask text =
+    String.replace (Secret.reveal key) "***" text
+
+
+main =
+    Log.info (mask (System.getenvOr "OUT" ""))
+        |> Task.andThen (\_ -> Log.info ("person " ++ Crypto.hmacSha256 (Secret.reveal key) "p1"))
+        |> Task.andThen (\_ -> Log.info ("sig " ++ Crypto.hmacSha512 (Secret.reveal key) "p1"))
+        |> Task.andThen (\_ -> Log.info (String.replace "x" (Secret.reveal key) "axb")) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Log.info (Crypto.hmacSha256 "k" (Secret.reveal key))) -- expect sky/secret-in-log"#);
+    check("mask-hmac", &src);
+}
+
+/// The request parameter of a function given to `App.withRequest` is the
+/// request the HTTP runtime makes. It does not take the taint of the app
+/// value (here a revealed secret in the model of `init`). The model
+/// parameter still does.
+#[test]
+fn a_request_callback_does_not_take_the_app_taint() {
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.Secret as Secret
+import Sky.Core.Error exposing (Error)
+import Sky.Http.Server exposing (Request)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Log as Log
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type alias Model =
+    { tok : String, host : String }
+
+
+type Msg
+    = Noop
+
+
+init _ =
+    ( { tok = Secret.reveal (Secret.fromEnv "TOKEN"), host = "" }, Cmd.none )
+
+
+update msg model =
+    ( model, Cmd.none )
+
+
+view model =
+    Ui.text "hi"
+
+
+onRequest : Request -> Model -> ( Model, Cmd Msg )
+onRequest req model =
+    ( { model | host = req.host }
+    , Cmd.batch
+        [ Cmd.perform (Log.info ("host " ++ req.host)) (\_ -> Noop)
+        , Cmd.perform (Log.info ("tok " ++ model.tok)) (\_ -> Noop) -- expect sky/secret-in-log
+        ]
+    )
+
+
+main =
+    App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none }
+        |> App.withRequest onRequest
+        |> App.run
+"#;
+    check("request-callback", src);
+}
+
+/// A fold masks each secret of a list in a text: the list reaches the
+/// result only through the function, as the element. A fold that appends
+/// the element is still found.
+#[test]
+fn a_fold_follows_the_element_and_the_accumulator() {
+    let src = cli(r#"mask : List String -> String -> String
+mask secrets text =
+    List.foldl
+        (\s acc ->
+            if s == "" then
+                acc
+
+            else
+                String.replace s "***" acc
+        )
+        text
+        secrets
+
+
+join : List String -> String
+join xs =
+    List.foldl (\x acc -> acc ++ x) "" xs
+
+
+main =
+    Log.info (mask [ Secret.reveal (Secret.fromEnv "KEY") ] (System.getenvOr "OUT" ""))
+        |> Task.andThen (\_ -> Log.info (join [ Secret.reveal (Secret.fromEnv "KEY") ])) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Log.info (List.foldl String.append "" [ Secret.reveal (Secret.fromEnv "KEY") ])) -- expect sky/secret-in-log"#);
+    check("fold", &src);
+}
+
+/// The forms of page handlers that go through helpers: a helper that maps a
+/// lambda over the handlers it gets, a builder that returns a handler in a
+/// record, and a wrapper that returns a function.
+#[test]
+fn page_constructors_through_helpers() {
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.File as File
+import Sky.Core.String as String
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type Msg
+    = SetA String
+    | SetB String
+    | SetC String
+    | Saved (Result Error ())
+
+
+init _ =
+    ( { a = "" }, Cmd.none )
+
+
+update msg model =
+    case msg of
+        SetA p ->
+            ( model, Cmd.perform (File.writeFile p "x") Saved ) -- expect sky/path-traversal
+
+        SetB p ->
+            ( model, Cmd.perform (File.writeFile p "x") Saved ) -- expect sky/path-traversal
+
+        SetC p ->
+            ( model, Cmd.perform (File.writeFile p "x") Saved ) -- expect sky/path-traversal
+
+        Saved _ ->
+            ( model, Cmd.none )
+
+
+tabs items =
+    List.map (\( l, toMsg ) -> Ui.input [ Ui.onInput toMsg ]) items
+
+
+field l m =
+    { label = l, msg = m }
+
+
+viewField f =
+    Ui.input [ Ui.onInput f.msg ]
+
+
+withTrim f s =
+    f (String.trim s)
+
+
+view model =
+    Ui.column []
+        (tabs [ ( "A", SetA ) ]
+            ++ List.map viewField [ field "B" SetB ]
+            ++ [ Ui.input [ Ui.onInput (withTrim SetC) ] ]
+        )
+
+
+main =
+    App.run (App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none })
+"#;
+    check("page-helpers", src);
+}
+
+/// A partly applied stdlib function given as an argument runs with the data
+/// of the call, also at a request parameter.
+#[test]
+fn a_partly_applied_function_gets_the_data_of_the_call() {
+    let src = server(
+        r#"handle : Db -> Handler
+handle db req =
+    let
+        logs = List.map (List.map (\r -> Log.info r.host)) [ [ { req | host = Secret.reveal (Secret.fromEnv "KEY") } ] ] -- expect sky/secret-in-log
+    in
+    Task.succeed (Server.text "ok")"#,
+    );
+    check("partial-request", &src);
+}
+
+/// A nested recursive custom type ends, and it carries the text it holds.
+/// A custom type of the project named like a stdlib type is judged by its
+/// own constructors.
+#[test]
+fn nested_recursive_and_shadowing_custom_types() {
+    let src = server(
+        r#"type Nest a
+    = Nil
+    | Cons a (Nest (Maybe a))
+
+
+type Attribute
+    = Attribute String
+
+
+nestOf : String -> Nest Int
+nestOf s =
+    Dict.get s (Dict.fromList [ ( "a", Nil ) ]) |> Maybe.withDefault Nil
+
+
+errOf : String -> Attribute
+errOf s =
+    Dict.get s (Dict.fromList [ ( "a", Attribute "x" ) ]) |> Maybe.withDefault (Attribute "y")
+
+
+handle : Db -> Handler
+handle db req =
+    let
+        p = Just (nestOf req.body) |> Maybe.map (\_ -> "/srv/n") |> Maybe.withDefault "/srv/n"
+        q = Just (errOf req.body) |> Maybe.map (\_ -> "/srv/e") |> Maybe.withDefault "/srv/e"
+    in
+    File.readFile p -- expect sky/path-traversal
+        |> Task.andThen (\_ -> File.readFile q) -- expect sky/path-traversal
+        |> Task.map (\_ -> Server.text "ok")"#,
+    );
+    check("nested-types", &src);
+}
+
+/// A curried function given to a container call returns a function the
+/// check does not follow, which can move a field: the data is still found
+/// where it is read.
+#[test]
+fn a_curried_function_through_a_container_keeps_the_flow() {
+    let src = cli(r#"type alias Rec =
+    { key : String, note : String }
+
+
+rec : Rec
+rec =
+    { key = Secret.reveal (Secret.fromEnv "KEY"), note = "" }
+
+
+setNote : Rec -> Rec -> Rec
+setNote a =
+    \b -> { b | note = b.key }
+
+
+main =
+    Log.info (List.foldl (\x -> \acc -> { acc | note = acc.key }) rec [ 1 ]).note -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Log.info (List.map2 (\x -> \y -> { y | note = y.key }) [ 1 ] [ rec ] |> List.map (\e -> e.note) |> String.join ",")) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Log.info (List.map2 setNote [ rec ] [ rec ] |> List.map (\e -> e.note) |> String.join ",")) -- expect sky/secret-in-log"#);
+    check("curried", &src);
+}
+
+/// A parameter put deeper than the path cap, through a function summary,
+/// is still found where its field is read.
+#[test]
+fn a_parameter_deeper_than_the_path_cap_keeps_the_flow() {
+    let src = cli(r#"wrapDeep p =
+    { l1 = { l2 = { l3 = { l4 = p } } } }
+
+
+unwrap q =
+    (wrapDeep q).l1.l2.l3.l4.key
+
+
+main =
+    Log.info (unwrap { key = Secret.reveal (Secret.fromEnv "KEY"), cell = "c" }) -- expect sky/secret-in-log"#);
+    check("deep-param", &src);
+}
+
+/// A parameter nested deeper than the shape cap, or inside a record that is
+/// flattened (a list element), is still found where its field is read.
+#[test]
+fn a_flattened_part_of_a_parameter_keeps_the_flow() {
+    let src = cli(r#"inList p =
+    List.map (\r -> r.a.key) [ { a = p } ]
+
+
+deep p =
+    { l1 = { l2 = { l3 = { l4 = { l5 = p } } } } }
+
+
+unwrapDeep q =
+    (deep q).l1.l2.l3.l4.l5.key
+
+
+main =
+    Log.info (String.join "," (inList { key = Secret.reveal (Secret.fromEnv "K"), cell = "c" })) -- expect sky/secret-in-log
+        |> Task.andThen (\_ -> Log.info (unwrapDeep { key = Secret.reveal (Secret.fromEnv "K"), cell = "c" })) -- expect sky/secret-in-log"#);
+    check("flattened-part", &src);
 }
