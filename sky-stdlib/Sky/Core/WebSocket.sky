@@ -84,6 +84,8 @@ module Sky.Core.WebSocket exposing
     , withPingInterval
     , connect
     , connectWith
+    , connectAtOrigin
+    , connectAtOriginWith
     , send
     , sendBinary
     , close
@@ -100,6 +102,7 @@ module Sky.Core.WebSocket exposing
 import Sky.Ffi as Ffi
 import Sky.Core.Error exposing (Error)
 import Sky.Core.Task as Task
+import Sky.Core.Http.Origin exposing (Origin)
 
 -- | Opaque handle to an open WebSocket.  The wrapped `Int` is the
 -- runtime's per-socket id; user code treats it as opaque.
@@ -196,6 +199,47 @@ connectWithRaw =
 connectWith : WebSocketCfg -> Task Error WebSocket
 connectWith cfg =
     Task.map WebSocket (connectWithRaw cfg)
+
+
+-- | Internal — direct kernel alias for `connectAtOrigin`.
+connectAtOriginRaw : Origin -> List String -> Task Error Int
+connectAtOriginRaw =
+    Ffi.kernel "WebSocket_connectAtOrigin"
+
+
+-- | `connectAtOrigin origin segments` — open a WebSocket to `origin`
+-- (an `Origin`, usually from `Origin.fromEnv`) and the path `segments`, each
+-- percent-encoded, as `Http.atOrigin` builds a request (v0.35.8). An
+-- `https://` origin dials `wss://`, an `http://` origin `ws://`. The socket
+-- is refused when a segment is `"."` or `".."`, when the origin is not
+-- valid, and when the handshake is redirected to another origin. Strict mode
+-- (`App.withOriginsOnly`) allows only this form.
+--
+--     feedOrigin = Origin.fromEnv "FEED_ORIGIN"
+--
+--     WebSocket.connectAtOrigin feedOrigin [ "v1", "stream" ]
+connectAtOrigin : Origin -> List String -> Task Error WebSocket
+connectAtOrigin origin segments =
+    Task.map WebSocket (connectAtOriginRaw origin segments)
+
+
+-- | Internal — direct kernel alias for `connectAtOriginWith`.
+connectAtOriginWithRaw : Origin -> List String -> WebSocketCfg -> Task Error Int
+connectAtOriginWithRaw =
+    Ffi.kernel "WebSocket_connectAtOriginWith"
+
+
+-- | `connectAtOriginWith origin segments cfg` — `connectAtOrigin` with the
+-- headers, timeout and ping interval of `cfg`. The URL comes from the origin
+-- and the segments; `cfg`'s url is not used. A header that a proxy reads to
+-- choose the destination (`X-Forwarded-Host`, `Forwarded`, …) is refused.
+--
+--     WebSocket.defaultCfg ""
+--         |> WebSocket.withHeaders [ ( "Authorization", "Bearer …" ) ]
+--         |> WebSocket.connectAtOriginWith feedOrigin [ "v1", "stream" ]
+connectAtOriginWith : Origin -> List String -> WebSocketCfg -> Task Error WebSocket
+connectAtOriginWith origin segments cfg =
+    Task.map WebSocket (connectAtOriginWithRaw origin segments cfg)
 
 
 -- | Internal — direct kernel alias.

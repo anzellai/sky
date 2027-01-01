@@ -46,7 +46,8 @@ repository (examples, apps, the stdlib, templates). Run `sky check` and
 `security_corpus` test (`rust/crates/project/tests/security_corpus.rs`)
 holds every example and app of the repository to zero findings. Write a new
 outbound request with `Http.atOrigin` from an `Origin`, never from request
-data. Never merge with an open finding.
+data (`App.withOriginsOnly` refuses any other, v0.35.8). Never merge with an
+open finding.
 
 ### Private context — the `.private.md` convention (INVIOLABLE)
 

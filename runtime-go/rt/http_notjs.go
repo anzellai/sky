@@ -31,14 +31,23 @@ func Http_get(url any) any {
 		if r := httpDeadlineRefusal("Http.get", 0); r != nil {
 			return r
 		}
+		// Strict mode (App.withOriginsOnly): a plain URL is refused.
+		if err := egressStrictRefusalOf(egressPolicy{}, u); err != nil {
+			return egressRefusalErr("Http.get", err)
+		}
 		return WithHTTPClientSpan("GET", u, func() any {
+			StackGuard()
+
 			req, err := http.NewRequest("GET", u, nil)
 			if err != nil {
 				return Err[any, any](ErrNetwork("http.get: " + redactURLError(err, u)))
 			}
 			// Carry the current trace context + inject W3C traceparent
 			// so the downstream service nests under this client span.
-			req = req.WithContext(CurrentTraceContext())
+			// A latest-wins RPC (App.withLatestRpc) stops when superseded.
+			sctx, scancel := spaWithSupersede(CurrentTraceContext(), func() {})
+			defer scancel()
+			req = req.WithContext(sctx)
 			InjectTraceHeaders(req)
 			resp, err := skyHTTPClient().Do(req)
 			if err != nil {
@@ -78,13 +87,21 @@ func Http_post(url any, body any) any {
 		if r := httpDeadlineRefusal("Http.post", 0); r != nil {
 			return r
 		}
+		if err := egressStrictRefusalOf(egressPolicy{}, u); err != nil {
+			return egressRefusalErr("Http.post", err)
+		}
 		return WithHTTPClientSpan("POST", u, func() any {
+			StackGuard()
+
 			req, err := http.NewRequest("POST", u, strings.NewReader(b))
 			if err != nil {
 				return Err[any, any](ErrNetwork("http.post: " + redactURLError(err, u)))
 			}
 			req.Header.Set("Content-Type", "application/json")
-			req = req.WithContext(CurrentTraceContext())
+			// A latest-wins RPC (App.withLatestRpc) stops when superseded.
+			sctx, scancel := spaWithSupersede(CurrentTraceContext(), func() {})
+			defer scancel()
+			req = req.WithContext(sctx)
 			InjectTraceHeaders(req)
 			resp, err := skyHTTPClient().Do(req)
 			if err != nil {

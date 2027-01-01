@@ -1036,12 +1036,6 @@
           "examples/00-standard-libs"
         ]
       },
-      "Sky.Core.Http.Origin": {
-        "path": "tests/Core",
-        "units": [
-          "tests/Core"
-        ]
-      },
       "Std.Admission": {
         "path": "rust/crates/sky/tests/spa_split_flow.rs",
         "units": [
@@ -1166,7 +1160,7 @@
     "4": "Falsified — assertions in a REGISTERED gate whose falsifying mutation is recorded PROVEN in docs/coverage/falsifier-proofs.json"
   },
   "summary": {
-    "stdlib_entries": 3627,
+    "stdlib_entries": 3634,
     "stdlib_modules": 148,
     "surfaces_covered": 205,
     "surfaces_covered_pct": 94.5,
@@ -5405,6 +5399,11 @@
       "cover_new": {
         "class": "Falsified",
         "evidence": [
+          {
+            "by": "apps:bundled (gate `apps-bundled`)",
+            "class": "Falsified",
+            "strength": 4
+          },
           {
             "by": "tests/Core (gate `sky-suites`)",
             "class": "Falsified",
@@ -21581,9 +21580,8 @@
     },
     "modules_imported_only_by_root_test_suites": {
       "_note": "imported ONLY by the root tests/<Sub> suites — the ones no runner executed before this overhaul. They are gated now (`sky-suites`), but their sole owner is still a suite, not an application: nothing builds or runs these modules in a real program.",
-      "count": 3,
+      "count": 2,
       "modules": [
-        "Sky.Core.Http.Origin",
         "Std.Audit",
         "Std.Crypto.Kx.Hybrid"
       ]
@@ -21694,10 +21692,9 @@
           ]
         },
         "Sky.Core.Http.Origin": {
-          "count": 2,
+          "count": 1,
           "symbols": [
-            "fromEnv",
-            "fromEnvOr"
+            "fromEnv"
           ]
         },
         "Sky.Core.Io": {
@@ -21824,10 +21821,12 @@
           ]
         },
         "Sky.Core.WebSocket": {
-          "count": 8,
+          "count": 10,
           "symbols": [
             "WebSocketCfg",
             "closeWithCode",
+            "connectAtOrigin",
+            "connectAtOriginWith",
             "connectWith",
             "forEachMessage",
             "onClose",
@@ -21837,7 +21836,7 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 29,
+          "count": 30,
           "symbols": [
             "Cookie",
             "Server",
@@ -21864,6 +21863,7 @@
             "withHsts",
             "withMaxBody",
             "withMaxUpload",
+            "withOriginsOnly",
             "withPublicEgress",
             "withServerTimeouts",
             "withTrustedProxies",
@@ -22214,7 +22214,7 @@
           ]
         },
         "Std.App": {
-          "count": 49,
+          "count": 51,
           "symbols": [
             "BaseConfig",
             "DesktopOpts",
@@ -22251,10 +22251,12 @@
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
+            "withLatestRpc",
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
             "withMouse",
+            "withOriginsOnly",
             "withPaste",
             "withPersistExclude",
             "withPublicEgress",
@@ -22771,7 +22773,7 @@
           ]
         },
         "Std.Live": {
-          "count": 56,
+          "count": 57,
           "symbols": [
             "AppConfig",
             "Route",
@@ -22810,6 +22812,7 @@
             "withMaxSessions",
             "withMaxUpload",
             "withOnNavigate",
+            "withOriginsOnly",
             "withPort",
             "withPublicEgress",
             "withPublicRpc",
@@ -22906,7 +22909,7 @@
           ]
         },
         "Std.Spa": {
-          "count": 31,
+          "count": 32,
           "symbols": [
             "AppConfig",
             "Route",
@@ -22930,6 +22933,7 @@
             "withGuard",
             "withHead",
             "withHoldFree",
+            "withLatestRpcNames",
             "withModelDecoder",
             "withModelEncoder",
             "withNotFound",
@@ -23235,8 +23239,8 @@
           ]
         }
       },
-      "count": 1024,
-      "pct_of_denominator": 28.2
+      "count": 1030,
+      "pct_of_denominator": 28.3
     },
     "symbols_unreferenced_strict": {
       "by_module": {
@@ -23335,11 +23339,9 @@
           ]
         },
         "Sky.Core.Http.Origin": {
-          "count": 3,
+          "count": 1,
           "symbols": [
-            "Origin",
-            "fromEnv",
-            "fromEnvOr"
+            "fromEnv"
           ]
         },
         "Sky.Core.Http.Stream": {
@@ -23485,13 +23487,15 @@
           ]
         },
         "Sky.Core.WebSocket": {
-          "count": 11,
+          "count": 13,
           "symbols": [
             "CloseCode",
             "WebSocket",
             "WebSocketCfg",
             "WebSocketMessage",
             "closeWithCode",
+            "connectAtOrigin",
+            "connectAtOriginWith",
             "connectWith",
             "forEachMessage",
             "onClose",
@@ -23501,7 +23505,7 @@
           ]
         },
         "Sky.Http.Server": {
-          "count": 30,
+          "count": 31,
           "symbols": [
             "Cookie",
             "Handler",
@@ -23529,6 +23533,7 @@
             "withHsts",
             "withMaxBody",
             "withMaxUpload",
+            "withOriginsOnly",
             "withPublicEgress",
             "withServerTimeouts",
             "withTrustedProxies",
@@ -23900,7 +23905,7 @@
           ]
         },
         "Std.App": {
-          "count": 52,
+          "count": 54,
           "symbols": [
             "BaseConfig",
             "Config",
@@ -23940,10 +23945,12 @@
             "withEventRate",
             "withFrameAncestors",
             "withHsts",
+            "withLatestRpc",
             "withMaxBody",
             "withMaxSessions",
             "withMaxUpload",
             "withMouse",
+            "withOriginsOnly",
             "withPaste",
             "withPersistExclude",
             "withPublicEgress",
@@ -24521,7 +24528,7 @@
           ]
         },
         "Std.Live": {
-          "count": 59,
+          "count": 60,
           "symbols": [
             "AppConfig",
             "Route",
@@ -24563,6 +24570,7 @@
             "withMaxSessions",
             "withMaxUpload",
             "withOnNavigate",
+            "withOriginsOnly",
             "withPort",
             "withPublicEgress",
             "withPublicRpc",
@@ -24668,7 +24676,7 @@
           ]
         },
         "Std.Spa": {
-          "count": 31,
+          "count": 32,
           "symbols": [
             "AppConfig",
             "Route",
@@ -24692,6 +24700,7 @@
             "withGuard",
             "withHead",
             "withHoldFree",
+            "withLatestRpcNames",
             "withModelDecoder",
             "withModelEncoder",
             "withNotFound",
@@ -25013,8 +25022,8 @@
           ]
         }
       },
-      "count": 1147,
-      "pct_of_denominator": 31.6
+      "count": 1152,
+      "pct_of_denominator": 31.7
     }
   },
   "units": [
@@ -25022,10 +25031,10 @@
       "db_drivers": [],
       "gate": "apps-bundled",
       "id": "apps:bundled",
-      "modules_imported": 39,
+      "modules_imported": 40,
       "path": "sky-bundled",
-      "refs_generous": 331,
-      "refs_qualified": 324,
+      "refs_generous": 336,
+      "refs_qualified": 329,
       "role": "Layer2",
       "sky_files": 18,
       "sky_toml_sections": []

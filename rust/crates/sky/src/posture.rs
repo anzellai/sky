@@ -102,6 +102,7 @@ pub const BUILDERS: &[&str] = &[
     "withSessions",
     "withStore",
     "withPublicEgress",
+    "withOriginsOnly",
     "withTelemetryUrl",
     "withTelemetryClientIp",
     "withTelemetryQueryKeys",
@@ -329,7 +330,7 @@ pub struct Report {
 pub const POLICY: &[(&str, &[&str])] = &[
     ("console_auth", &["app", "token"]),
     ("session_store", &["shared"]),
-    ("egress", &["public"]),
+    ("egress", &["public", "origins"]),
     ("admission", &["bounded"]),
     ("csp", &["on"]),
     ("hsts", &["on"]),
@@ -918,31 +919,47 @@ pub fn analyse(inp: &Inputs, require: &[(String, String)]) -> Report {
     };
     control("redis_tls", "TLS to Redis", state, src);
 
-    // Outbound HTTP.
-    let (state, src): (String, Source) = if inp.has("withPublicEgress") {
-        (
-            "public addresses only (App.withPublicEgress); cloud metadata refused".into(),
-            Source::Code,
-        )
-    } else if inp.named(&["SKY_HTTP_EGRESS"]) == Some(true) {
-        (
-            "set by SKY_HTTP_EGRESS (value not read); cloud metadata refused".into(),
-            Source::Env,
-        )
-    } else {
-        (
-            "private addresses allowed; cloud metadata refused".into(),
-            Source::Default,
-        )
-    };
+    // Outbound HTTP. Strict mode (App.withOriginsOnly, v0.35.8) and the
+    // public-only check are separate builders; the state names each one on.
+    let (state, src): (String, Source) =
+        if inp.has("withPublicEgress") || inp.has("withOriginsOnly") {
+            let mut parts: Vec<&str> = Vec::new();
+            if inp.has("withOriginsOnly") {
+                parts.push("only Http.atOrigin requests (App.withOriginsOnly)");
+            }
+            if inp.has("withPublicEgress") {
+                parts.push("public addresses only (App.withPublicEgress)");
+            }
+            (
+                format!("{}; cloud metadata refused", parts.join("; ")),
+                Source::Code,
+            )
+        } else if inp.named(&["SKY_HTTP_EGRESS"]) == Some(true) {
+            (
+                "set by SKY_HTTP_EGRESS (value not read); cloud metadata refused".into(),
+                Source::Env,
+            )
+        } else {
+            (
+                "private addresses allowed; cloud metadata refused".into(),
+                Source::Default,
+            )
+        };
     control("egress", "Outbound HTTP guard", state.clone(), src);
-    if required("egress").is_some() && !inp.has("withPublicEgress") {
-        find(
+    match required("egress") {
+        Some("origins") if !inp.has("withOriginsOnly") => find(
+            "egress",
+            Severity::High,
+            "the policy requires every outbound request to be built with Http.atOrigin",
+            "add `App.withOriginsOnly`",
+        ),
+        Some("public") if !inp.has("withPublicEgress") => find(
             "egress",
             Severity::High,
             "the policy requires outbound HTTP to public addresses only",
             "add `App.withPublicEgress`",
-        );
+        ),
+        _ => {}
     }
 
     // Telemetry redaction.
@@ -1550,6 +1567,22 @@ mod tests {
         assert_eq!(state(&r, "egress").1, Source::Code);
         let r = report(&[], Some("SKY_HTTP_EGRESS=public\n"));
         assert_eq!(state(&r, "egress").1, Source::Env);
+        // v0.35.8: strict mode is its own builder, named in the state.
+        let r = report(&["withOriginsOnly"], None);
+        assert_eq!(state(&r, "egress").1, Source::Code);
+        assert!(state(&r, "egress").0.contains("App.withOriginsOnly"));
+        let r = report(&["withOriginsOnly", "withPublicEgress"], None);
+        assert!(state(&r, "egress").0.contains("App.withPublicEgress"));
+    }
+
+    #[test]
+    fn egress_policy_origins_needs_the_builder() {
+        let t = crate::policy::parse("[posture]\negress = \"origins\"\n").unwrap();
+        let req = requirements(Some(&t)).unwrap();
+        let r = analyse(&inputs(&["withPublicEgress"], None), &req);
+        assert!(has_finding(&r, "egress"), "{:?}", r.findings);
+        let r = analyse(&inputs(&["withOriginsOnly"], None), &req);
+        assert!(!has_finding(&r, "egress"), "{:?}", r.findings);
     }
 
     #[test]

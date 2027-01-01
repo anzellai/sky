@@ -81,7 +81,7 @@ func aiDevelopment() bool { return !productionFromEnv() }
 // megabytes. The transport's dial and header timeouts bound a dead server.
 // Connections come from skyDialer (http_egress.go), so a model or engine URL
 // on a metadata address is refused.
-var aiHTTPClient = newSkyClient(skyClientOptions{Transport: newSkyEgressTransport(func(t *http.Transport) {
+var aiHTTPClient = newSkyClient(skyClientOptions{Transport: newSkyRuntimeTransport(func(t *http.Transport) {
 	t.Proxy = http.ProxyFromEnvironment
 	t.ResponseHeaderTimeout = 60 * time.Second
 	t.IdleConnTimeout = 30 * time.Second

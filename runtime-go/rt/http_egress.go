@@ -31,6 +31,13 @@ package rt
 //     (100.64.0.0/10), ULA (fc00::/7), unspecified, multicast and reserved
 //     addresses. Http.allowPrivate (code only, no environment form) keeps
 //     private ranges open for one request under the builder or the env.
+//   - Strict mode (v0.35.8, #552): App.withOriginsOnly (code; also
+//     Live.withOriginsOnly and Server.withOriginsOnly) or
+//     SKY_HTTP_EGRESS=origins (environment; on only) refuses every request a
+//     program builds that is not built with Http.atOrigin from an Origin
+//     (WebSocket.connectAtOrigin for a socket). The stdlib's own calls
+//     (Egress_requestStdlib, Egress_requestMetadata) and the runtime's own
+//     clients (newSkyRuntimeTransport, the fixed operator transports) pass.
 //
 // The check runs at dial time, in the dialer, on the resolved IP: the
 // hostname is resolved once, each resolved address is checked, and the
@@ -95,6 +102,11 @@ type egressPolicy struct {
 	// (http_origin.go). When it is set, the request is refused unless its
 	// URL has that origin, and a redirect to another origin is refused.
 	origin *Origin
+	// stdlib marks a request the stdlib or the runtime makes for itself
+	// (Egress_requestStdlib, Egress_requestMetadata, newSkyRuntimeTransport):
+	// strict mode (App.withOriginsOnly) does not refuse it. Nothing in a
+	// request record sets it.
+	stdlib bool
 }
 
 type egressPolicyKey struct{}
@@ -115,27 +127,77 @@ func egressPolicyFrom(ctx context.Context) egressPolicy {
 	return egressPolicy{}
 }
 
-// egressEnvName is the environment fallback. It may only turn the public-only
-// check ON: "public" turns it on, "" or "default" leaves the default, and any
-// other value turns it on too (a misspelt security switch fails closed) and is
+// egressEnvName is the environment fallback. It may only turn checks ON. It
+// is a list of words, split on commas or spaces: "public" turns the
+// public-only check on, "origins" turns strict mode on (App.withOriginsOnly,
+// v0.35.8), "" or "default" leaves the default. Any other word turns the
+// public-only check on (a misspelt security switch fails closed) and is
 // logged once.
 const egressEnvName = "SKY_HTTP_EGRESS"
 
 var egressEnvWarnOnce sync.Once
 
-func egressEnvPublic() bool {
+// egressEnvRead returns the checks SKY_HTTP_EGRESS turns on.
+func egressEnvRead() (public, origins bool) {
 	StackGuard()
 	v := strings.ToLower(strings.TrimSpace(procenv.Getenv("SKY_HTTP_EGRESS")))
-	switch v {
-	case "", "default":
-		return false
-	case "public":
+	unknown := false
+	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		switch w {
+		case "default":
+		case "public":
+			public = true
+		case "origins":
+			origins = true
+		default:
+			unknown = true
+		}
+	}
+	if unknown {
+		public = true
+		egressEnvWarnOnce.Do(func() {
+			fmt.Printf("[sky.http] %s has a word that is not \"public\", \"origins\" or \"default\"; outbound HTTP refuses private addresses (public-only)\n", egressEnvName)
+		})
+	}
+	return public, origins
+}
+
+func egressEnvPublic() bool {
+	public, _ := egressEnvRead()
+	return public
+}
+
+// egressOriginsOnlyNow reports strict mode: App.withOriginsOnly (code) or
+// SKY_HTTP_EGRESS=origins. The env var can only turn it on.
+func egressOriginsOnlyNow() bool {
+	if egressOriginsOnlyOn.Load() {
 		return true
 	}
-	egressEnvWarnOnce.Do(func() {
-		fmt.Printf("[sky.http] %s has a value that is not \"public\" or \"default\"; outbound HTTP refuses private addresses (public-only)\n", egressEnvName)
-	})
-	return true
+	_, origins := egressEnvRead()
+	return origins
+}
+
+// egressStrictRefusal is the strict-mode check of a request a program built:
+// nil when strict mode is off, when the request was built with Http.atOrigin
+// (its origin is checked by egressOriginRefusal), or when the stdlib or the
+// runtime makes it for itself.
+func egressStrictRefusal(p egressPolicy, u *url.URL) error {
+	if p.origin != nil || p.stdlib || p.allowMetadata {
+		return nil
+	}
+	if !egressOriginsOnlyNow() {
+		return nil
+	}
+	return &EgressRefusedError{Addr: egressURLOrigin(u), Reason: "origins-only"}
+}
+
+// egressStrictRefusalOf is egressStrictRefusal on a URL string.
+func egressStrictRefusalOf(p egressPolicy, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		u = nil
+	}
+	return egressStrictRefusal(p, u)
 }
 
 // publicOnlyNow resolves the private-range rule: the request's own builder
@@ -230,7 +292,7 @@ func egressIsPrivate(ip netip.Addr) bool {
 // EgressRefusedError is the error of a dial the egress policy refused.
 type EgressRefusedError struct {
 	Addr   string
-	Reason string // "metadata" | "private" | "not-loopback" | "origin" | "origin-mismatch" | "path-segment" | "routing-header" | "redirect"
+	Reason string // "metadata" | "private" | "not-loopback" | "origin" | "origin-mismatch" | "path-segment" | "routing-header" | "redirect" | "origins-only"
 	// Detail is the text of an origin refusal.
 	Detail string
 }
@@ -239,6 +301,12 @@ func (e *EgressRefusedError) Error() string {
 	switch e.Reason {
 	case "origin":
 		return "outbound request refused: the origin is not valid: " + e.Detail
+	case "origins-only":
+		to := "an URL"
+		if e.Addr != "" && e.Addr != "://" {
+			to = e.Addr
+		}
+		return "outbound request to " + to + " refused: strict mode (App.withOriginsOnly or SKY_HTTP_EGRESS=origins) allows only a request built with Http.atOrigin from an Origin (WebSocket.connectAtOrigin for a socket)"
 	case "origin-mismatch":
 		return "outbound request to " + e.Addr + " refused: the request was built with Http.atOrigin from the origin " + e.Detail + ", and its URL no longer has that origin (do not change the URL of an Http.atOrigin request)"
 	case "path-segment":
@@ -380,6 +448,10 @@ func (d *egressDialer) DialContext(ctx context.Context, network, address string)
 type skyEgressTransport struct {
 	configure func(*http.Transport)
 	fixed     *egressDialRule
+	// runtime marks a transport of the runtime's own calls (artefact fetches,
+	// remote Std.Ai slots, Std.Email's HTTP providers): strict mode
+	// (App.withOriginsOnly) does not refuse its requests.
+	runtime bool
 
 	mu    sync.Mutex
 	pools map[egressDialRule]*http.Transport
@@ -390,6 +462,15 @@ type skyEgressTransport struct {
 // dial fields is overwritten with skyDialer.
 func newSkyEgressTransport(configure func(*http.Transport)) *skyEgressTransport {
 	return &skyEgressTransport{configure: configure, pools: map[egressDialRule]*http.Transport{}}
+}
+
+// newSkyRuntimeTransport builds an egress transport for the runtime's own
+// calls. It applies each request's policy like newSkyEgressTransport, and
+// strict mode (App.withOriginsOnly) does not refuse its requests.
+func newSkyRuntimeTransport(configure func(*http.Transport)) *skyEgressTransport {
+	t := newSkyEgressTransport(configure)
+	t.runtime = true
+	return t
 }
 
 // newSkyFixedTransport builds a transport whose every request uses rule.
@@ -446,6 +527,12 @@ func (t *skyEgressTransport) RoundTrip(req *http.Request) (*http.Response, error
 	} else {
 		pol := egressPolicyFrom(req.Context())
 		err := egressOriginRefusal(pol, req.URL)
+		if err == nil && !t.runtime {
+			// Strict mode (App.withOriginsOnly): the entry points refuse a
+			// plain request first; this is the backstop for every request
+			// through a program's transport.
+			err = egressStrictRefusal(pol, req.URL)
+		}
 		if err == nil {
 			err = egressOriginHeaderRefusal(pol, req.URL, req.Header)
 		}

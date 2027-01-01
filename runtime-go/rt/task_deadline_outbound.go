@@ -49,10 +49,12 @@ func skyCallContext(timeout time.Duration) (context.Context, context.CancelFunc)
 			dl, ok = own, true
 		}
 	}
+	// A latest-wins RPC (App.withLatestRpc) stops when a newer call
+	// supersedes it.
 	if ok {
-		return context.WithDeadline(ctx, dl)
+		return spaWithSupersede(context.WithDeadline(ctx, dl))
 	}
-	return context.WithCancel(ctx)
+	return spaWithSupersede(context.WithCancel(ctx))
 }
 
 // skyDeadlineRefusal refuses a call before it is sent once the Sky deadline

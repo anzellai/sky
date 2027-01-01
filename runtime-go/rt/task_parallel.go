@@ -188,6 +188,9 @@ func taskSpawnWith(t any, finished func()) any {
 		}
 		goSkyWith("Task.spawn", func() {
 			StackGuard()
+			// A spawned task outlives a latest-wins RPC (App.withLatestRpc):
+			// a newer call does not stop it.
+			defer spaSpawnDetach()()
 			_ = forceTask(t)
 			done()
 		}, func(p *skyPanic) {

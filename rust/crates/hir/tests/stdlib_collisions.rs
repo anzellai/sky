@@ -77,6 +77,10 @@ const EXPECTED_COLLISIONS: &[&str] = &[
     "value withMaxBody",
     "value withMaxSessions",
     "value withMaxUpload",
+    // v0.35.8 (#552): App.withOriginsOnly beside its Std.Live and
+    // Sky.Http.Server twins, like the builders above. Write
+    // `App.withOriginsOnly`. Listed in docs/migration/v0.35.md.
+    "value withOriginsOnly",
     "value withPublicEgress",
     "value withPublicRpc",
     "value withRecursionLimit",

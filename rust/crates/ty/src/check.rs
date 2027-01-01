@@ -2122,3 +2122,60 @@ mod migration_hint_tests {
         assert!(builder_cfg_migration_hint("type mismatch: `Secret` vs `String`").is_none());
     }
 }
+
+/// A value memoised per DISTINCT type of one [`BodyTypes`] (v0.35.8): a reader
+/// outside the type layer (the `sky check --security` engine) pays for each
+/// distinct type once, as the lowerer's `goty` does, without holding a table
+/// reference itself (#350: no project driver names one). Use one memo with
+/// one `BodyTypes` value only.
+#[derive(Debug, Clone)]
+pub struct TypeMemo<V> {
+    seen: std::collections::HashMap<TyRef, V>,
+}
+
+impl<V> Default for TypeMemo<V> {
+    fn default() -> Self {
+        TypeMemo {
+            seen: std::collections::HashMap::new(),
+        }
+    }
+}
+
+impl<V: Clone> TypeMemo<V> {
+    fn get_or(
+        &mut self,
+        types: &BodyTypes,
+        r: Option<TyRef>,
+        f: impl FnOnce(&Ty) -> V,
+    ) -> Option<V> {
+        let r = r?;
+        if let Some(v) = self.seen.get(&r) {
+            return Some(v.clone());
+        }
+        let v = f(&types.get_ref(r));
+        self.seen.insert(r, v.clone());
+        Some(v)
+    }
+
+    /// `f` of the type of expression `e`, computed once per distinct type.
+    pub fn expr(&mut self, types: &BodyTypes, e: ExprId, f: impl FnOnce(&Ty) -> V) -> Option<V> {
+        self.get_or(types, types.expr_ref(e), f)
+    }
+
+    /// `f` of the type of local `l`, computed once per distinct type.
+    pub fn local(&mut self, types: &BodyTypes, l: LocalId, f: impl FnOnce(&Ty) -> V) -> Option<V> {
+        self.get_or(types, types.local_ref(l), f)
+    }
+
+    /// Whether the type of `e` was already seen (and record it). For a walk
+    /// that visits each distinct type once.
+    pub fn first_expr(&mut self, types: &BodyTypes, e: ExprId, v: V) -> bool {
+        match types.expr_ref(e) {
+            Some(r) if !self.seen.contains_key(&r) => {
+                self.seen.insert(r, v);
+                true
+            }
+            _ => false,
+        }
+    }
+}

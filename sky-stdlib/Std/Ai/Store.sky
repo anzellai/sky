@@ -594,7 +594,7 @@ send req body =
         -- a private network, an emulator): it stays reachable under
         -- SKY_HTTP_EGRESS=public. Metadata addresses stay refused.
         |> Http.allowPrivate
-        |> Http.request
+        |> requestStdlib_
 
 
 -- One write: unconditional (`Nothing`) or guarded by a generation.
@@ -1439,3 +1439,11 @@ quote s =
 requestMetadata_ : Http.HttpRequest -> Task Error Http.HttpResponse
 requestMetadata_ =
     Ffi.kernel "Egress_requestMetadata"
+
+
+-- The stdlib-only request path (`Http.request` that strict mode,
+-- `App.withOriginsOnly`, lets through; v0.35.8). A program cannot reach it:
+-- `Sky.Ffi` is stdlib-only. Private.
+requestStdlib_ : Http.HttpRequest -> Task Error Http.HttpResponse
+requestStdlib_ =
+    Ffi.kernel "Egress_requestStdlib"

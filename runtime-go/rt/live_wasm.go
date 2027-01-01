@@ -170,6 +170,8 @@ func spaRun(cfg any) any {
 	// The input Msgs that may run during a given hold (the split's
 	// commutation table, Spa.withHoldFree). Absent: every Msg waits.
 	spaSch.setHoldFree(spaStringList(fieldOrNil(cfg, "HoldFree")))
+	// App.withLatestRpc: the Msgs whose older answer is dropped.
+	spaSch.setLatest(spaStringList(fieldOrNil(cfg, "LatestRpc")))
 	spaModelEncoder = fieldOrNil(cfg, "ModelEncoder")
 	spaGeneratedModelEncoder, _ = fieldOrNil(cfg, "GeneratedAutoModelEncoder").(bool)
 	spaNextModelEncoding = spaModelEncoding{full: spaEncodeModel, generated: spaGeneratedModelEncoder && !spaStepReference}

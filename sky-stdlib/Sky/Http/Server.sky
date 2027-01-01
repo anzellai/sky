@@ -69,6 +69,7 @@ module Sky.Http.Server exposing
     , withConsoleOidc
     , withConsoleOperators
     , withPublicEgress
+    , withOriginsOnly
     , withServerTimeouts
     )
 
@@ -619,6 +620,16 @@ withConsoleOperators subjects s =
 withPublicEgress : Settings -> Settings
 withPublicEgress s =
     setting_ "publicEgress" "on" s
+
+
+-- | Strict mode: refuse every outbound request that is not built with
+-- `Http.atOrigin` (`App.withOriginsOnly`). `SKY_HTTP_EGRESS=origins` can only
+-- turn it on.
+--
+--     Server.settings |> Server.withOriginsOnly
+withOriginsOnly : Settings -> Settings
+withOriginsOnly s =
+    setting_ "originsOnly" "on" s
 
 
 -- | The listener's timeouts, in milliseconds (`App.withServerTimeouts`):

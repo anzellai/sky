@@ -222,7 +222,7 @@ Each control has a state and a source (`default`, `code`, `sky.toml`,
 | `session_store` | the session store kind, and whether several replicas can share it |
 | `database_tls` | TLS to PostgreSQL (`sslmode` of a URL in code, the embedded cluster). A remote URL with no `sslmode` is medium: it may be plaintext or TLS with no certificate check. An explicit `sslmode=disable`, `allow`, `prefer` or `require` is info, "declared: sslmode=…". `verify-ca` and `verify-full` give no finding |
 | `redis_tls` | TLS to Redis. `rediss://` gives no finding. A remote `redis://` or `skip_verify=true` is info, a declared choice |
-| `egress` | the outbound HTTP guard (`App.withPublicEgress`, `SKY_HTTP_EGRESS`) |
+| `egress` | the outbound HTTP guard (`App.withPublicEgress`, `App.withOriginsOnly`, `SKY_HTTP_EGRESS`) |
 | `telemetry` | what telemetry keeps of URLs and client addresses |
 | `error_detail` | whether server errors reach clients in full |
 | `trusted_proxies` | which proxies may set `X-Forwarded-For` |
@@ -242,7 +242,7 @@ cannot show is a high finding:
 [posture]
 console_auth = "app"        # or "token"
 session_store = "shared"    # postgres or redis, stated in code or sky.toml
-egress = "public"           # App.withPublicEgress
+egress = "public"           # App.withPublicEgress, or "origins": App.withOriginsOnly
 admission = "bounded"       # App.withAdmission or SKY_ADMISSION_*_LIMIT
 csp = "on"
 hsts = "on"

@@ -85,6 +85,12 @@ func (d *SkyDb) executor() dbExecutor {
 }
 
 func (d *SkyDb) rawExecutor() dbExecutor {
+	// In a latest-wins RPC (App.withLatestRpc) each statement runs with the
+	// call's context, so a superseded call's query stops.
+	return dbWithSupersede(d.rawExecutorPlain())
+}
+
+func (d *SkyDb) rawExecutorPlain() dbExecutor {
 	if d.tx != nil {
 		// Retry configured → hand back the wrapper that records a
 		// retryable SQLSTATE while the typed driver error is still in

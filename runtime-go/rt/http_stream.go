@@ -557,6 +557,10 @@ func HttpStream_open(reqArg any) any {
 		if err := egressOriginRefusalOf(egress, url); err != nil {
 			return egressRefusalErr("Http.Stream.open", err)
 		}
+		// Strict mode (App.withOriginsOnly): a plain URL is refused.
+		if err := egressStrictRefusalOf(egress, url); err != nil {
+			return egressRefusalErr("Http.Stream.open", err)
+		}
 		var bodyReader io.Reader
 		if body != "" {
 			bodyReader = strings.NewReader(body)

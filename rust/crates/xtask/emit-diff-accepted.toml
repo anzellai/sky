@@ -4479,14 +4479,6 @@ reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.s
 base_tag = "v0.32.4"
 project = "examples/74-ai-cloud"
 file = ".skyapp/web/sky-out/main.go"
-old_sha256 = "fdb05d01b546107ce60b922cb350ef808e768ff951418bb6dac5c868b23b01ce"
-new_sha256 = "c3773dace3b116c5419ba442d5a0e440027da7f5ab66a0f871817d30507f2396"
-reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs"
-
-[[accept]]
-base_tag = "v0.32.4"
-project = "examples/74-ai-cloud"
-file = ".skyapp/web/sky-out/main.go"
 old_sha256 = "5537a2432a81a0549b41f88b665c6415af78d133d00a1880ca549b7a2c8a5910"
 new_sha256 = "0804b7ee38945a2a6c42e6f413618c56452159ac035662a5d4883aa468d80ea0"
 reason = "#230 typed kernel entry points (doc 14 R5, lever 5.3): Task.map/Task.sequence go to rt.Task_mapT/rt.Task_sequenceT, kernels with one result type go to their erased-argument twins, and the list twins take a []any list. Tests: runtime-go/rt/task_twins_test.go, runtime-go/rt/kernel_twins_test.go (TestErasedArgumentTwinsMatchErased, TestListTwinsAtAnyElementMatchErased), rust/crates/project/tests/task_typed_emit.rs, rust/crates/project/tests/any_element_list_emit.rs"
@@ -16099,3 +16091,19 @@ project = "*"
 file = "*"
 rule = "closure-capture"
 reason = "v0.35.5 closure capture narrowing: lower capture::tests, rust/crates/sky/tests/closure_capture_memory_flow.rs; the rule itself: emit_diff::tests::the_closure_capture_rule_reads_back_the_hoisted_reads"
+
+# v0.35.8 (#552): Std.Ai.Cloud.Google's model-serving probe now calls the
+# stdlib-only request path `requestStdlib_` (`Ffi.kernel "Egress_requestStdlib"`)
+# in place of `Http.request`, so strict mode (App.withOriginsOnly) lets it
+# through. The tree labels the Ffi.kernel result `kernel return` and guards
+# the lambda; the base compiler labels it `FFI return`. The same Task, no
+# other change on the line.
+# 74-ai-cloud: old return /* FFI return */ rt.TaskCoerceT[Sky_Core_Error_Error, bool](rt.AnyTaskAndThen(any(func(_w1 an...
+#     new return /* kernel return */ rt.TaskCoerceT[Sky_Core_Error_Error, bool](rt.AnyTaskAndThen(any(func(_w0...
+[[accept]]
+base_tag = "v0.32.4"
+project = "examples/74-ai-cloud"
+file = ".skyapp/web/sky-out/main.go"
+old_sha256 = "7210c445b9bf234cd8d67cd73722ec5bf3ed72363738ad97d076d028be602690"
+new_sha256 = "feb552feaf5b17cc4a7040d516d6db637295c25329143e363f5e5b915963ae24"
+reason = "v0.35.8 #552: Std.Ai.Cloud.Google calls Egress_requestStdlib (the stdlib-only request path) instead of Http.request. Tests: runtime-go/rt/http_origins_only_test.go TestOriginsOnlyAllowsAtOriginAndStdlibCalls"

@@ -86,6 +86,7 @@ module Std.Live exposing
     , withMaxSessions
     , withRecursionLimit
     , withPublicEgress
+    , withOriginsOnly
     , withServerTimeouts
     )
 
@@ -719,6 +720,14 @@ withRecursionLimit n cfg =
 withPublicEgress : AppConfig model msg -> AppConfig model msg
 withPublicEgress cfg =
     withSecuritySetting_ "publicEgress" "on" cfg
+
+
+-- | Strict mode: refuse every outbound request that is not built with
+-- `Http.atOrigin` (`App.withOriginsOnly`). `SKY_HTTP_EGRESS=origins` can only
+-- turn it on.
+withOriginsOnly : AppConfig model msg -> AppConfig model msg
+withOriginsOnly cfg =
+    withSecuritySetting_ "originsOnly" "on" cfg
 
 
 -- | The listener's timeouts, in milliseconds (`App.withServerTimeouts`). The

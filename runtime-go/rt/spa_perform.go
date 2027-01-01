@@ -85,6 +85,13 @@ func spaPerform(task, toMsg any, dispatch func(any)) {
 // Any other result settles the RPC.
 func spaRpcDeliver(s *spaSched, j *spaRpcJob, result SkyResult[SkyADT, any], run func(any), retry func()) {
 	StackGuard()
+	// App.withLatestRpc: a newer RPC of the same Msg replaced this one, so
+	// its answer (a 409 superseded answer, an error, or a late success) is
+	// dropped and nothing is re-sent.
+	if s.superseded(j) {
+		s.drop(j, run)
+		return
+	}
 	if spaIsNetworkErr(result) {
 		spaRetryHook(retry)
 		s.report(j, spaApplyToMsg(j.toMsg, result), run)

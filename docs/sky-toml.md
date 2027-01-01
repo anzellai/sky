@@ -1209,6 +1209,7 @@ refused. There is no builder and no variable that opens them.
 |---|---|---|---|
 | Refuse private, loopback and reserved addresses | `App.withPublicEgress` for every request of the process (`Live.withPublicEgress`, `Server.withPublicEgress` in `listenWith` settings); `Http.publicOnly` per request | `SKY_HTTP_EGRESS=public` for every request (it can only turn the check on, never off what the builder set; any value other than `public` or `default` also turns it on) | off |
 | Keep private addresses open under `App.withPublicEgress` or `SKY_HTTP_EGRESS=public` | `Http.allowPrivate` per request | none (code only) | — |
+| Strict mode: refuse every request not built with `Http.atOrigin` (v0.35.8) | `App.withOriginsOnly` (`Live.withOriginsOnly`, `Server.withOriginsOnly`); a socket uses `WebSocket.connectAtOrigin` | `SKY_HTTP_EGRESS=origins` (it can only turn the check on). Words combine: `SKY_HTTP_EGRESS=public,origins` turns on both | off |
 | Reach a metadata address | none | none | always refused |
 
 The variable is not moved by `[env] prefix`. Operator-set targets (the console
@@ -1423,7 +1424,7 @@ There are no `sky.toml` keys for these settings.
 | `<PREFIX>_ADMISSION_RPC_LIMIT`, `<PREFIX>_ADMISSION_API_LIMIT` | May only lower the code limit, or set one where the code sets none. |
 | `SKY_HTTP_READ_HEADER_TIMEOUT`, `_READ_TIMEOUT`, `_WRITE_TIMEOUT`, `_IDLE_TIMEOUT` | May only shorten the timeout. A longer value, `0` and a negative value are refused. A value under 1 s is raised to 1 s. `App.withServerTimeouts` sets a longer one. |
 | `<PREFIX>_RECURSION_LIMIT` | May only lower the depth limit. `App.withRecursionLimit` raises the stack budget. |
-| `SKY_HTTP_EGRESS` | `public` turns the outbound address check on. Nothing turns it off. |
+| `SKY_HTTP_EGRESS` | `public` turns the outbound address check on, `origins` turns strict mode on (`App.withOriginsOnly`), and `public,origins` both. Nothing turns either off. |
 | `<PREFIX>_TELEMETRY_URL`, `<PREFIX>_TELEMETRY_CLIENT_IP`, `<PREFIX>_TELEMETRY_QUERY_KEYS` | May only narrow the code value. |
 | `<PREFIX>_LIVE_REVOCATION_CACHE_TTL` | May only lower the window. |
 | `<PREFIX>_AUTH_LOGIN_MAX_ATTEMPTS` | May only lower the default sign-in limit. |

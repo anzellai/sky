@@ -16,6 +16,95 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 > (`xtask patch-semver`, `docs/policy/stability.md`). A soundness or security
 > fix that must change behaviour in a patch goes under `### Migration`.
 
+## v0.35.8 — strict mode for outbound requests, latest-wins Sky.Spa calls, a precise and fast `sky check --security` (2026-12-31)
+
+### Added
+
+- **Strict mode: `App.withOriginsOnly` (#552).** Also `Live.withOriginsOnly`
+  and `Server.withOriginsOnly`. Every outbound request the program builds
+  must be built with `Http.atOrigin` from an `Origin`, or it is refused
+  before it is sent (`PermissionDenied`, domain failure `http` /
+  `EgressRefused`): `Http.get`, `Http.post`, `Http.request` of a
+  `defaultRequest`, `Http.Stream.open` and `WebSocket.connect` of a plain
+  URL. A test-mode mock does not answer such a request either. The stdlib's
+  own calls pass: `Std.Ai.Provider`, `Std.Ai.Store` and `Std.Ai.Cloud.Google`
+  now use a stdlib-only request path, and the runtime's own clients (remote
+  `Std.Ai` slots, artefact fetches, `Std.Email`'s providers, the operator
+  targets) are not affected. The embedded Sky Console builds its reads with
+  `Http.atOrigin`, so it works under strict mode. It does not turn on the
+  public-only check: the two combine. `SKY_HTTP_EGRESS=origins` turns strict
+  mode on and never turns the builder off; the variable now takes a list of
+  words (`public,origins` turns on both). `sky check --security` clears
+  `sky/ssrf` for a plain URL in a program that references the builder, and
+  `sky audit --posture` names it in the outbound HTTP control; a policy can
+  require it with `egress = "origins"`.
+- **`WebSocket.connectAtOrigin origin segments` and `connectAtOriginWith
+  origin segments cfg` (#552).** A socket whose URL comes from an `Origin`,
+  checked like an `Http.atOrigin` request: no `.` or `..` segment, no
+  routing header, no redirect to another origin. An `https` origin dials
+  `wss`. Strict mode allows only this form of socket.
+- **Latest-wins Sky.Spa server calls: `App.withLatestRpc [ "Search" ]`
+  (#561).** A newer server call of a listed Msg from the same page cancels
+  the older one. The client drops the older answer (or its error) and
+  releases its hold. On the server the older call's outbound HTTP stops, a
+  call it has not sent yet is refused (`rpc` / `Superseded`), and its
+  database statement stops; its answer is `409` with
+  `X-Sky-Rpc-Superseded: 1`. List only a Msg whose arm may stop part way (a
+  read or a search): a write it already made stays made. A Msg not listed
+  runs every call to the end, as before. Sky.Live ignores the list.
+
+### Fixed
+
+- **`sky check --security` reports fewer false findings** (#564, #565,
+  #566). A stdlib constructor (`Just`, `Ok`) given to a project helper no
+  longer makes every match on it a value the page sends: a page value is
+  now a constructor of a message type the view builds, and a program with
+  no page (a CLI, a `Task` program, an `[app] target = "terminal:…"` app)
+  has none. A tuple keeps the taint of each part and a record of each
+  field, through a destructuring `let`, a `case` and a function result, so
+  SQL text with a separate parameter list is not reported, and logging one
+  field of a record does not report a revealed secret in another. A helper
+  is analysed like inline code: `go ("/static/" ++ name)` with `go to =
+  Server.redirect to` is a local redirect. A one-way digest
+  (`Crypto.sha256`, `sha512`, `hmacSha256`, `hmacSha512`, and the legacy
+  `sha1`, `md5`) of a secret is not the secret. Request data given as argv
+  to a fixed script (`Process.run "node" [ "tools/x.js", name ]`) is not
+  command injection. The rules are in `docs/security/check-security.md`.
+- **`sky check --security` runs in seconds on a large project** (#567).
+  The function summaries are computed with a worklist, callees first, and a
+  definition is analysed again only when a summary it uses grows; a
+  recursion that only makes a call path longer ends at once. A generated
+  program of 7,000 definitions is analysed inside a time budget that a
+  test checks.
+- **`App.withPublicEgress` and the other security builders now apply on
+  `terminal:cli`, `terminal:tui` and Sky.Webview.** Those backends installed
+  none of them, so an outbound builder did nothing there. They now install
+  the builders the app set before they run, as the Sky.Live and Sky.Spa
+  backends do.
+- **`Std.Email`'s `Ses` provider refuses a region that is not a region
+  name.** The region names the host (`email.<region>.amazonaws.com`), so a
+  value such as `"x.evil.example/"` sent the signed request, and the mail, to
+  another host. It is now `InvalidInput`.
+
+### Migration
+
+- **`SKY_HTTP_EGRESS=origins`.** Before this release `origins` was an
+  unknown word and turned on the public-only check. It now turns on strict
+  mode: a plain request is refused, and an `Http.atOrigin` request to a
+  private address is allowed. Write `SKY_HTTP_EGRESS=public,origins` for the
+  old public-only check as well.
+- **New stdlib name `withOriginsOnly`** in `Std.App`, `Std.Live` and
+  `Sky.Http.Server`. A module that exposes two of them with `(..)` and
+  writes the bare name gets `[E1012]`: write `App.withOriginsOnly`
+  (`docs/migration/v0.35.md`, "New stdlib names").
+
+### Not changed
+
+- **#542 (the OSV record of GHSA-fjhj-hvgg-j937).** Checked on 2026-12-31:
+  the OSV record still has no upper bound for the root `otlptrace` module,
+  so the scoped correction in `sky audit` and the `osv-scanner.toml` ignore
+  stay until 2027-01-31.
+
 ## v0.35.7 — sign-in memory, PubSub outside Sky.Live, Auth conflicts, terminal audit (2026-12-31)
 
 ### Fixed
