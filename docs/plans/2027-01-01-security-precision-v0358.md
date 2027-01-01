@@ -201,11 +201,11 @@ tests:
   570`), and the release workflow dispatched on the branch is green for the
   same head.
 - With a release build of the branch head and of main, on `git archive`
-  copies: the #564 repro has 0 findings; no app (cn-scan, hive-poc,
-  hive-portal and its CLI, pearl, the engineering-standards repository,
-  attest at 431a151 after `sky install`) has a finding (file, line, rule)
+  copies: the #564 repro has 0 findings; no app (the CLI scanner, the platform app,
+  the portal and its CLI, the scanner app, the standards repository,
+  the compliance app at 431a151 after `sky install`) has a finding (file, line, rule)
   that main does not have, or each new one is in a table in the progress
-  log (file, line, rule, why it is a true flow); the hive-team-kit holds no
+  log (file, line, rule, why it is a true flow); the team kit holds no
   Sky program, so it is not measured; the platform app takes at most 1.5 times
   main's time and less than 4 GB. The numbers go in the progress log, with
   the binary's commit.
@@ -227,11 +227,11 @@ tests:
     branch's, 43 of 43 pass.
   - fmt passes. Clippy: one warning in the security files
     (`cloned_ref_to_slice_refs`), fixed in the next commit; then 0.
-  - Downstream (`git archive` copies, local commits: hive-portal d5e895e,
-    pearl d917dbd, engineering-standards 0f268fd, attest 431a151 after
-    `sky install`, hive-poc 29a4a41): the same findings as main in every
-    app, none new and none gone. #564 repro 0. cn-scan 1 with its
-    suppression removed (the callback in a record field). hive-poc 22
+  - Downstream (`git archive` copies, local commits: portal d5e895e,
+    scanner app d917dbd, standards repository 0f268fd, compliance app
+    431a151 after `sky install`, platform app 29a4a41): the same findings as main in every
+    app, none new and none gone. #564 repro 0. CLI scanner 1 with its
+    suppression removed (the callback in a record field). Platform app 22
     findings, 43.1 s and 1.86 GB, against main 39.2 s and 1.78 GB.
 - 2027-01-01: final review cycle 2 round 1: NOT DONE (CI pending). Its
   test notes, done after it: `an_open_view_with_no_known_message_type_keeps_page_data`
