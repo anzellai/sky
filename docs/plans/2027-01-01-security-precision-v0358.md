@@ -233,3 +233,10 @@ tests:
     app, none new and none gone. #564 repro 0. cn-scan 1 with its
     suppression removed (the callback in a record field). hive-poc 22
     findings, 43.1 s and 1.86 GB, against main 39.2 s and 1.78 GB.
+- 2027-01-01: final review cycle 2 round 1: NOT DONE (CI pending). Its
+  test notes, done after it: `an_open_view_with_no_known_message_type_keeps_page_data`
+  (fails when the open fallback is off),
+  `an_open_view_does_not_make_other_constructors_page_data` (fails with the
+  first, wider fallback), and `an_accessor_through_a_container_keeps_the_flow`
+  (fails when a function-typed value argument keeps the shape). A dead
+  `results` variable in `stdlib_call` is removed.

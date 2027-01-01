@@ -2012,3 +2012,122 @@ main =
     Log.info (choose 1 { a = { key = Secret.reveal (Secret.fromEnv "K") }, b = empty, c = empty, d = empty, e = empty, f = empty, g = empty, h = empty, i = empty }) -- expect sky/secret-in-log"#);
     check("many-parts", &src);
 }
+
+/// With no message type known anywhere (no annotated view, no `Cmd` or
+/// `Sub` of a concrete type) and an open view, a constructor of the project
+/// given to a view helper is page data.
+#[test]
+fn an_open_view_with_no_known_message_type_keeps_page_data() {
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.File as File
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type Msg
+    = SetA String
+
+
+init _ =
+    ( { a = "" }, Cmd.none )
+
+
+update msg model =
+    case msg of
+        SetA p ->
+            let
+                read = File.readFile p -- expect sky/path-traversal
+            in
+            ( { model | a = p }, Cmd.none )
+
+
+tabs items =
+    List.map (\( l, toMsg ) -> Ui.input [ Ui.onInput toMsg ]) items
+
+
+view model =
+    Ui.column [] (tabs [ ( "A", SetA ) ])
+
+
+main =
+    App.run (App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none })
+"#;
+    check("open-view", src);
+}
+
+/// With the message type known (here from a `Cmd`), a constructor of
+/// another project type given to a helper in an open view is not page
+/// data.
+#[test]
+fn an_open_view_does_not_make_other_constructors_page_data() {
+    let src = r#"module Main exposing (main)
+
+import Sky.Core.Prelude exposing (..)
+import Sky.Core.Task as Task
+import Sky.Core.File as File
+import Sky.Core.Error exposing (Error)
+import Std.App as App
+import Std.Cmd as Cmd
+import Std.Sub as Sub
+import Std.Ui as Ui
+
+
+type Msg
+    = Saved (Result Error ())
+
+
+type Arg
+    = Str String
+
+
+init _ =
+    ( {}, Cmd.perform (File.writeFile "/srv/a" "x") Saved )
+
+
+update msg model =
+    ( model, Cmd.none )
+
+
+fmt f s =
+    case f s of
+        Str t ->
+            let
+                read = File.readFile t
+            in
+            t
+
+
+view model =
+    Ui.column [] [ Ui.text (fmt Str "label") ]
+
+
+main =
+    App.run (App.app { init = init, update = update, view = view, subscriptions = \_ -> Sub.none })
+"#;
+    check("open-view-other", src);
+}
+
+/// A field accessor given to a container call takes a part of a record:
+/// the data is still found where it is read.
+#[test]
+fn an_accessor_through_a_container_keeps_the_flow() {
+    let src = cli(r#"type alias Ctx =
+    { inner : { key : String, cell : String } }
+
+
+ctx : Ctx
+ctx =
+    { inner = { key = Secret.reveal (Secret.fromEnv "KEY"), cell = "c" } }
+
+
+main =
+    Task.succeed ctx
+        |> Task.map .inner
+        |> Task.andThen (\i -> Log.info i.key) -- expect sky/secret-in-log"#);
+    check("accessor", &src);
+}

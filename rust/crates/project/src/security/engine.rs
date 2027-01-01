@@ -1676,7 +1676,6 @@ impl<'a> Engine<'a> {
             Val::Flat(values.flat())
         };
         let mut gives_request: Option<bool> = (!extra.is_empty()).then_some(true);
-        let mut results = Val::default();
         for (i, a) in args.iter().enumerate() {
             if vals[i].is_some() {
                 continue;
@@ -1740,7 +1739,6 @@ impl<'a> Engine<'a> {
                 }
                 _ => self.eval(cx, *a),
             };
-            results = self.join(results, r.clone());
             vals[i] = Some(r);
         }
         let mut taints: Vec<Taint> = vals
