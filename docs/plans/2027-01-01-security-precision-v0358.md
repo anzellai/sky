@@ -219,3 +219,17 @@ tests:
   `Whole(i, 0)` and `many_parts_of_a_parameter_keep_the_flow`, which fails
   without the fix. Decision 1 changed during the round after a downstream
   false page source; the plan now states the new rule.
+- 2027-01-01: measured at b31d89bf2 (`sky v0.35.8 (b31d89bf2)`), against
+  main built as `sky v0.35.8`:
+  - Defect criterion: with main's `rust/crates/project/src`, the ten defect
+    tests fail, and so does `a_digest_ends_the_taint_of_a_secret`, whose
+    HMAC-message line now expects a finding (decision 6); 32 pass. With the
+    branch's, 43 of 43 pass.
+  - fmt passes. Clippy: one warning in the security files
+    (`cloned_ref_to_slice_refs`), fixed in the next commit; then 0.
+  - Downstream (`git archive` copies, local commits: hive-portal d5e895e,
+    pearl d917dbd, engineering-standards 0f268fd, attest 431a151 after
+    `sky install`, hive-poc 29a4a41): the same findings as main in every
+    app, none new and none gone. #564 repro 0. cn-scan 1 with its
+    suppression removed (the callback in a record field). hive-poc 22
+    findings, 43.1 s and 1.86 GB, against main 39.2 s and 1.78 GB.

@@ -1699,7 +1699,14 @@ impl<'a> Engine<'a> {
                     // File.readFile`): it runs with the other arguments'
                     // taint as its missing argument.
                     let (h, m, n, hargs) = partial.expect("checked");
-                    self.stdlib_call(cx, *a, h, (&m, &n), &hargs, &[given_values.clone()])
+                    self.stdlib_call(
+                        cx,
+                        *a,
+                        h,
+                        (&m, &n),
+                        &hargs,
+                        std::slice::from_ref(&given_values),
+                    )
                 }
                 Expr::Lambda { params, body: b } => {
                     let given = self.given_for(
