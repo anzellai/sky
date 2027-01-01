@@ -22,8 +22,10 @@ Notable user-visible changes. Keep this file additive — never rewrite history.
 
 - **`sky check --security`: flows that v0.35.8 still got wrong.** A view
   whose message type is open (an unannotated view or helper) lost every
-  page source that went through a helper; it now takes any constructor of
-  the project there. A tuple or record part that was flattened (in a list,
+  page source that went through a helper; the message type now also comes
+  from the `Cmd msg` and `Sub msg` the program builds, and only when no
+  message type is known anywhere does any constructor of the project
+  count. A tuple or record part that was flattened (in a list,
   or nested deeper than four levels) no longer lets a later field read pick
   a part of a parameter out of it again, and a curried function or a field
   accessor given to a container call no longer keeps the parts of its
