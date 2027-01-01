@@ -731,9 +731,58 @@ pub const DIGESTS: &[(&str, &str)] = &[
     ("Sky.Core.Crypto", "md5"),
     ("Sky.Core.Crypto", "legacySha1"),
     ("Sky.Core.Crypto", "legacyMd5"),
-    ("Sky.Core.Crypto", "hmacSha256"),
-    ("Sky.Core.Crypto", "hmacSha512"),
 ];
+
+/// `(module, function, argument)`: an argument whose secret text is not in
+/// the result. Untrusted data there stays in the result, and the argument
+/// still reaches every sink of the call.
+///
+/// * `String.replace old new s`: every `old` is gone from the result (a
+///   mask). Untrusted `old` still chooses what is removed.
+/// * `Crypto.hmacSha256 key message` (and `hmacSha512`): the MAC is a
+///   one-way digest of the key. The message is not dropped: a MAC under a
+///   known key is a test for the message, so a revealed secret there stays
+///   a secret.
+pub const SECRET_FREE_ARGS: &[(&str, &str, usize)] = &[
+    ("Sky.Core.String", "replace", 0),
+    ("Sky.Core.Crypto", "hmacSha256", 0),
+    ("Sky.Core.Crypto", "hmacSha512", 0),
+];
+
+/// `f init collection` folds, with the arity of `f`: the result is `init`
+/// or a result of `f`. The collection reaches the result only through `f`,
+/// as its element parameters; the last parameter of `f` is the
+/// accumulator.
+pub const FOLDS: &[(&str, &str, usize)] = &[
+    ("Sky.Core.List", "foldl", 2),
+    ("Sky.Core.List", "foldr", 2),
+    ("Sky.Core.Dict", "foldl", 3),
+    ("Sky.Core.Array", "foldl", 2),
+    ("Sky.Core.Array", "foldr", 2),
+];
+
+/// Stdlib modules whose functions are generic in the element they hold, so
+/// a result keeps the shape (tuple parts, record fields) of its data. A
+/// call of any other stdlib function may return a part of a record, so its
+/// result and the values its function arguments get are flat. The bare
+/// name is the kernel form.
+const SHAPE_KEEPING_MODULES: &[&str] = &[
+    "Sky.Core.Task",
+    "Sky.Core.Maybe",
+    "Sky.Core.Result",
+    "Sky.Core.List",
+    "Sky.Core.Array",
+    "Sky.Core.Dict",
+    "Sky.Core.Set",
+    "Sky.Core.Tuple",
+];
+
+/// Whether a call of stdlib module `module` keeps the shape of its data.
+pub fn keeps_shape(module: &str) -> bool {
+    SHAPE_KEEPING_MODULES
+        .iter()
+        .any(|m| *m == module || m.rsplit('.').next() == Some(module))
+}
 
 /// The interpreters of [`SHELLS`] that read a first argument that is not a
 /// flag as the path of a script file (`node tools/convert.js input`): with a
@@ -795,6 +844,8 @@ pub struct Catalogue {
     pub sanitisers: Vec<(&'static str, &'static str)>,
     /// One-way digests: their result is not the text of a secret.
     pub digests: Vec<(&'static str, &'static str)>,
+    /// Arguments whose secret text is not in the result.
+    pub secret_free_args: Vec<(&'static str, &'static str, usize)>,
     pub ffi_packages: Vec<&'static str>,
     /// Report hard-coded secrets.
     pub hardcoded_secrets: bool,
@@ -807,6 +858,7 @@ impl Default for Catalogue {
             record_sinks: RECORD_SINKS.to_vec(),
             sanitisers: SANITISERS.to_vec(),
             digests: DIGESTS.to_vec(),
+            secret_free_args: SECRET_FREE_ARGS.to_vec(),
             ffi_packages: FFI_PACKAGES.to_vec(),
             hardcoded_secrets: true,
         }
